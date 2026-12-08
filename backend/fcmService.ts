@@ -60,7 +60,7 @@ function parseServiceAccount(): ServiceAccountJson | null {
     return {
       project_id: parsed.project_id,
       client_email: parsed.client_email,
-      private_key: parsed.private_key.replace(/\\\\n/g, '\\n'),
+      private_key: parsed.private_key.replace(/\\n/g, '\n'),
       token_uri: parsed.token_uri || 'https://oauth2.googleapis.com/token',
     };
   } catch {
