@@ -190,6 +190,9 @@ export async function dispatchFcmMessages(
                 },
                 android: {
                   priority: payload.priority === 'emergency' ? 'HIGH' : 'NORMAL',
+                  notification: {
+                    click_action: 'org.ecclesiaregister.app.OPEN_ANNOUNCEMENT',
+                  },
                 },
               },
             }),
