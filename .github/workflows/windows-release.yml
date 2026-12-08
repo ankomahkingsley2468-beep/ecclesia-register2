@@ -19,6 +19,7 @@ jobs:
         run: |
           bun run test
           bun run build
+          Copy-Item -Path dist -Destination windows/app-dist -Recurse -Force
       - name: Package Windows NSIS Installer
         working-directory: windows
         run: |
