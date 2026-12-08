@@ -23,6 +23,10 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="*" android:pathPrefix="/invite" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="org.ecclesiaregister.app.OPEN_ANNOUNCEMENT" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </activity>
 
         <service
