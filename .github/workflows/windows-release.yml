@@ -10,14 +10,15 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: oven-sh/setup-bun@v2
         with:
-          node-version: '22'
-      - name: Build Web Bundle
+          bun-version: latest
+      - name: Install root dependencies
+        run: bun install --frozen-lockfile
+      - name: Test and build web application
         run: |
-          npm ci
-          npm run test
-          npm run build
+          bun run test
+          bun run build
       - name: Package Windows NSIS Installer
         working-directory: windows
         run: |
@@ -28,3 +29,10 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: windows/dist-win/ChurchManagement-Setup-*.exe
+      - name: Upload installer for manual builds
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ecclesia-Register-Windows-Installer
+          path: windows/dist-win/ChurchManagement-Setup-*.exe
+          if-no-files-found: error
