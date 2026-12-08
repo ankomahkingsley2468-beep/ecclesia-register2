@@ -314,8 +314,9 @@ export interface AnnouncementDelivery {
   recipientMemberId: string;
   recipientName: string;
   deliveryChannel: 'in_app_sync' | 'fcm_push';
-  deliveryStatus: 'pending_delivery' | 'push_sent' | 'delivered_in_app' | 'read';
+  deliveryStatus: 'pending_delivery' | 'push_sent' | 'push_failed' | 'delivered_in_app' | 'read';
   fcmMessageId?: string;
+  errorMessage?: string;
   deliveredAt?: string;
   readAt?: string;
   createdAt: string;
@@ -324,8 +325,11 @@ export interface AnnouncementDelivery {
 
 export interface FcmStatusInfo {
   configured: boolean;
-  mode: 'fcm_v1' | 'fcm_legacy' | 'sync_fallback';
+  mode: 'fcm_admin_v1' | 'sync_fallback';
   projectId?: string;
+  androidLinked?: boolean;
+  webConfigured?: boolean;
+  configError?: string;
 }
 
 export interface ChurchInvitation {

@@ -1,9 +1,16 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { initializeApp, cert, getApps, deleteApp, type App, type ServiceAccount } from 'firebase-admin/app';
+import { getMessaging } from 'firebase-admin/messaging';
 
 export interface FcmConfigStatus {
   configured: boolean;
-  mode: 'fcm_v1' | 'fcm_legacy' | 'sync_fallback';
+  mode: 'fcm_admin_v1' | 'sync_fallback';
   projectId?: string;
+  androidLinked?: boolean;
+  webConfigured?: boolean;
+  configError?: string;
 }
 
 export interface FcmDispatchTarget {
@@ -14,267 +21,342 @@ export interface FcmDispatchTarget {
 }
 
 export interface FcmDispatchResult {
-  mode: 'fcm_v1' | 'fcm_legacy' | 'sync_fallback';
+  mode: 'fcm_admin_v1' | 'sync_fallback';
   dispatched: number;
   failedTokens: string[];
+  unregisteredTokens: string[];
+  errorByToken: Record<string, string>;
   messageIdsByToken: Record<string, string>;
   reason?: string;
 }
 
-interface ServiceAccountJson {
-  project_id: string;
-  client_email: string;
-  private_key: string;
-  token_uri?: string;
+interface ParsedServiceAccount {
+  projectId: string;
+  clientEmail: string;
+  privateKey: string;
 }
 
-let cachedAccessToken: { token: string; expiresAtMs: number; clientEmail: string } | null = null;
+const UNREGISTERED_ERROR_CODES = new Set([
+  'messaging/registration-token-not-registered',
+  'messaging/invalid-registration-token',
+]);
 
-const EXPECTED_FIREBASE_PROJECT_ID = 'ecclesia-1e478';
+let cachedApp: { fingerprint: string; app: App } | null = null;
 
-function parseServiceAccount(): ServiceAccountJson | null {
-  const raw = (
-    process.env.FCM_SERVICE_ACCOUNT?.trim() ||
-    process.env.FCM_SERVICE_ACCOUNT_JSON?.trim() ||
-    ''
+export const EXPECTED_FIREBASE_PROJECT_ID = 'ecclesia-1e478';
+
+export function readAndroidFirebaseProjectId(customPath?: string): string | undefined {
+  try {
+    const gsPath = customPath || path.resolve(process.cwd(), 'android', 'app', 'google-services.json');
+    if (!fs.existsSync(gsPath)) return undefined;
+    const raw = fs.readFileSync(gsPath, 'utf8');
+    const parsed = JSON.parse(raw) as { project_info?: { project_id?: string } };
+    return parsed.project_info?.project_id?.trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function isWebFirebaseEnvConfigured(env: Record<string, string | undefined> = process.env): boolean {
+  return Boolean(
+    env.VITE_FIREBASE_API_KEY?.trim() &&
+      env.VITE_FIREBASE_APP_ID?.trim() &&
+      env.VITE_FIREBASE_VAPID_KEY?.trim()
   );
-  if (!raw) return null;
+}
+
+export function parseServiceAccountFromEnv(
+  env: Record<string, string | undefined> = process.env
+): { account: ParsedServiceAccount | null; error?: string } {
+  const raw = env.FCM_SERVICE_ACCOUNT?.trim() || env.FCM_SERVICE_ACCOUNT_JSON?.trim();
+  if (!raw) {
+    return { account: null };
+  }
+
+  let jsonText = raw;
+  if (!raw.startsWith('{')) {
+    try {
+      const decoded = Buffer.from(raw, 'base64').toString('utf8').trim();
+      if (decoded.startsWith('{')) {
+        jsonText = decoded;
+      }
+    } catch {
+      return { account: null, error: 'FCM_SERVICE_ACCOUNT is not valid JSON or base64 JSON.' };
+    }
+  }
 
   try {
-    // Accept either the raw service-account JSON or its Base64-encoded text.
-    const jsonText = raw.startsWith('{')
-      ? raw
-      : Buffer.from(raw, 'base64').toString('utf8').trim();
-    if (!jsonText.startsWith('{')) return null;
+    const parsed = JSON.parse(jsonText) as Partial<ServiceAccount> & {
+      project_id?: string;
+      client_email?: string;
+      private_key?: string;
+    };
+    const projectId = (parsed.projectId || parsed.project_id || '').trim();
+    const clientEmail = (parsed.clientEmail || parsed.client_email || '').trim();
+    const privateKeyRaw = parsed.privateKey || parsed.private_key || '';
+    const privateKey = privateKeyRaw.replace(/\\n/g, '\n').trim();
 
-    const parsed = JSON.parse(jsonText) as Partial<ServiceAccountJson>;
-    if (!parsed.project_id || !parsed.client_email || !parsed.private_key) {
-      return null;
+    if (!projectId || !clientEmail || !privateKey) {
+      return {
+        account: null,
+        error: 'FCM_SERVICE_ACCOUNT is missing required fields (project_id, client_email, private_key).',
+      };
     }
 
-    // Prevent a credential for a different Firebase project being used by this app.
-    if (parsed.project_id !== EXPECTED_FIREBASE_PROJECT_ID) {
-      return null;
+    if (!privateKey.includes('BEGIN') || !privateKey.includes('PRIVATE KEY')) {
+      return {
+        account: null,
+        error: 'FCM_SERVICE_ACCOUNT private_key is not a valid PEM private key.',
+      };
     }
 
     return {
-      project_id: parsed.project_id,
-      client_email: parsed.client_email,
-      private_key: parsed.private_key.replace(/\\n/g, '\n'),
-      token_uri: parsed.token_uri || 'https://oauth2.googleapis.com/token',
+      account: { projectId, clientEmail, privateKey },
     };
   } catch {
-    return null;
-  }
-}
-
-export function getFcmConfigStatus(): FcmConfigStatus {
-  const sa = parseServiceAccount();
-  if (sa) {
-    return { configured: true, mode: 'fcm_v1', projectId: sa.project_id };
-  }
-  if (process.env.FCM_SERVER_KEY?.trim()) {
-    return { configured: true, mode: 'fcm_legacy' };
-  }
-  return { configured: false, mode: 'sync_fallback' };
-}
-
-function base64UrlEncode(input: Buffer | string): string {
-  return Buffer.from(input)
-    .toString('base64')
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=+$/, '');
-}
-
-async function getGoogleOAuthAccessToken(sa: ServiceAccountJson): Promise<string> {
-  const nowSec = Math.floor(Date.now() / 1000);
-  if (
-    cachedAccessToken &&
-    cachedAccessToken.clientEmail === sa.client_email &&
-    cachedAccessToken.expiresAtMs > Date.now() + 60_000
-  ) {
-    return cachedAccessToken.token;
-  }
-
-  const header = base64UrlEncode(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
-  const claim = base64UrlEncode(
-    JSON.stringify({
-      iss: sa.client_email,
-      scope: 'https://www.googleapis.com/auth/firebase.messaging',
-      aud: sa.token_uri || 'https://oauth2.googleapis.com/token',
-      exp: nowSec + 3600,
-      iat: nowSec,
-    })
-  );
-  const signingInput = `${header}.${claim}`;
-  const signer = crypto.createSign('RSA-SHA256');
-  signer.update(signingInput);
-  const signature = base64UrlEncode(signer.sign(sa.private_key));
-  const assertion = `${signingInput}.${signature}`;
-
-  const tokenRes = await fetch(sa.token_uri || 'https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
-      assertion,
-    }).toString(),
-  });
-
-  if (!tokenRes.ok) {
-    throw new Error(`FCM OAuth token exchange failed (${tokenRes.status})`);
-  }
-  const json = (await tokenRes.json()) as { access_token?: string; expires_in?: number };
-  if (!json.access_token) {
-    throw new Error('FCM OAuth response missing access_token');
-  }
-  cachedAccessToken = {
-    token: json.access_token,
-    expiresAtMs: Date.now() + Number(json.expires_in || 3600) * 1000,
-    clientEmail: sa.client_email,
-  };
-  return json.access_token;
-}
-
-export async function dispatchFcmMessages(
-  targets: FcmDispatchTarget[],
-  payload: {
-    churchId: string;
-    churchName: string;
-    announcementId: string;
-    title: string;
-    body: string;
-    priority: 'normal' | 'emergency';
-  }
-): Promise<FcmDispatchResult> {
-  if (targets.length === 0) {
-    const status = getFcmConfigStatus();
     return {
-      mode: status.mode,
-      dispatched: 0,
-      failedTokens: [],
-      messageIdsByToken: {},
-      reason: status.configured ? 'No registered device push tokens yet; delivered via app sync.' : 'FCM credentials not configured; automatic in-app sync active.',
+      account: null,
+      error: 'FCM_SERVICE_ACCOUNT could not be parsed as JSON.',
     };
   }
+}
 
-  const sa = parseServiceAccount();
-  if (sa) {
-    try {
-      const accessToken = await getGoogleOAuthAccessToken(sa);
-      const endpoint = `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(sa.project_id)}/messages:send`;
-      let dispatched = 0;
-      const failedTokens: string[] = [];
-      const messageIdsByToken: Record<string, string> = {};
+async function getFirebaseAdminApp(sa: ParsedServiceAccount): Promise<App> {
+  const fingerprint = crypto
+    .createHash('sha256')
+    .update(`${sa.projectId}:${sa.clientEmail}:${sa.privateKey}`)
+    .digest('hex')
+    .slice(0, 16);
 
-      for (const target of targets) {
-        try {
-          const res = await fetch(endpoint, {
-            method: 'POST',
-            headers: {
-              Authorization: `Bearer ${accessToken}`,
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-              message: {
-                token: target.token,
-                notification: {
-                  title: `${payload.churchName}: ${payload.title}`,
-                  body: payload.body.slice(0, 220),
-                },
-                data: {
-                  churchId: payload.churchId,
-                  announcementId: payload.announcementId,
-                  priority: payload.priority,
-                },
-                android: {
-                  priority: payload.priority === 'emergency' ? 'HIGH' : 'NORMAL',
-                  notification: {
-                    click_action: 'org.ecclesiaregister.app.OPEN_ANNOUNCEMENT',
-                  },
-                },
-              },
-            }),
-          });
-          if (res.ok) {
-            const data = (await res.json()) as { name?: string };
-            dispatched += 1;
-            messageIdsByToken[target.token] = data.name || `fcm_${Date.now()}`;
-          } else {
-            failedTokens.push(target.token);
-          }
-        } catch {
-          failedTokens.push(target.token);
-        }
-      }
+  if (cachedApp && cachedApp.fingerprint === fingerprint) {
+    return cachedApp.app;
+  }
 
-      return {
-        mode: 'fcm_v1',
-        dispatched,
-        failedTokens,
-        messageIdsByToken,
-      };
-    } catch (err: any) {
-      return {
-        mode: 'sync_fallback',
-        dispatched: 0,
-        failedTokens: targets.map((t) => t.token),
-        messageIdsByToken: {},
-        reason: err?.message || 'FCM HTTP v1 unavailable; fell back to automatic in-app sync.',
-      };
+  const appName = `ecclesia_fcm_${fingerprint}`;
+  const existing = getApps().find((a) => a.name === appName);
+  if (existing) {
+    cachedApp = { fingerprint, app: existing };
+    return existing;
+  }
+
+  // Clean up prior rotated Admin app instances cleanly
+  for (const old of getApps()) {
+    if (old.name.startsWith('ecclesia_fcm_') && old.name !== appName) {
+      await deleteApp(old).catch(() => {});
     }
   }
 
-  const legacyKey = process.env.FCM_SERVER_KEY?.trim();
-  if (legacyKey) {
-    let dispatched = 0;
-    const failedTokens: string[] = [];
-    const messageIdsByToken: Record<string, string> = {};
-    for (const target of targets) {
-      try {
-        const res = await fetch('https://fcm.googleapis.com/fcm/send', {
-          method: 'POST',
-          headers: {
-            Authorization: `key=${legacyKey}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            to: target.token,
-            notification: {
-              title: `${payload.churchName}: ${payload.title}`,
-              body: payload.body.slice(0, 220),
-            },
-            data: {
-              churchId: payload.churchId,
-              announcementId: payload.announcementId,
-              priority: payload.priority,
-            },
-          }),
-        });
-        if (res.ok) {
-          dispatched += 1;
-          messageIdsByToken[target.token] = `fcm_legacy_${Date.now()}`;
-        } else {
-          failedTokens.push(target.token);
-        }
-      } catch {
-        failedTokens.push(target.token);
-      }
-    }
+  const app = initializeApp(
+    {
+      credential: cert({
+        projectId: sa.projectId,
+        clientEmail: sa.clientEmail,
+        privateKey: sa.privateKey,
+      }),
+      projectId: sa.projectId,
+    },
+    appName
+  );
+  cachedApp = { fingerprint, app };
+  return app;
+}
+
+export function getFcmConfigStatus(
+  env: Record<string, string | undefined> = process.env
+): FcmConfigStatus {
+  const androidProjectId = readAndroidFirebaseProjectId();
+  const expectedProjectId =
+    androidProjectId ||
+    env.FIREBASE_PROJECT_ID?.trim() ||
+    env.VITE_FIREBASE_PROJECT_ID?.trim() ||
+    EXPECTED_FIREBASE_PROJECT_ID;
+  const webConfigured = isWebFirebaseEnvConfigured(env);
+  const { account, error } = parseServiceAccountFromEnv(env);
+
+  if (account) {
+    const projectMismatch =
+      expectedProjectId && account.projectId !== expectedProjectId
+        ? `Service account project "${account.projectId}" does not match expected Firebase project "${expectedProjectId}".`
+        : undefined;
     return {
-      mode: 'fcm_legacy',
-      dispatched,
-      failedTokens,
-      messageIdsByToken,
+      configured: true,
+      mode: 'fcm_admin_v1',
+      projectId: account.projectId,
+      androidLinked: Boolean(androidProjectId),
+      webConfigured,
+      ...(projectMismatch ? { configError: projectMismatch } : {}),
     };
   }
 
   return {
+    configured: false,
     mode: 'sync_fallback',
-    dispatched: 0,
-    failedTokens: [],
-    messageIdsByToken: {},
-    reason: 'FCM credentials not configured; using automatic in-app sync on open and reconnect.',
+    projectId: androidProjectId || expectedProjectId,
+    androidLinked: Boolean(androidProjectId),
+    webConfigured,
+    ...(error ? { configError: error } : {}),
   };
+}
+
+function sanitizeFcmError(err: { code?: string; message?: string } | undefined): string {
+  if (!err) return 'Push delivery failed';
+  const code = err.code ? `${err.code}: ` : '';
+  const msg = (err.message || 'Unknown FCM error').slice(0, 140);
+  return `${code}${msg}`;
+}
+
+export interface FcmNotificationPayloadInput {
+  churchId: string;
+  churchName: string;
+  announcementId: string;
+  title: string;
+  body: string;
+  priority: 'normal' | 'emergency';
+  authorName?: string;
+  targetType?: string;
+  publishedAt?: string;
+}
+
+export function buildFcmMulticastPayload(
+  tokens: string[],
+  payload: FcmNotificationPayloadInput
+) {
+  const titlePrefix = payload.priority === 'emergency' ? '[URGENT] ' : '';
+  const fullTitle = `${titlePrefix}${payload.churchName}: ${payload.title}`.slice(0, 120);
+  const fullBody = payload.body.slice(0, 220);
+
+  return {
+    tokens,
+    notification: {
+      title: fullTitle,
+      body: fullBody,
+    },
+    data: {
+      churchId: payload.churchId,
+      churchName: payload.churchName,
+      announcementId: payload.announcementId,
+      priority: payload.priority,
+      title: payload.title.slice(0, 120),
+      body: payload.body.slice(0, 500),
+      authorName: (payload.authorName || 'Church Leadership').slice(0, 80),
+      targetType: payload.targetType || 'all',
+      publishedAt: payload.publishedAt || new Date().toISOString(),
+    },
+    android: {
+      priority: (payload.priority === 'emergency' ? 'high' : 'normal') as 'high' | 'normal',
+      notification: {
+        channelId: 'ecclesia_announcements',
+        tag: payload.announcementId,
+        clickAction: 'org.ecclesiaregister.app.OPEN_ANNOUNCEMENT',
+      },
+    },
+    webpush: {
+      headers: {
+        Urgency: payload.priority === 'emergency' ? 'high' : 'normal',
+      },
+      notification: {
+        title: fullTitle,
+        body: fullBody,
+        tag: `${payload.churchId}_${payload.announcementId}`,
+      },
+      fcmOptions: {
+        link: `/?section=announcements&announcementId=${encodeURIComponent(payload.announcementId)}`,
+      },
+    },
+  };
+}
+
+export async function dispatchFcmMessages(
+  targets: FcmDispatchTarget[],
+  payload: FcmNotificationPayloadInput
+): Promise<FcmDispatchResult> {
+  const status = getFcmConfigStatus();
+  if (targets.length === 0) {
+    return {
+      mode: status.mode,
+      dispatched: 0,
+      failedTokens: [],
+      unregisteredTokens: [],
+      errorByToken: {},
+      messageIdsByToken: {},
+      reason: status.configured
+        ? 'No registered device push tokens yet; delivered via automatic in-app sync.'
+        : 'FCM_SERVICE_ACCOUNT not configured; automatic in-app sync active.',
+    };
+  }
+
+  const { account, error } = parseServiceAccountFromEnv();
+  if (!account) {
+    return {
+      mode: 'sync_fallback',
+      dispatched: 0,
+      failedTokens: [],
+      unregisteredTokens: [],
+      errorByToken: {},
+      messageIdsByToken: {},
+      reason: error || 'FCM_SERVICE_ACCOUNT not configured; using automatic in-app sync.',
+    };
+  }
+
+  try {
+    const app = await getFirebaseAdminApp(account);
+    const messaging = getMessaging(app);
+
+    let dispatched = 0;
+    const failedTokens: string[] = [];
+    const unregisteredTokens: string[] = [];
+    const errorByToken: Record<string, string> = {};
+    const messageIdsByToken: Record<string, string> = {};
+
+    // Firebase Admin SDK sendEachForMulticast accepts up to 500 tokens per batch
+    for (let i = 0; i < targets.length; i += 500) {
+      const batchTargets = targets.slice(i, i + 500);
+      const batchTokens = batchTargets.map((t) => t.token);
+
+      const response = await messaging.sendEachForMulticast(
+        buildFcmMulticastPayload(batchTokens, payload)
+      );
+
+      response.responses.forEach((resp, idx) => {
+        const token = batchTokens[idx];
+        if (resp.success) {
+          dispatched += 1;
+          messageIdsByToken[token] = resp.messageId || `fcm_${Date.now()}`;
+        } else {
+          failedTokens.push(token);
+          errorByToken[token] = sanitizeFcmError(resp.error);
+          if (resp.error?.code && UNREGISTERED_ERROR_CODES.has(resp.error.code)) {
+            unregisteredTokens.push(token);
+          }
+        }
+      });
+    }
+
+    return {
+      mode: 'fcm_admin_v1',
+      dispatched,
+      failedTokens,
+      unregisteredTokens,
+      errorByToken,
+      messageIdsByToken,
+    };
+  } catch (err: any) {
+    const safeReason =
+      typeof err?.message === 'string'
+        ? err.message.slice(0, 160)
+        : 'Firebase Admin SDK push failed; fell back to automatic in-app sync.';
+    const errorByToken: Record<string, string> = {};
+    for (const t of targets) {
+      errorByToken[t.token] = safeReason;
+    }
+    return {
+      mode: 'sync_fallback',
+      dispatched: 0,
+      failedTokens: targets.map((t) => t.token),
+      unregisteredTokens: [],
+      errorByToken,
+      messageIdsByToken: {},
+      reason: safeReason,
+    };
+  }
 }

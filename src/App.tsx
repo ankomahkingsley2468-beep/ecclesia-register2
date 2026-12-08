@@ -58,7 +58,15 @@ import {
   saveMeta,
   saveWorkspaceCache,
 } from './services/offlineDb';
-import { calculateFinanceSummary, encodeMemberQrPayload } from './utils/churchLogic';
+import { calculateFinanceSummary, encodeMemberQrPayload, isValidFcmPayloadForChurch } from './utils/churchLogic';
+import {
+  clearSavedWebFcmToken,
+  getSavedWebFcmToken,
+  registerFcmServiceWorker,
+  requestWebFcmToken,
+  subscribeForegroundFcmMessages,
+  syncServiceWorkerActiveChurch,
+} from './services/firebaseClient';
 import { AuthOnboardingView } from './components/AuthOnboardingView';
 import { PublicInviteView } from './components/PublicInviteView';
 import { PublicDownloadView } from './components/PublicDownloadView';
@@ -187,6 +195,7 @@ export default function App() {
     const onOffline = () => setBrowserOnline(false);
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
+    registerFcmServiceWorker();
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
@@ -259,9 +268,28 @@ export default function App() {
               });
               if (unreadForMe.length > 0 && seenRaw !== null) {
                 const latest = unreadForMe[0];
-                new Notification(`${merged.church?.name || 'Church Notice'}: ${latest.title}`, {
+                const titleText = `${merged.church?.name || 'Church Notice'}: ${latest.title}`;
+                const notifOpts = {
                   body: latest.body.slice(0, 140),
-                });
+                  data: { churchId: merged.church?.id || '', announcementId: latest.id },
+                };
+                if ('serviceWorker' in navigator) {
+                  navigator.serviceWorker
+                    .getRegistration('/firebase-messaging-sw.js')
+                    .then((reg) => {
+                      if (reg) return reg.showNotification(titleText, notifOpts);
+                      new Notification(titleText, notifOpts);
+                    })
+                    .catch(() => {
+                      try {
+                        new Notification(titleText, notifOpts);
+                      } catch {
+                        // ignore
+                      }
+                    });
+                } else {
+                  new Notification(titleText, notifOpts);
+                }
               }
               localStorage.setItem(seenKey, JSON.stringify(merged.announcements.map((a) => a.id)));
             } catch {
@@ -318,7 +346,19 @@ export default function App() {
     setCurrentUser(user);
     setSyncNotice('');
     await saveMeta('last_offline_user', user);
-    setActiveNav(user.role === 'SECRETARY' ? 'secretary' : user.role === 'FINANCE_OFFICER' ? 'finance' : user.role === 'DEPARTMENT_LEADER' ? 'departments' : 'dashboard');
+    await syncServiceWorkerActiveChurch(user.churchId || null);
+    const urlSection = new URLSearchParams(window.location.search).get('section');
+    setActiveNav(
+      urlSection === 'announcements'
+        ? 'announcements'
+        : user.role === 'SECRETARY'
+        ? 'secretary'
+        : user.role === 'FINANCE_OFFICER'
+        ? 'finance'
+        : user.role === 'DEPARTMENT_LEADER'
+        ? 'departments'
+        : 'dashboard'
+    );
     if (church) {
       setWorkspace((prev) => ({ ...prev, church }));
     }
@@ -327,15 +367,26 @@ export default function App() {
 
   const handleLogout = async () => {
     try {
-      if (!isOffline && getAuthToken()) await apiRequest('/api/auth/logout', { method: 'POST' });
+      if (!isOffline && getAuthToken()) {
+        const savedToken = getSavedWebFcmToken();
+        if (savedToken) {
+          await apiRequest('/api/notifications/fcm-token', {
+            method: 'DELETE',
+            body: JSON.stringify({ fcmToken: savedToken }),
+          }).catch(() => {});
+        }
+        await apiRequest('/api/auth/logout', { method: 'POST' });
+      }
     } catch {
       // ignore logout errors on expired sessions
     }
+    clearSavedWebFcmToken();
     setAuthToken(null);
     setCurrentUser(null);
     setSyncNotice('');
     setWorkspace(EMPTY_WORKSPACE);
     await saveMeta('last_offline_user', null);
+    await syncServiceWorkerActiveChurch(null);
   };
 
   const syncNow = useCallback(async (forceOnline = false) => {
@@ -395,6 +446,58 @@ export default function App() {
       syncNow().catch(() => {});
     }
   }, [browserOnline, simulatedOffline, currentUser?.churchId, syncNow]);
+
+  // Keep active church ID synced to Service Worker and listen for foreground/background FCM church alerts
+  useEffect(() => {
+    if (!currentUser?.churchId) return;
+    const activeChurchId = currentUser.churchId;
+    syncServiceWorkerActiveChurch(activeChurchId);
+
+    let unsubscribeFcm: (() => void) | null = null;
+    subscribeForegroundFcmMessages(activeChurchId, (payload) => {
+      if (!isValidFcmPayloadForChurch(payload.data?.churchId, activeChurchId)) return;
+      if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+        const title = payload.notification?.title || payload.data?.title || 'Church Announcement';
+        const body = payload.notification?.body || payload.data?.body || '';
+        try {
+          new Notification(title, { body, tag: payload.data?.announcementId || undefined });
+        } catch {
+          // ignore
+        }
+      }
+      if (!isOffline && getAuthToken()) {
+        loadWorkspace(currentUser).catch(() => {});
+      }
+    }).then((unsub) => {
+      unsubscribeFcm = unsub;
+    });
+
+    const onSwMessage = (event: MessageEvent) => {
+      if (event.data?.type === 'FCM_BACKGROUND_ANNOUNCEMENT') {
+        if (!isValidFcmPayloadForChurch(event.data?.data?.churchId, activeChurchId)) return;
+        if (!isOffline && getAuthToken()) {
+          loadWorkspace(currentUser).catch(() => {});
+        }
+      } else if (event.data?.type === 'OPEN_ANNOUNCEMENT') {
+        if (!isValidFcmPayloadForChurch(event.data?.data?.churchId, activeChurchId)) return;
+        setActiveNav('announcements');
+        window.dispatchEvent(new CustomEvent('ecclesia:open-announcements', { detail: event.data?.data }));
+        if (!isOffline && getAuthToken()) {
+          loadWorkspace(currentUser).catch(() => {});
+        }
+      }
+    };
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', onSwMessage);
+    }
+
+    return () => {
+      unsubscribeFcm?.();
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', onSwMessage);
+      }
+    };
+  }, [currentUser, isOffline, loadWorkspace]);
 
   const persistOfflineState = async (nextWs: WorkspaceState, queueItem?: SyncQueueItem) => {
     setWorkspace(nextWs);
@@ -667,30 +770,25 @@ export default function App() {
 
   const handleEnableBrowserNotifications = async (): Promise<string> => {
     if (!currentUser?.churchId) return 'Sign in to a church workspace first.';
-    if (typeof window === 'undefined' || !('Notification' in window)) {
-      return 'Browser desktop notifications are unavailable here; automatic in-app sync remains active.';
+    await syncServiceWorkerActiveChurch(currentUser.churchId);
+    const result = await requestWebFcmToken();
+    if (!result.permissionGranted) {
+      return result.reason;
     }
-    const perm = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
-    if (perm !== 'granted') {
-      return 'Notification permission was not granted; announcements will continue to sync inside your portal.';
-    }
-    const storageKey = `ecclesia_web_push_token_${currentUser.id}`;
-    let token = localStorage.getItem(storageKey);
-    if (!token) {
-      token = `web_${currentUser.id}_${crypto.randomUUID()}`;
-      localStorage.setItem(storageKey, token);
+    if (!result.token || !result.isRealFcmToken) {
+      return result.reason;
     }
     const res = await apiRequest<{ ok: boolean; fcmConfigured: boolean }>('/api/notifications/fcm-token', {
       method: 'POST',
       body: JSON.stringify({
-        fcmToken: token,
+        fcmToken: result.token,
         platform: 'web',
         deviceLabel: typeof navigator !== 'undefined' ? navigator.userAgent.slice(0, 60) : 'Web Browser',
       }),
     });
     return res.fcmConfigured
-      ? 'Device alerts enabled and registered for Firebase Cloud Messaging push.'
-      : 'Device alerts enabled! New church announcements will appear automatically via in-app sync.';
+      ? result.reason
+      : 'Web FCM token saved! Add FCM_SERVICE_ACCOUNT on the server to push live background alerts; automatic sync is active now.';
   };
 
   // ── PUBLIC ROUTE RENDERING ──────────────────────────────────────────────────

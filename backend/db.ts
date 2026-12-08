@@ -63,6 +63,22 @@ export function runMigrations(db: DatabaseSync): void {
         }
       },
     },
+    {
+      version: 4,
+      name: '004_fcm_delivery_errors',
+      up: () => {
+        const delCols = db.prepare("PRAGMA table_info('announcement_deliveries')").all() as { name: string }[];
+        const delColNames = new Set(delCols.map((c) => c.name));
+        if (!delColNames.has('error_message')) {
+          db.exec("ALTER TABLE announcement_deliveries ADD COLUMN error_message TEXT DEFAULT ''");
+        }
+        const tokenCols = db.prepare("PRAGMA table_info('push_tokens')").all() as { name: string }[];
+        const tokenColNames = new Set(tokenCols.map((c) => c.name));
+        if (!tokenColNames.has('last_error')) {
+          db.exec("ALTER TABLE push_tokens ADD COLUMN last_error TEXT DEFAULT ''");
+        }
+      },
+    },
   ];
 
   const insertMigration = db.prepare(

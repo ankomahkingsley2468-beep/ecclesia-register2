@@ -12,6 +12,8 @@ export interface AnnouncementTargetSpec {
   targetDepartmentId?: string;
   targetGroup?: string;
   targetMemberIds?: string[];
+  authorName?: string;
+  publishedAt?: string;
 }
 
 export interface ResolvedRecipient {
@@ -130,9 +132,9 @@ export function backfillAnnouncementDeliveries(db: DatabaseSync, announcementId:
   const insert = db.prepare(`
     INSERT OR IGNORE INTO announcement_deliveries (
       id, church_id, announcement_id, recipient_user_id, recipient_member_id,
-      recipient_name, delivery_channel, delivery_status, fcm_message_id,
+      recipient_name, delivery_channel, delivery_status, fcm_message_id, error_message,
       delivered_at, read_at, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, 'in_app_sync', 'pending_delivery', '', '', '', ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, 'in_app_sync', 'pending_delivery', '', '', '', '', ?, ?)
   `);
 
   let inserted = 0;
@@ -160,8 +162,10 @@ export async function distributeAnnouncementAndPush(
 ): Promise<{
   targetedCount: number;
   pushSentCount: number;
+  pushFailedCount: number;
   pendingCount: number;
   fcmMode: string;
+  fcmReason?: string;
 }> {
   const church = db.prepare('SELECT name FROM churches WHERE id = ?').get(churchId) as { name?: string } | undefined;
   const recipients = resolveEligibleRecipients(db, churchId, spec);
@@ -170,9 +174,9 @@ export async function distributeAnnouncementAndPush(
   const insert = db.prepare(`
     INSERT OR IGNORE INTO announcement_deliveries (
       id, church_id, announcement_id, recipient_user_id, recipient_member_id,
-      recipient_name, delivery_channel, delivery_status, fcm_message_id,
+      recipient_name, delivery_channel, delivery_status, fcm_message_id, error_message,
       delivered_at, read_at, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, 'in_app_sync', 'pending_delivery', '', '', '', ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, 'in_app_sync', 'pending_delivery', '', '', '', '', ?, ?)
   `);
 
   for (const r of recipients) {
@@ -189,7 +193,9 @@ export async function distributeAnnouncementAndPush(
   }
 
   let pushSentCount = 0;
+  let pushFailedCount = 0;
   let fcmMode: string = getFcmConfigStatus().mode;
+  let fcmReason: string | undefined;
 
   if (!options?.skipFcm && recipients.length > 0) {
     const recipientUserIds = new Set(recipients.map((r) => r.userId).filter(Boolean));
@@ -220,18 +226,25 @@ export async function distributeAnnouncementAndPush(
           title: spec.title,
           body: spec.body,
           priority: spec.priority,
+          authorName: spec.authorName || 'Church Leadership',
+          targetType: spec.targetType,
+          publishedAt: spec.publishedAt || now,
         }
       );
 
       fcmMode = result.mode;
+      fcmReason = result.reason;
       pushSentCount = result.dispatched;
+      pushFailedCount = result.failedTokens.length;
 
+      const sentAt = new Date().toISOString();
       if (result.dispatched > 0) {
-        const updateDelivery = db.prepare(`
+        const updateSuccess = db.prepare(`
           UPDATE announcement_deliveries
           SET delivery_channel = 'fcm_push',
-              delivery_status = CASE WHEN delivery_status = 'pending_delivery' THEN 'push_sent' ELSE delivery_status END,
+              delivery_status = CASE WHEN delivery_status IN ('pending_delivery', 'push_failed') THEN 'push_sent' ELSE delivery_status END,
               fcm_message_id = ?,
+              error_message = '',
               delivered_at = CASE WHEN delivered_at = '' THEN ? ELSE delivered_at END,
               updated_at = ?
           WHERE church_id = ? AND announcement_id = ? AND (
@@ -239,11 +252,46 @@ export async function distributeAnnouncementAndPush(
             (recipient_member_id != '' AND recipient_member_id = ?)
           )
         `);
-        const sentAt = new Date().toISOString();
+        const clearTokenErr = db.prepare(
+          "UPDATE push_tokens SET last_error = '', updated_at = ? WHERE church_id = ? AND fcm_token = ?"
+        );
         for (const t of matchedTokens) {
           const msgId = result.messageIdsByToken[t.fcm_token];
           if (msgId) {
-            updateDelivery.run(msgId, sentAt, sentAt, churchId, spec.id, t.user_id || '', t.member_id || '');
+            updateSuccess.run(msgId, sentAt, sentAt, churchId, spec.id, t.user_id || '', t.member_id || '');
+            clearTokenErr.run(sentAt, churchId, t.fcm_token);
+          }
+        }
+      }
+
+      if (result.failedTokens.length > 0) {
+        const updateFailure = db.prepare(`
+          UPDATE announcement_deliveries
+          SET delivery_channel = 'fcm_push',
+              delivery_status = CASE WHEN delivery_status = 'pending_delivery' THEN 'push_failed' ELSE delivery_status END,
+              error_message = ?,
+              updated_at = ?
+          WHERE church_id = ? AND announcement_id = ? AND (
+            (recipient_user_id != '' AND recipient_user_id = ?) OR
+            (recipient_member_id != '' AND recipient_member_id = ?)
+          )
+        `);
+        const markTokenErr = db.prepare(
+          'UPDATE push_tokens SET last_error = ?, updated_at = ? WHERE church_id = ? AND fcm_token = ?'
+        );
+        const deactivateToken = db.prepare(
+          'UPDATE push_tokens SET is_active = 0, last_error = ?, updated_at = ? WHERE church_id = ? AND fcm_token = ?'
+        );
+        const unregisteredSet = new Set(result.unregisteredTokens);
+
+        for (const t of matchedTokens) {
+          const errMsg = result.errorByToken[t.fcm_token];
+          if (!errMsg) continue;
+          updateFailure.run(errMsg, sentAt, churchId, spec.id, t.user_id || '', t.member_id || '');
+          if (unregisteredSet.has(t.fcm_token)) {
+            deactivateToken.run(errMsg, sentAt, churchId, t.fcm_token);
+          } else {
+            markTokenErr.run(errMsg, sentAt, churchId, t.fcm_token);
           }
         }
       }
@@ -253,7 +301,9 @@ export async function distributeAnnouncementAndPush(
   return {
     targetedCount: recipients.length,
     pushSentCount,
+    pushFailedCount,
     pendingCount: Math.max(0, recipients.length - pushSentCount),
     fcmMode,
+    ...(fcmReason ? { fcmReason } : {}),
   };
 }

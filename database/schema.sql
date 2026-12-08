@@ -284,6 +284,7 @@ CREATE TABLE IF NOT EXISTS announcement_deliveries (
   delivery_channel TEXT NOT NULL DEFAULT 'in_app_sync',
   delivery_status TEXT NOT NULL DEFAULT 'pending_delivery',
   fcm_message_id TEXT DEFAULT '',
+  error_message TEXT DEFAULT '',
   delivered_at TEXT DEFAULT '',
   read_at TEXT DEFAULT '',
   created_at TEXT NOT NULL,
@@ -306,6 +307,7 @@ CREATE TABLE IF NOT EXISTS push_tokens (
   fcm_token TEXT NOT NULL,
   device_label TEXT DEFAULT '',
   is_active INTEGER NOT NULL DEFAULT 1,
+  last_error TEXT DEFAULT '',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );

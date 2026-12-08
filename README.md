@@ -18,4 +18,5 @@ npm install
 npm run test
 npm run dev
 ```
-Server runs on `http://localhost:3000`.
+Server runs on `http://localhost:3000`. All external services (including Firebase Cloud Messaging) are optional and non-blocking; see [`documentation/FIREBASE_SETUP_GUIDE.md`](documentation/FIREBASE_SETUP_GUIDE.md) and [`documentation/DEPLOYMENT_AND_USER_GUIDE.md`](documentation/DEPLOYMENT_AND_USER_GUIDE.md) to configure live credentials.
+

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Bell,
   BellRing,
@@ -91,7 +91,19 @@ export const MemberPortalModule: React.FC<MemberPortalModuleProps> = ({
   onDeleteBibleBookmark,
   onSaveBibleNote,
 }) => {
-  const [tab, setTab] = useState<'home' | 'profile' | 'card' | 'invite' | 'bible' | 'announcements' | 'events' | 'attendance' | 'department'>('home');
+  const [tab, setTab] = useState<'home' | 'profile' | 'card' | 'invite' | 'bible' | 'announcements' | 'events' | 'attendance' | 'department'>(() => {
+    if (typeof window !== 'undefined') {
+      const sec = new URLSearchParams(window.location.search).get('section');
+      if (sec === 'announcements') return 'announcements';
+    }
+    return 'home';
+  });
+
+  useEffect(() => {
+    const handler = () => setTab('announcements');
+    window.addEventListener('ecclesia:open-announcements', handler);
+    return () => window.removeEventListener('ecclesia:open-announcements', handler);
+  }, []);
   const [editChanges, setEditChanges] = useState({
     phone: memberProfile?.phone || '',
     residentialAddress: memberProfile?.residentialAddress || '',

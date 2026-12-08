@@ -5,8 +5,7 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
-// The offline Android build remains usable without Firebase credentials.
-if (file("google-services.json").isFile) {
+if (file("google-services.json").exists()) {
     apply(plugin = "com.google.gms.google-services")
 }
 
@@ -22,18 +21,20 @@ android {
         versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("String", "API_BASE_URL", "\"${project.findProperty("API_BASE_URL") ?: ""}\"")
+        val apiBaseUrl = (project.findProperty("API_BASE_URL") as? String)
+            ?: System.getenv("API_BASE_URL")
+            ?: "https://your-backend.example.com"
+        buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
     }
 
     signingConfigs {
         create("release") {
             val keystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
             if (!keystorePath.isNullOrBlank()) {
-                val keystoreFile = file(keystorePath)
-                if (!keystoreFile.isFile) {
-                    throw GradleException("ANDROID_KEYSTORE_PATH was set but the keystore file was not found.")
+                val resolved = listOf(file(keystorePath), rootProject.file(keystorePath)).firstOrNull { it.exists() }
+                if (resolved != null) {
+                    storeFile = resolved
                 }
-                storeFile = keystoreFile
                 storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("ANDROID_KEY_ALIAS")
                 keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
@@ -46,8 +47,9 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            if (!System.getenv("ANDROID_KEYSTORE_PATH").isNullOrBlank()) {
-                signingConfig = signingConfigs.getByName("release")
+            val releaseSigning = signingConfigs.getByName("release")
+            if (releaseSigning.storeFile?.exists() == true) {
+                signingConfig = releaseSigning
             }
         }
     }
@@ -66,9 +68,6 @@ android {
 }
 
 dependencies {
-    implementation(platform("com.google.firebase:firebase-bom:33.5.1"))
-    implementation("com.google.firebase:firebase-messaging")
-
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.activity:activity-compose:1.9.2")
     implementation("androidx.compose.material3:material3:1.3.0")
@@ -80,4 +79,6 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.3.4")
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation(platform("com.google.firebase:firebase-bom:33.5.1"))
+    implementation("com.google.firebase:firebase-messaging-ktx")
 }

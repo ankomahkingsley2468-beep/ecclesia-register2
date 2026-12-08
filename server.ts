@@ -808,7 +808,7 @@ async function startServer() {
     db.prepare(`
       UPDATE announcement_deliveries
       SET delivery_status = CASE
-            WHEN delivery_status IN ('pending_delivery', 'push_sent') THEN 'delivered_in_app'
+            WHEN delivery_status IN ('pending_delivery', 'push_sent', 'push_failed') THEN 'delivered_in_app'
             ELSE delivery_status
           END,
           delivered_at = CASE WHEN delivered_at = '' THEN ? ELSE delivered_at END,
@@ -857,6 +857,7 @@ async function startServer() {
       deliveryChannel: d.delivery_channel,
       deliveryStatus: d.delivery_status,
       fcmMessageId: d.fcm_message_id || '',
+      errorMessage: d.error_message || '',
       deliveredAt: d.delivered_at || '',
       readAt: d.read_at || '',
       createdAt: d.created_at,
@@ -1735,6 +1736,8 @@ async function startServer() {
       targetDepartmentId,
       targetGroup,
       targetMemberIds: validTargetMemberIds,
+      authorName: req.user!.fullName,
+      publishedAt: now,
     });
 
     if (deliverySummary.pushSentCount > 0) {
@@ -1748,9 +1751,46 @@ async function startServer() {
       targetGroup,
       targetedCount: deliverySummary.targetedCount,
       pushSentCount: deliverySummary.pushSentCount,
+      pushFailedCount: deliverySummary.pushFailedCount,
     });
 
     res.status(201).json({ id, deliverySummary });
+  });
+
+  app.get('/api/notifications/status', requireAuth, (req: AuthedRequest, res) => {
+    const user = req.user!;
+    const fcmStatus = getFcmConfigStatus();
+    if (!user.churchId) {
+      res.json({ fcmStatus, registeredDeviceCount: 0, churchActiveTokens: 0, devices: [] });
+      return;
+    }
+    const myDevices = (
+      db.prepare(
+        `SELECT id, platform, device_label, is_active, last_error, updated_at
+         FROM push_tokens
+         WHERE church_id = ? AND user_id = ?
+         ORDER BY updated_at DESC`
+      ).all(user.churchId, user.id) as any[]
+    ).map((d) => ({
+      id: d.id,
+      platform: d.platform,
+      deviceLabel: d.device_label || 'Registered Device',
+      isActive: Boolean(d.is_active),
+      lastError: d.last_error || '',
+      updatedAt: d.updated_at,
+    }));
+
+    const canViewChurchCount = ['CHURCH_ADMIN', 'PASTOR', 'SECRETARY', 'DEPARTMENT_LEADER'].includes(user.role);
+    const churchActiveTokens = canViewChurchCount
+      ? (db.prepare('SELECT COUNT(*) as cnt FROM push_tokens WHERE church_id = ? AND is_active = 1').get(user.churchId) as { cnt: number }).cnt
+      : myDevices.filter((d) => d.isActive).length;
+
+    res.json({
+      fcmStatus,
+      registeredDeviceCount: myDevices.filter((d) => d.isActive).length,
+      churchActiveTokens,
+      devices: myDevices,
+    });
   });
 
   app.post('/api/notifications/fcm-token', requireAuth, (req: AuthedRequest, res) => {
@@ -1768,18 +1808,38 @@ async function startServer() {
     }
     const now = new Date().toISOString();
     db.prepare(`
-      INSERT INTO push_tokens (id, church_id, user_id, member_id, platform, fcm_token, device_label, is_active, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+      INSERT INTO push_tokens (id, church_id, user_id, member_id, platform, fcm_token, device_label, is_active, last_error, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 1, '', ?, ?)
       ON CONFLICT(user_id, fcm_token) DO UPDATE SET
         church_id = excluded.church_id,
         member_id = excluded.member_id,
         platform = excluded.platform,
         device_label = excluded.device_label,
         is_active = 1,
+        last_error = '',
         updated_at = excluded.updated_at
     `).run(generateId('fcm'), user.churchId, user.id, user.memberId || '', platform, fcmToken, deviceLabel, now, now);
 
-    res.json({ ok: true, fcmConfigured: getFcmConfigStatus().configured });
+    const fcmStatus = getFcmConfigStatus();
+    res.json({ ok: true, fcmConfigured: fcmStatus.configured, fcmStatus });
+  });
+
+  app.delete('/api/notifications/fcm-token', requireAuth, (req: AuthedRequest, res) => {
+    const user = req.user!;
+    if (!user.churchId) {
+      res.status(400).json({ error: 'Church workspace required.' });
+      return;
+    }
+    const fcmToken = typeof req.body?.fcmToken === 'string' ? req.body.fcmToken.trim() : '';
+    const now = new Date().toISOString();
+    if (fcmToken) {
+      db.prepare('UPDATE push_tokens SET is_active = 0, updated_at = ? WHERE church_id = ? AND user_id = ? AND fcm_token = ?')
+        .run(now, user.churchId, user.id, fcmToken);
+    } else {
+      db.prepare('UPDATE push_tokens SET is_active = 0, updated_at = ? WHERE church_id = ? AND user_id = ?')
+        .run(now, user.churchId, user.id);
+    }
+    res.json({ ok: true });
   });
 
   app.post('/api/announcements/:id/read', requireAuth, (req: AuthedRequest, res) => {
@@ -1876,7 +1936,7 @@ async function startServer() {
     const now = new Date().toISOString();
     const stmt = db.prepare(`
       UPDATE announcement_deliveries
-      SET delivery_status = CASE WHEN delivery_status IN ('pending_delivery', 'push_sent') THEN 'delivered_in_app' ELSE delivery_status END,
+      SET delivery_status = CASE WHEN delivery_status IN ('pending_delivery', 'push_sent', 'push_failed') THEN 'delivered_in_app' ELSE delivery_status END,
           delivered_at = CASE WHEN delivered_at = '' THEN ? ELSE delivered_at END,
           updated_at = ?
       WHERE church_id = ? AND announcement_id = ? AND (
@@ -1909,6 +1969,7 @@ async function startServer() {
       deliveryChannel: d.delivery_channel,
       deliveryStatus: d.delivery_status,
       fcmMessageId: d.fcm_message_id || '',
+      errorMessage: d.error_message || '',
       deliveredAt: d.delivered_at || '',
       readAt: d.read_at || '',
       createdAt: d.created_at,
@@ -2194,7 +2255,7 @@ async function startServer() {
               p.createdAt || now,
               now
             );
-            await distributeAnnouncementAndPush(db, churchId, {
+            const deliveryRes = await distributeAnnouncementAndPush(db, churchId, {
               id: p.id,
               churchId,
               title: p.title || 'Church Notice',
@@ -2204,7 +2265,13 @@ async function startServer() {
               targetDepartmentId: p.targetDepartmentId || '',
               targetGroup: p.targetGroup || '',
               targetMemberIds,
+              authorName: p.authorName || user.fullName,
+              publishedAt: p.publishedAt || now,
             });
+            if (deliveryRes.pushSentCount > 0) {
+              db.prepare('UPDATE announcements SET channels_json = ?, delivery_status = ?, updated_at = ? WHERE id = ? AND church_id = ?')
+                .run(JSON.stringify(['in_app', 'fcm_push']), 'published_with_push', new Date().toISOString(), p.id, churchId);
+            }
           }
           results.push({ id: item.id, status: 'synced' });
         } else if (item.entityType === 'announcement_read') {

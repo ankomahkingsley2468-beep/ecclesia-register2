@@ -194,11 +194,19 @@ export const EventsAnnouncementsModule: React.FC<EventsAnnouncementsModuleProps>
           <Bell className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
           <span>
             {fcmStatus?.configured
-              ? `Push active (${fcmStatus.mode === 'fcm_v1' ? 'FCM HTTP v1' : 'FCM'}) + automatic sync`
+              ? `Firebase Admin FCM active (${fcmStatus.projectId || 'ecclesia-1e478'}) + automatic sync`
+              : fcmStatus?.androidLinked && fcmStatus?.projectId
+              ? `Android FCM linked (${fcmStatus.projectId}) · Automatic in-app sync active`
               : 'Automatic in-app sync active (FCM optional)'}
           </span>
         </div>
       </div>
+
+      {fcmStatus?.configError && (
+        <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-300">
+          Firebase Push Config Notice: {fcmStatus.configError} (In-app announcement sync remains active.)
+        </div>
+      )}
 
       {feedback && (
         <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-xs text-emerald-800 dark:text-emerald-300">
@@ -379,6 +387,12 @@ export const EventsAnnouncementsModule: React.FC<EventsAnnouncementsModuleProps>
                         <span>Delivered: <strong className="text-emerald-700 dark:text-emerald-400">{stats.deliveredCount}</strong></span>
                         <span>·</span>
                         <span>Push Sent: <strong className="text-slate-800 dark:text-slate-200">{stats.pushSentCount}</strong></span>
+                        {stats.pushFailedCount > 0 && (
+                          <>
+                            <span>·</span>
+                            <span>Push Failed: <strong className="text-red-600 dark:text-red-400">{stats.pushFailedCount}</strong></span>
+                          </>
+                        )}
                         <span>·</span>
                         <span>Read: <strong className="text-amber-700 dark:text-amber-400">{stats.readCount}</strong></span>
                         {stats.pendingCount > 0 && (
@@ -423,13 +437,20 @@ export const EventsAnnouncementsModule: React.FC<EventsAnnouncementsModuleProps>
                           <div className="max-h-40 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
                             {rows.map((r) => (
                               <div key={r.id} className="py-1.5 flex items-center justify-between gap-2 text-[11px]">
-                                <span className="font-medium text-slate-800 dark:text-slate-200 truncate">{r.recipientName}</span>
-                                <span className="text-slate-500 dark:text-slate-400 tabular-nums shrink-0 flex items-center gap-1">
+                                <div className="min-w-0">
+                                  <span className="font-medium text-slate-800 dark:text-slate-200 truncate block">{r.recipientName}</span>
+                                  {r.deliveryStatus === 'push_failed' && r.errorMessage && (
+                                    <span className="text-[10px] text-red-600 dark:text-red-400 truncate block">{r.errorMessage}</span>
+                                  )}
+                                </div>
+                                <span className={`tabular-nums shrink-0 flex items-center gap-1 ${r.deliveryStatus === 'push_failed' ? 'text-red-600 dark:text-red-400' : 'text-slate-500 dark:text-slate-400'}`}>
                                   {r.deliveryStatus === 'read' && <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />}
                                   {r.deliveryStatus === 'read'
                                     ? `Read (${r.readAt ? r.readAt.slice(0, 16).replace('T', ' ') : 'synced'})`
                                     : r.deliveryStatus === 'push_sent'
                                     ? 'FCM Push Sent'
+                                    : r.deliveryStatus === 'push_failed'
+                                    ? 'Push Failed (Sync Ready)'
                                     : r.deliveryStatus === 'delivered_in_app'
                                     ? 'Delivered in App'
                                     : 'Pending Reconnect'}

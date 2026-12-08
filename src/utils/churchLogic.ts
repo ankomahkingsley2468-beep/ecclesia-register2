@@ -301,9 +301,19 @@ export function filterAnnouncementsForRecipient(
   return announcements.filter((a) => isAnnouncementForRecipient(a, user, memberProfile));
 }
 
+export function isValidFcmPayloadForChurch(
+  payloadChurchId: string | undefined | null,
+  activeChurchId: string | undefined | null
+): boolean {
+  const incoming = (payloadChurchId || '').trim();
+  const active = (activeChurchId || '').trim();
+  return Boolean(incoming && active && incoming === active);
+}
+
 export interface AnnouncementDeliveryStats {
   targetedCount: number;
   pushSentCount: number;
+  pushFailedCount: number;
   deliveredCount: number;
   readCount: number;
   pendingCount: number;
@@ -315,12 +325,14 @@ export function computeAnnouncementDeliveryStats(
 ): AnnouncementDeliveryStats {
   const rows = deliveries.filter((d) => d.announcementId === announcementId);
   let pushSentCount = 0;
+  let pushFailedCount = 0;
   let deliveredCount = 0;
   let readCount = 0;
   let pendingCount = 0;
 
   for (const r of rows) {
     if (r.fcmMessageId || r.deliveryStatus === 'push_sent') pushSentCount++;
+    if (r.deliveryStatus === 'push_failed') pushFailedCount++;
     if (r.deliveryStatus === 'read') {
       readCount++;
       deliveredCount++;
@@ -334,6 +346,7 @@ export function computeAnnouncementDeliveryStats(
   return {
     targetedCount: rows.length,
     pushSentCount,
+    pushFailedCount,
     deliveredCount,
     readCount,
     pendingCount,

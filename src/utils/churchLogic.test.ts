@@ -11,6 +11,7 @@ import {
   findDecreasingAttendanceMembers,
   filterAnnouncementsForRecipient,
   computeAnnouncementDeliveryStats,
+  isValidFcmPayloadForChurch,
 } from './churchLogic';
 import type { Announcement, AnnouncementDelivery, AttendanceRecord, FinancialTransaction, Member, UserAccount } from '../types/church';
 
@@ -155,7 +156,7 @@ test('announcement recipient filter enforces church isolation and targeted deliv
   assert.deepEqual(visible.map((a) => a.id), ['ann_all', 'ann_youth_group']);
 });
 
-test('announcement delivery stats aggregate push, delivered, pending, and read counts accurately', () => {
+test('announcement delivery stats aggregate push, failed, delivered, pending, and read counts accurately', () => {
   const deliveries: AnnouncementDelivery[] = [
     {
       id: 'd1', churchId: 'church_a', announcementId: 'ann_1', recipientUserId: 'u1', recipientMemberId: 'm1',
@@ -168,15 +169,23 @@ test('announcement delivery stats aggregate push, delivered, pending, and read c
       deliveredAt: '2026-12-08T07:56:00Z', createdAt: '2026-12-08T07:55:00Z', updatedAt: '2026-12-08T07:56:00Z',
     },
     {
-      id: 'd3', churchId: 'church_a', announcementId: 'ann_1', recipientUserId: '', recipientMemberId: 'm3',
-      recipientName: 'Samuel', deliveryChannel: 'in_app_sync', deliveryStatus: 'pending_delivery',
+      id: 'd3', churchId: 'church_a', announcementId: 'ann_1', recipientUserId: 'u3', recipientMemberId: 'm3',
+      recipientName: 'Samuel', deliveryChannel: 'fcm_push', deliveryStatus: 'push_failed', errorMessage: 'messaging/registration-token-not-registered',
       createdAt: '2026-12-08T07:55:00Z', updatedAt: '2026-12-08T07:55:00Z',
     },
   ];
   const stats = computeAnnouncementDeliveryStats('ann_1', deliveries);
   assert.equal(stats.targetedCount, 3);
   assert.equal(stats.pushSentCount, 1);
+  assert.equal(stats.pushFailedCount, 1);
   assert.equal(stats.deliveredCount, 2);
   assert.equal(stats.readCount, 1);
   assert.equal(stats.pendingCount, 1);
+});
+
+test('FCM payload church isolation rejects missing or cross-church IDs', () => {
+  assert.equal(isValidFcmPayloadForChurch('church_a', 'church_a'), true);
+  assert.equal(isValidFcmPayloadForChurch('church_b', 'church_a'), false);
+  assert.equal(isValidFcmPayloadForChurch('', 'church_a'), false);
+  assert.equal(isValidFcmPayloadForChurch('church_a', ''), false);
 });
