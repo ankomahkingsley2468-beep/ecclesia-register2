@@ -1,0 +1,41 @@
+{
+  "name": "ecclesia-register-windows",
+  "version": "1.0.0",
+  "description": "Native Windows Desktop Application for Ecclesia Register with offline SQLite storage and Whisper.cpp local transcription",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "build:win": "electron-builder --win nsis"
+  },
+  "build": {
+    "appId": "org.ecclesiaregister.desktop",
+    "productName": "ChurchManagement",
+    "directories": {
+      "output": "dist-win"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ],
+      "artifactName": "ChurchManagement-Setup-${version}.exe"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "deleteAppDataOnUninstall": false
+    }
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.0.0"
+  },
+  "devDependencies": {
+    "electron": "^32.0.0",
+    "electron-builder": "^25.1.8"
+  }
+}

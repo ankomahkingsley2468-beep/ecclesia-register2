@@ -1,0 +1,321 @@
+import React, { useMemo, useState } from 'react';
+import { BookOpen, Bookmark, Copy, Search, SplitSquareHorizontal, Upload } from 'lucide-react';
+import { DEFAULT_BIBLE_TRANSLATIONS, searchBibleVerses, type BibleTranslation } from '../data/bibleData';
+import type { BibleBookmark, BibleNote } from '../types/church';
+
+interface OfflineBibleModuleProps {
+  bookmarks: BibleBookmark[];
+  notes: BibleNote[];
+  onSaveBookmark: (data: { translation: string; book: string; chapter: number; verse: number; verseText: string; highlightColor: BibleBookmark['highlightColor'] }) => Promise<void>;
+  onDeleteBookmark: (id: string) => Promise<void>;
+  onSaveBibleNote: (data: { translation: string; book: string; chapter: number; verse: number; noteText: string }) => Promise<void>;
+}
+
+export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
+  bookmarks,
+  notes,
+  onSaveBookmark,
+  onDeleteBookmark,
+  onSaveBibleNote,
+}) => {
+  const [customTranslations, setCustomTranslations] = useState<BibleTranslation[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('ecclesia_imported_bibles') || '[]');
+    } catch {
+      return [];
+    }
+  });
+  const translations = useMemo(() => [...DEFAULT_BIBLE_TRANSLATIONS, ...customTranslations], [customTranslations]);
+
+  const [translationId, setTranslationId] = useState('KJV');
+  const [compareMode, setCompareMode] = useState(true);
+  const [compareTranslationId, setCompareTranslationId] = useState('TWI_PUBLIC_SAMPLE');
+  const [testamentFilter, setTestamentFilter] = useState<'All' | 'Old Testament' | 'New Testament'>('All');
+
+  const lastPos = (() => {
+    try {
+      return JSON.parse(localStorage.getItem('ecclesia_bible_last_pos') || 'null');
+    } catch {
+      return null;
+    }
+  })();
+
+  const [selectedBookName, setSelectedBookName] = useState<string>(lastPos?.book || 'Psalms');
+  const [selectedChapterNum, setSelectedChapterNum] = useState<number>(lastPos?.chapter || 23);
+  const [fontSize, setFontSize] = useState<number>(16);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [noteInputs, setNoteInputs] = useState<Record<string, string>>({});
+  const [feedback, setFeedback] = useState('');
+
+  const primaryTrans = translations.find((t) => t.id === translationId) || translations[0];
+  const compareTrans = translations.find((t) => t.id === compareTranslationId) || translations[1] || translations[0];
+
+  const visibleBooks = useMemo(
+    () => primaryTrans.books.filter((b) => testamentFilter === 'All' || b.testament === testamentFilter),
+    [primaryTrans, testamentFilter]
+  );
+
+  const activeBook = primaryTrans.books.find((b) => b.name === selectedBookName) || primaryTrans.books[0];
+  const activeChapter = activeBook.chapters.find((c) => c.chapter === selectedChapterNum) || activeBook.chapters[0];
+
+  const compareChapter = useMemo(() => {
+    const compBook = compareTrans.books.find((b) => b.name === activeBook.name);
+    return compBook?.chapters.find((c) => c.chapter === activeChapter.chapter);
+  }, [compareTrans, activeBook, activeChapter]);
+
+  const searchHits = useMemo(() => searchBibleVerses(primaryTrans, searchQuery), [primaryTrans, searchQuery]);
+
+  const persistPosition = (book: string, chapter: number) => {
+    setSelectedBookName(book);
+    setSelectedChapterNum(chapter);
+    localStorage.setItem('ecclesia_bible_last_pos', JSON.stringify({ book, chapter, translationId }));
+  };
+
+  const handleImportTranslationJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text()) as BibleTranslation;
+      if (!parsed.id || !parsed.name || !Array.isArray(parsed.books)) {
+        setFeedback('Invalid Bible translation JSON format.');
+        return;
+      }
+      const next = [...customTranslations.filter((t) => t.id !== parsed.id), parsed];
+      setCustomTranslations(next);
+      localStorage.setItem('ecclesia_imported_bibles', JSON.stringify(next));
+      setTranslationId(parsed.id);
+      setFeedback(`Imported authorized offline translation: ${parsed.name}.`);
+    } catch {
+      setFeedback('Could not parse Bible JSON file.');
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">Offline Holy Bible Library</h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            100% offline-ready · {primaryTrans.licenseNote}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <button
+            type="button"
+            onClick={() => setCompareMode(!compareMode)}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border font-medium ${compareMode ? 'bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 border-transparent' : 'border-slate-300 dark:border-slate-700'}`}
+          >
+            <SplitSquareHorizontal className="w-3.5 h-3.5" />
+            Compare English & Twi
+          </button>
+          <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800 font-medium">
+            <Upload className="w-3.5 h-3.5" />
+            Import Authorized Translation
+            <input type="file" accept=".json" onChange={handleImportTranslationJson} className="sr-only" />
+          </label>
+        </div>
+      </div>
+
+      {feedback && (
+        <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-xs text-emerald-800 dark:text-emerald-300">
+          {feedback}
+        </div>
+      )}
+
+      {/* Navigation & Reader Controls */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 text-xs">
+        <select value={translationId} onChange={(e) => setTranslationId(e.target.value)} aria-label="Primary Bible translation" className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2">
+          {translations.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+        </select>
+        <select value={testamentFilter} onChange={(e) => setTestamentFilter(e.target.value as any)} aria-label="Testament filter" className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2">
+          <option value="All">All Testaments</option>
+          <option value="Old Testament">Old Testament</option>
+          <option value="New Testament">New Testament</option>
+        </select>
+        <select
+          value={activeBook.name}
+          onChange={(e) => {
+            const b = primaryTrans.books.find((x) => x.name === e.target.value);
+            persistPosition(e.target.value, b?.chapters[0]?.chapter || 1);
+          }}
+          aria-label="Bible book"
+          className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+        >
+          {visibleBooks.map((b) => <option key={b.name} value={b.name}>{b.name}</option>)}
+        </select>
+        <select value={activeChapter.chapter} onChange={(e) => persistPosition(activeBook.name, Number(e.target.value))} aria-label="Bible chapter" className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2">
+          {activeBook.chapters.map((c) => <option key={c.chapter} value={c.chapter}>Chapter {c.chapter}</option>)}
+        </select>
+        <div className="flex items-center gap-2">
+          <span className="text-slate-500">Text Size:</span>
+          <button type="button" onClick={() => setFontSize((s) => Math.max(13, s - 2))} className="px-2.5 py-1.5 rounded border border-slate-300 dark:border-slate-700">A-</button>
+          <button type="button" onClick={() => setFontSize((s) => Math.min(24, s + 2))} className="px-2.5 py-1.5 rounded border border-slate-300 dark:border-slate-700">A+</button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Scripture Reader */}
+        <div className="lg:col-span-8 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
+          <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+            <div className="flex items-center gap-2">
+              <BookOpen className="w-5 h-5 text-amber-600" />
+              <h3 className="text-lg font-bold">{activeBook.name} {activeChapter.chapter}</h3>
+            </div>
+            {compareMode && (
+              <select value={compareTranslationId} onChange={(e) => setCompareTranslationId(e.target.value)} aria-label="Comparison translation" className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1 text-xs">
+                {translations.map((t) => <option key={t.id} value={t.id}>{t.language}: {t.id}</option>)}
+              </select>
+            )}
+          </div>
+
+          <div className="space-y-4">
+            {activeChapter.verses.map((v) => {
+              const compVerse = compareChapter?.verses.find((cv) => cv.verse === v.verse);
+              const existingBm = bookmarks.find((b) => b.book === activeBook.name && b.chapter === activeChapter.chapter && b.verse === v.verse);
+              const existingNote = notes.find((n) => n.book === activeBook.name && n.chapter === activeChapter.chapter && n.verse === v.verse);
+              const noteKey = `${activeBook.name}_${activeChapter.chapter}_${v.verse}`;
+              return (
+                <div
+                  key={v.verse}
+                  className={`p-3.5 rounded-lg border transition-colors ${existingBm ? 'bg-amber-50/70 dark:bg-amber-950/20 border-amber-300 dark:border-amber-800' : 'border-slate-100 dark:border-slate-800'}`}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="space-y-1.5 flex-1" style={{ fontSize: `${fontSize}px`, lineHeight: 1.65 }}>
+                      <p className="text-slate-900 dark:text-slate-100">
+                        <span className="font-mono text-xs font-bold text-amber-700 dark:text-amber-400 mr-2 tabular-nums">{v.verse}</span>
+                        {v.text}
+                      </p>
+                      {compareMode && compVerse && (
+                        <p className="text-slate-600 dark:text-slate-300 text-[0.92em] pt-1 border-t border-slate-100 dark:border-slate-800">
+                          <span className="font-mono text-[11px] font-semibold text-slate-500 mr-2">{compareTrans.language}:</span>
+                          {compVerse.text}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          existingBm
+                            ? onDeleteBookmark(existingBm.id)
+                            : onSaveBookmark({
+                                translation: primaryTrans.id,
+                                book: activeBook.name,
+                                chapter: activeChapter.chapter,
+                                verse: v.verse,
+                                verseText: v.text,
+                                highlightColor: 'amber',
+                              })
+                        }
+                        aria-label={`Bookmark ${activeBook.name} ${activeChapter.chapter}:${v.verse}`}
+                        className={`p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 ${existingBm ? 'text-amber-600' : 'text-slate-400'}`}
+                      >
+                        <Bookmark className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(`${activeBook.name} ${activeChapter.chapter}:${v.verse} - ${v.text}`);
+                          setFeedback(`Copied ${activeBook.name} ${activeChapter.chapter}:${v.verse}`);
+                        }}
+                        aria-label={`Copy ${activeBook.name} ${activeChapter.chapter}:${v.verse}`}
+                        className="p-1.5 rounded text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                      >
+                        <Copy className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                  {existingNote && (
+                    <div className="mt-2 text-xs text-slate-600 dark:text-slate-400 italic">Note: {existingNote.noteText}</div>
+                  )}
+                  <div className="mt-2 flex gap-2">
+                    <input
+                      value={noteInputs[noteKey] || ''}
+                      onChange={(e) => setNoteInputs({ ...noteInputs, [noteKey]: e.target.value })}
+                      placeholder="Add personal study note..."
+                      className="flex-1 rounded border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-2.5 py-1 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!noteInputs[noteKey]?.trim()) return;
+                        await onSaveBibleNote({
+                          translation: primaryTrans.id,
+                          book: activeBook.name,
+                          chapter: activeChapter.chapter,
+                          verse: v.verse,
+                          noteText: noteInputs[noteKey],
+                        });
+                        setNoteInputs({ ...noteInputs, [noteKey]: '' });
+                        setFeedback(`Saved study note for ${activeBook.name} ${activeChapter.chapter}:${v.verse}.`);
+                      }}
+                      className="px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 text-xs font-medium"
+                    >
+                      Save Note
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Search & Bookmarks Sidebar */}
+        <div className="lg:col-span-4 space-y-4">
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3 text-xs">
+            <h4 className="font-bold text-sm">Search Scripture</h4>
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search words or John 3:16..."
+                aria-label="Search Bible passages"
+                className="w-full pl-8 pr-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+              />
+            </div>
+            {searchQuery.trim() && (
+              <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-56 overflow-y-auto">
+                {searchHits.length === 0 ? (
+                  <p className="text-slate-500 py-2">No matching verses found in {primaryTrans.id}.</p>
+                ) : (
+                  searchHits.map((h, i) => (
+                    <button
+                      key={i}
+                      type="button"
+                      onClick={() => persistPosition(h.book, h.chapter)}
+                      className="w-full text-left py-2 hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                    >
+                      <div className="font-semibold text-amber-700 dark:text-amber-400">{h.book} {h.chapter}:{h.verse}</div>
+                      <div className="text-slate-600 dark:text-slate-300 line-clamp-2">{h.text}</div>
+                    </button>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3 text-xs">
+            <h4 className="font-bold text-sm">Saved Bookmarks & Highlights ({bookmarks.length})</h4>
+            <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-72 overflow-y-auto">
+              {bookmarks.length === 0 ? (
+                <p className="text-slate-500">Tap the bookmark icon beside any verse to save it offline.</p>
+              ) : (
+                bookmarks.map((b) => (
+                  <div key={b.id} className="py-2 flex items-start justify-between gap-2">
+                    <button type="button" onClick={() => persistPosition(b.book, b.chapter)} className="text-left">
+                      <div className="font-semibold">{b.book} {b.chapter}:{b.verse} ({b.translation})</div>
+                      <div className="text-slate-500 line-clamp-2">{b.verseText}</div>
+                    </button>
+                    <button type="button" onClick={() => onDeleteBookmark(b.id)} className="text-slate-400 hover:text-red-600">Remove</button>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

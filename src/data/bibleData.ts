@@ -1,0 +1,243 @@
+export interface BibleVerse {
+  verse: number;
+  text: string;
+}
+
+export interface BibleChapter {
+  chapter: number;
+  verses: BibleVerse[];
+}
+
+export interface BibleBook {
+  name: string;
+  testament: 'Old Testament' | 'New Testament';
+  chapters: BibleChapter[];
+}
+
+export interface BibleTranslation {
+  id: string;
+  name: string;
+  language: string;
+  licenseNote: string;
+  books: BibleBook[];
+}
+
+export const DEFAULT_BIBLE_TRANSLATIONS: BibleTranslation[] = [
+  {
+    id: 'KJV',
+    name: 'King James Version (English)',
+    language: 'English',
+    licenseNote: 'Public Domain (Authorized Offline Bundle)',
+    books: [
+      {
+        name: 'Genesis',
+        testament: 'Old Testament',
+        chapters: [
+          {
+            chapter: 1,
+            verses: [
+              { verse: 1, text: 'In the beginning God created the heaven and the earth.' },
+              { verse: 2, text: 'And the earth was without form, and void; and darkness was upon the face of the deep. And the Spirit of God moved upon the face of the waters.' },
+              { verse: 3, text: 'And God said, Let there be light: and there was light.' },
+              { verse: 4, text: 'And God saw the light, that it was good: and God divided the light from the darkness.' },
+              { verse: 5, text: 'And God called the light Day, and the darkness he called Night. And the evening and the morning were the first day.' },
+            ],
+          },
+        ],
+      },
+      {
+        name: 'Psalms',
+        testament: 'Old Testament',
+        chapters: [
+          {
+            chapter: 23,
+            verses: [
+              { verse: 1, text: 'The LORD is my shepherd; I shall not want.' },
+              { verse: 2, text: 'He maketh me to lie down in green pastures: he leadeth me beside the still waters.' },
+              { verse: 3, text: 'He restoreth my soul: he leadeth me in the paths of righteousness for his name\'s sake.' },
+              { verse: 4, text: 'Yea, though I walk through the valley of the shadow of death, I will fear no evil: for thou art with me; thy rod and thy staff they comfort me.' },
+              { verse: 5, text: 'Thou preparest a table before me in the presence of mine enemies: thou anointest my head with oil; my cup runneth over.' },
+              { verse: 6, text: 'Surely goodness and mercy shall follow me all the days of my life: and I will dwell in the house of the LORD for ever.' },
+            ],
+          },
+          {
+            chapter: 91,
+            verses: [
+              { verse: 1, text: 'He that dwelleth in the secret place of the most High shall abide under the shadow of the Almighty.' },
+              { verse: 2, text: 'I will say of the LORD, He is my refuge and my fortress: my God; in him will I trust.' },
+            ],
+          },
+        ],
+      },
+      {
+        name: 'Proverbs',
+        testament: 'Old Testament',
+        chapters: [
+          {
+            chapter: 3,
+            verses: [
+              { verse: 5, text: 'Trust in the LORD with all thine heart; and lean not unto thine own understanding.' },
+              { verse: 6, text: 'In all thy ways acknowledge him, and he shall direct thy paths.' },
+            ],
+          },
+        ],
+      },
+      {
+        name: 'Matthew',
+        testament: 'New Testament',
+        chapters: [
+          {
+            chapter: 28,
+            verses: [
+              { verse: 18, text: 'And Jesus came and spake unto them, saying, All power is given unto me in heaven and in earth.' },
+              { verse: 19, text: 'Go ye therefore, and teach all nations, baptizing them in the name of the Father, and of the Son, and of the Holy Ghost:' },
+              { verse: 20, text: 'Teaching them to observe all things whatsoever I have commanded you: and, lo, I am with you alway, even unto the end of the world. Amen.' },
+            ],
+          },
+        ],
+      },
+      {
+        name: 'John',
+        testament: 'New Testament',
+        chapters: [
+          {
+            chapter: 1,
+            verses: [
+              { verse: 1, text: 'In the beginning was the Word, and the Word was with God, and the Word was God.' },
+              { verse: 14, text: 'And the Word was made flesh, and dwelt among us, (and we beheld his glory, the glory as of the only begotten of the Father,) full of grace and truth.' },
+            ],
+          },
+          {
+            chapter: 3,
+            verses: [
+              { verse: 16, text: 'For God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting life.' },
+              { verse: 17, text: 'For God sent not his Son into the world to condemn the world; but that the world through him might be saved.' },
+            ],
+          },
+        ],
+      },
+      {
+        name: 'Acts',
+        testament: 'New Testament',
+        chapters: [
+          {
+            chapter: 1,
+            verses: [
+              { verse: 8, text: 'But ye shall receive power, after that the Holy Ghost is come upon you: and ye shall be witnesses unto me both in Jerusalem, and in all Judaea, and in Samaria, and unto the uttermost part of the earth.' },
+            ],
+          },
+        ],
+      },
+      {
+        name: 'Romans',
+        testament: 'New Testament',
+        chapters: [
+          {
+            chapter: 8,
+            verses: [
+              { verse: 28, text: 'And we know that all things work together for good to them that love God, to them who are the called according to his purpose.' },
+            ],
+          },
+        ],
+      },
+      {
+        name: 'Philippians',
+        testament: 'New Testament',
+        chapters: [
+          {
+            chapter: 4,
+            verses: [
+              { verse: 6, text: 'Be careful for nothing; but in every thing by prayer and supplication with thanksgiving let your requests be made known unto God.' },
+              { verse: 7, text: 'And the peace of God, which passeth all understanding, shall keep your hearts and minds through Christ Jesus.' },
+              { verse: 13, text: 'I can do all things through Christ which strengtheneth me.' },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'TWI_PUBLIC_SAMPLE',
+    name: 'Akan / Asante Twi (Licensed Import Ready)',
+    language: 'Akan / Twi',
+    licenseNote: 'Verified Starter Passages · Import full authorized Akan/Twi JSON bundle for complete 66-book offline edition',
+    books: [
+      {
+        name: 'Genesis',
+        testament: 'Old Testament',
+        chapters: [
+          {
+            chapter: 1,
+            verses: [
+              { verse: 1, text: 'Mfiase no Onyankopɔn bɔɔ ɔsoro ne asase.' },
+              { verse: 2, text: 'Na asase no da hɔ kwa a hwee nni so, na esum wɔ ebunu ani, na Onyankopɔn honhom butuw nsu no ani.' },
+              { verse: 3, text: 'Na Onyankopɔn kae sɛ: Hann mmra! Na hann bae.' },
+            ],
+          },
+        ],
+      },
+      {
+        name: 'Psalms',
+        testament: 'Old Testament',
+        chapters: [
+          {
+            chapter: 23,
+            verses: [
+              { verse: 1, text: 'Awurade ne me hwɛfo, hwee renhia me.' },
+              { verse: 2, text: 'Ɔma meda adidibea frɔmfrɔm, ogya me kɔ nsu a ɛho dwo ho.' },
+              { verse: 3, text: 'Odwudwo me kra, ogya me kɔ trenee akwan so, ne din nti.' },
+              { verse: 4, text: 'Sɛ menam owu sunsuma bon mu mpo a, merensuro bɔne biara, efisɛ wo ne me wɔ hɔ; w\'abaa ne wo poma na ɛkyekye me werɛ.' },
+              { verse: 6, text: 'Ampa ara sɛ papa ne adɔe bɛdi m\'akyi me nkwa nna nyinaa, na mɛtena Awurade fi nna nyinaa.' },
+            ],
+          },
+        ],
+      },
+      {
+        name: 'John',
+        testament: 'New Testament',
+        chapters: [
+          {
+            chapter: 3,
+            verses: [
+              { verse: 16, text: 'Na sɛnea Onyankopɔn dɔɔ wiase ni, sɛ ɔde ne Ba a ɔwoo no koro no mae, na obiara a ogye no di no anyera, na wanya daa nkwa.' },
+            ],
+          },
+        ],
+      },
+      {
+        name: 'Philippians',
+        testament: 'New Testament',
+        chapters: [
+          {
+            chapter: 4,
+            verses: [
+              { verse: 13, text: 'Metumi ade nyinaa yɛ wɔ nea ɔhyɛ me den no mu.' },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+];
+
+export function searchBibleVerses(
+  translation: BibleTranslation,
+  query: string
+): { book: string; chapter: number; verse: number; text: string }[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  const hits: { book: string; chapter: number; verse: number; text: string }[] = [];
+  for (const b of translation.books) {
+    for (const c of b.chapters) {
+      for (const v of c.verses) {
+        if (
+          v.text.toLowerCase().includes(q) ||
+          `${b.name.toLowerCase()} ${c.chapter}:${v.verse}`.includes(q)
+        ) {
+          hits.push({ book: b.name, chapter: c.chapter, verse: v.verse, text: v.text });
+        }
+      }
+    }
+  }
+  return hits;
+}

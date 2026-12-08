@@ -1,0 +1,13 @@
+# Changelog
+
+## [1.0.0] - 2026-12-07
+- Initial full-stack release of Ecclesia Register multi-church management ecosystem.
+- Added multi-church onboarding, strict church isolation, and role-based access control across 7 role tiers.
+- Added offline-first IndexedDB + SQLite synchronization engine with duplicate prevention.
+- Added QR code membership cards, jsQR attendance scanning, and bulk CSV/XLSX import.
+- Added custom income/expense categories, audit-logged financial corrections, and PDF/XLSX/CSV/DOCX exports.
+- Added member invitation links, public referral landing pages, and official app download sharing.
+- Added Offline Holy Bible (English KJV + Akan/Twi starter & authorized JSON import).
+- Added Secretary Digital Notepad, Meeting Minutes, and WhisperFlow-inspired speech-to-text module.
+- Added 10+ department-specific leadership dashboards and Pastor Central Leadership Reporting.
+- Added Android Kotlin/Room source, Windows Electron/NSIS source, and GitHub Actions release workflows.

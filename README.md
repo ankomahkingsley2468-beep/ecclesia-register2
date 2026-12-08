@@ -1,11 +1,21 @@
-<div align="center">
+# Ecclesia Register — Complete Church Register & Management Ecosystem
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+Offline-first, multi-church management platform built for churches in Ghana and internationally.
 
-  <h1>Built with AI Studio</h2>
+## Repository Structure
+- `server.ts` & `backend/` — Express REST API, `node:sqlite` relational database, `scrypt` auth, multi-church isolation, sync engine, backup/restore.
+- `src/` — Responsive React + TypeScript + Tailwind CSS application covering Super Admin, Church Admin, Pastor, Finance Officer, Secretary, Department Leaders, and Member interfaces.
+- `database/` — Relational SQLite/PostgreSQL schema and idempotent migrations.
+- `android/` — Native Kotlin + Jetpack Compose + Room SQLite + CameraX QR Android application project.
+- `windows/` — Native Windows Electron + SQLite + NSIS `ChurchManagement-Setup.exe` desktop project.
+- `speech-recognition/` — WhisperFlow (`whisper.cpp`) evaluation and decoupled speech recognition service.
+- `bible-library/` — Offline Bible structure and licensing documentation.
+- `.github/workflows/` — Automated CI tests, signed Android APK release, and Windows EXE installer workflows.
 
-  <p>The fastest path from prompt to production with Gemini.</p>
-
-  <a href="https://aistudio.google.com/apps">Start building</a>
-
-</div>
+## Running Locally
+```bash
+npm install
+npm run test
+npm run dev
+```
+Server runs on `http://localhost:3000`.

@@ -1,0 +1,6 @@
+{
+  "name": "Ecclesia Register",
+  "description": "Multi-church offline-first register, leadership, finance, secretary, Bible, and member management ecosystem for churches in Ghana and internationally.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

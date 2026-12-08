@@ -1,0 +1,110 @@
+import { DatabaseSync } from 'node:sqlite';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+
+const DB_PATH = process.env.CHURCH_DB_PATH || path.resolve(process.cwd(), 'church_ecosystem.db');
+
+let dbInstance: DatabaseSync | null = null;
+
+export function getDb(): DatabaseSync {
+  if (dbInstance) return dbInstance;
+  dbInstance = new DatabaseSync(DB_PATH);
+  dbInstance.exec('PRAGMA journal_mode = WAL;');
+  dbInstance.exec('PRAGMA foreign_keys = ON;');
+  runMigrations(dbInstance);
+  return dbInstance;
+}
+
+export function runMigrations(db: DatabaseSync): void {
+  const schemaPath = path.resolve(process.cwd(), 'database', 'schema.sql');
+  if (fs.existsSync(schemaPath)) {
+    const schemaSql = fs.readFileSync(schemaPath, 'utf8');
+    db.exec(schemaSql);
+  }
+
+  const applied = db.prepare('SELECT version FROM schema_migrations').all() as { version: number }[];
+  const appliedSet = new Set(applied.map((r) => r.version));
+
+  const migrations: { version: number; name: string; up: () => void }[] = [
+    {
+      version: 1,
+      name: '001_initial_baseline',
+      up: () => {
+        // Core schema created via schema.sql idempotently
+      },
+    },
+    {
+      version: 2,
+      name: '002_addendum_extensions',
+      up: () => {
+        // Ensure addendum columns exist on older DBs safely
+        const cols = db.prepare("PRAGMA table_info('members')").all() as { name: string }[];
+        const colNames = new Set(cols.map((c) => c.name));
+        if (!colNames.has('referred_by_member_id')) {
+          db.exec("ALTER TABLE members ADD COLUMN referred_by_member_id TEXT DEFAULT ''");
+        }
+        if (!colNames.has('invitation_id')) {
+          db.exec("ALTER TABLE members ADD COLUMN invitation_id TEXT DEFAULT ''");
+        }
+      },
+    },
+    {
+      version: 3,
+      name: '003_announcement_notifications',
+      up: () => {
+        const annCols = db.prepare("PRAGMA table_info('announcements')").all() as { name: string }[];
+        const annColNames = new Set(annCols.map((c) => c.name));
+        if (!annColNames.has('target_group')) {
+          db.exec("ALTER TABLE announcements ADD COLUMN target_group TEXT DEFAULT ''");
+        }
+        if (!annColNames.has('target_member_ids_json')) {
+          db.exec("ALTER TABLE announcements ADD COLUMN target_member_ids_json TEXT NOT NULL DEFAULT '[]'");
+        }
+      },
+    },
+  ];
+
+  const insertMigration = db.prepare(
+    'INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)'
+  );
+
+  for (const m of migrations) {
+    if (!appliedSet.has(m.version)) {
+      m.up();
+      insertMigration.run(m.version, m.name, new Date().toISOString());
+    }
+  }
+}
+
+export function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+export function verifyPassword(password: string, storedHash: string): boolean {
+  const [salt, keyHex] = storedHash.split(':');
+  if (!salt || !keyHex) return false;
+  const derived = crypto.scryptSync(password, salt, 64);
+  const storedBuf = Buffer.from(keyHex, 'hex');
+  if (derived.length !== storedBuf.length) return false;
+  return crypto.timingSafeEqual(derived, storedBuf);
+}
+
+export function generateId(prefix = 'id'): string {
+  return `${prefix}_${crypto.randomUUID()}`;
+}
+
+export function generateSecureToken(bytes = 18): string {
+  return crypto.randomBytes(bytes).toString('base64url');
+}
+
+export function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}

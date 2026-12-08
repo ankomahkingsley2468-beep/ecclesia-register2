@@ -1,0 +1,17 @@
+# Ecclesia Register — Development Status & Phase Tracker
+
+## Completed Phases
+- **Phase 1–2 (Architecture, Database & Multi-Church Onboarding)**: SQLite schema (`database/schema.sql`), idempotent migrations (`001_initial.sql`, `002_addendum_extensions.sql`), multi-church registration with duplicate prevention, unique Church Codes, and strict `church_id` isolation.
+- **Phase 3 (Authentication & RBAC)**: `scrypt` password hashing, server-verified Bearer token sessions, Super Admin, Church Admin, Pastor, Finance Officer, Secretary, 10+ Department Leaders, and Member permissions.
+- **Phase 4–5 (Members & QR ID Cards)**: Full member registration (no Ghana Card/health insurance fields), photo upload, search/filters/pagination, duplicate detection, history trail, bulk CSV/XLSX import preview, and printable/downloadable QR membership cards (`qrcode` + `jsqr`).
+- **Phase 6 (Attendance Management)**: QR camera/image/manual scanner, Sunday/Midweek/Special/Department/Event attendance, duplicate prevention, authorized correction mode, and 14-day absence follow-up alerts.
+- **Phase 7 (Financial Management & Custom Categories)**: Default + custom `+ ADD NEW INCOME CATEGORY` & `+ ADD NEW EXPENSE CATEGORY`, non-destructive archiving, honest Mobile Money `"Pending Verification"` status, audited transaction corrections, receipts, and PDF/XLSX/CSV/DOCX exports.
+- **Phase 8–10 (Departments, Leadership Dashboards & Central Reporting)**: Tailored workspaces for Youth, Children's, Choir, Ushering, Evangelism, Women's, Men's, Prayer, Welfare, Media, Finance, and Custom departments, connected to Pastor Central Report Approval/Correction workflow.
+- **Phase 11–12 (Member Portal, Invitations, Bible & Analytics)**: Member app with personal non-guessable referral links, QR invites, public `/invite/:token` onboarding, Offline English & Akan/Twi Bible reader, and DB-calculated growth charts.
+- **Phase 13–17 (Offline-First Sync, Secretary, Backup & Logo Manager)**: IndexedDB local store + conflict-safe `/api/sync/push` queue, Secretary Digital Notepad + Meeting Minutes + WhisperFlow-inspired speech module, SHA-256 Backup & Restore, clickable Church Logo crop/rotate modal, and `"SHARE MEMBER APP DOWNLOAD LINK"`.
+- **Phase 18–20 (Automated Tests, Native Scaffolds & CI/CD)**: Unit tests (`node:test`), Playwright Chromium browser E2E verification, Kotlin Android source (`android/`), Electron Windows source (`windows/`), and GitHub Actions workflows (`.github/workflows/`).
+
+## Environment Limitations & External Dependencies
+- **Android APK & Windows EXE Binary Compilation**: This Linux Node.js sandbox does not include Android SDK/Gradle or Windows NSIS/Electron-Builder runners, so compiled `.apk` and `.exe` binary files cannot be produced inside this container. Complete source code, signing templates, and GitHub Actions workflows (`android-release.yml` on `ubuntu-latest` + `windows-release.yml` on `windows-latest`) are included to produce `ChurchManagement.apk` and `ChurchManagement-Setup.exe` when pushed to GitHub.
+- **GitHub Repository Creation**: No GitHub credentials or `gh` CLI are configured in this sandbox; push the workspace to your GitHub repository to activate automated release builds.
+- **Akan/Twi Full Bible & Speech Model**: Starter Twi passages and Whisper model profiles are included; full licensed Twi Bible JSON and Whisper `.bin` model weights can be imported/downloaded without altering app code.
