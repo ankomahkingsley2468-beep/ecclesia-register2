@@ -22,8 +22,12 @@ function createMainWindow() {
   });
 
   // Load bundled offline web app build or embedded local server
-  const bundledIndex = path.join(__dirname, '..', 'dist', 'index.html');
-  if (fs.existsSync(bundledIndex)) {
+  const bundledIndexCandidates = [
+    path.join(__dirname, 'app-dist', 'index.html'),
+    path.join(__dirname, '..', 'dist', 'index.html'),
+  ];
+  const bundledIndex = bundledIndexCandidates.find((candidate) => fs.existsSync(candidate));
+  if (bundledIndex) {
     win.loadFile(bundledIndex);
   } else {
     win.loadURL('http://localhost:3000');
