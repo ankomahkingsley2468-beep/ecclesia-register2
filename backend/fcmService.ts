@@ -30,18 +30,37 @@ interface ServiceAccountJson {
 
 let cachedAccessToken: { token: string; expiresAtMs: number; clientEmail: string } | null = null;
 
+const EXPECTED_FIREBASE_PROJECT_ID = 'ecclesia-1e478';
+
 function parseServiceAccount(): ServiceAccountJson | null {
-  const raw = process.env.FCM_SERVICE_ACCOUNT_JSON?.trim();
+  const raw = (
+    process.env.FCM_SERVICE_ACCOUNT?.trim() ||
+    process.env.FCM_SERVICE_ACCOUNT_JSON?.trim() ||
+    ''
+  );
   if (!raw) return null;
+
   try {
-    const parsed = JSON.parse(raw) as Partial<ServiceAccountJson>;
+    // Accept either the raw service-account JSON or its Base64-encoded text.
+    const jsonText = raw.startsWith('{')
+      ? raw
+      : Buffer.from(raw, 'base64').toString('utf8').trim();
+    if (!jsonText.startsWith('{')) return null;
+
+    const parsed = JSON.parse(jsonText) as Partial<ServiceAccountJson>;
     if (!parsed.project_id || !parsed.client_email || !parsed.private_key) {
       return null;
     }
+
+    // Prevent a credential for a different Firebase project being used by this app.
+    if (parsed.project_id !== EXPECTED_FIREBASE_PROJECT_ID) {
+      return null;
+    }
+
     return {
       project_id: parsed.project_id,
       client_email: parsed.client_email,
-      private_key: parsed.private_key.replace(/\\n/g, '\n'),
+      private_key: parsed.private_key.replace(/\\\\n/g, '\\n'),
       token_uri: parsed.token_uri || 'https://oauth2.googleapis.com/token',
     };
   } catch {
