@@ -11,3 +11,18 @@ coverage/
 *.db-shm
 *.sqlite
 *.sqlite3
+
+# Firebase configuration and service-account credentials
+**/google-services.json
+!**/google-services.json.example
+*service-account*.json
+*firebase-adminsdk*.json
+firebase-credentials*.json
+.firebase/
+firebase-debug.log
+
+# Signing keys and private certificates
+*.pem
+*.p12
+*.jks
+*.keystore
