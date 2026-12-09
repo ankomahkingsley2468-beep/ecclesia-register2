@@ -21,9 +21,11 @@ android {
         versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        val apiBaseUrl = (project.findProperty("API_BASE_URL") as? String)
-            ?: System.getenv("API_BASE_URL")
-            ?: "https://your-backend.example.com"
+        val apiBaseUrl = (
+            (project.findProperty("API_BASE_URL") as? String)?.takeIf { it.isNotBlank() }
+                ?: System.getenv("API_BASE_URL")?.takeIf { it.isNotBlank() }
+                ?: "https://ecclesia-register-api.onrender.com"
+            ).trim().trimEnd('/')
         buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
     }
 

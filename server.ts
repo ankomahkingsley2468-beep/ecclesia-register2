@@ -237,6 +237,22 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: '10mb' }));
 
+  // Electron loads its bundled offline UI from file://, which browsers report as Origin: null.
+  // Allow that origin to call this API; authenticated routes still require a signed bearer token.
+  app.use((req, res, next) => {
+    if (req.headers.origin === 'null') {
+      res.setHeader('Access-Control-Allow-Origin', 'null');
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+      if (req.method === 'OPTIONS') {
+        res.sendStatus(204);
+        return;
+      }
+    }
+    next();
+  });
+
   // Liveness endpoint: confirms that the web server is running.
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, service: 'ecclesia-register', timestamp: new Date().toISOString() });

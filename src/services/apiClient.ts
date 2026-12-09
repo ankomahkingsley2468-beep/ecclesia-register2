@@ -1,5 +1,9 @@
 let authToken: string | null = null;
 
+const API_BASE_URL = String(import.meta.env.VITE_API_BASE_URL || '')
+  .trim()
+  .replace(/\/+$/, '');
+
 export function setAuthToken(token: string | null): void {
   authToken = token;
 }
@@ -17,17 +21,19 @@ export async function apiRequest<T>(
     ...(options.headers as Record<string, string> | undefined),
   };
   if (authToken) {
-    headers['Authorization'] = `Bearer ${authToken}`;
+    headers['Authorization'] = 'Bearer ' + authToken;
   }
 
-  const res = await fetch(path, {
+  const requestPath = path.startsWith('/') ? path : '/' + path;
+  const requestUrl = API_BASE_URL ? API_BASE_URL + requestPath : requestPath;
+  const res = await fetch(requestUrl, {
     ...options,
     headers,
   });
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error((data as { error?: string }).error || `Request failed (${res.status})`);
+    throw new Error((data as { error?: string }).error || 'Request failed (' + res.status + ')');
   }
   return data as T;
 }
