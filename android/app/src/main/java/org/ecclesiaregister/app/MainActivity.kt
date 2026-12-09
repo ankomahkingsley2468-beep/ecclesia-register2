@@ -377,12 +377,12 @@ class MainActivity : ComponentActivity() {
         fun request(requestId: String, path: String, method: String, headersJson: String, body: String) {
             if (!requestId.matches(Regex("[0-9]{1,12}"))) return
             if (!path.startsWith("/api/") || path.contains("..")) {
-                deliverApiResponse(requestId.toLong(), 400, "{\\"error\\":\\"Invalid API path.\\"}")
+                deliverApiResponse(requestId.toLong(), 400, "{\"error\":\"Invalid API path.\"}")
                 return
             }
             val apiUrl = BuildConfig.API_BASE_URL.trim().trimEnd('/')
             if (!ChurchMessagingService.isValidBackendUrl(apiUrl)) {
-                deliverApiResponse(requestId.toLong(), 503, "{\\"error\\":\\"Backend URL is unavailable.\\"}")
+                deliverApiResponse(requestId.toLong(), 503, "{\"error\":\"Backend URL is unavailable.\"}")
                 return
             }
             Thread {
@@ -406,7 +406,7 @@ class MainActivity : ComponentActivity() {
                     }
                 } catch (error: Exception) {
                     val safeMessage = JSONObject.quote(error.message ?: "Network request failed")
-                    deliverApiResponse(requestId.toLong(), 503, "{\\"error\\":$safeMessage}")
+                    deliverApiResponse(requestId.toLong(), 503, "{\"error\":$safeMessage}")
                 }
             }.start()
         }
