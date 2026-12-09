@@ -10,6 +10,7 @@ on:
       - 'package.json'
       - 'bun.lock'
       - 'vite.config.ts'
+      - 'server.ts'
       - '.github/workflows/windows-release.yml'
   release:
     types: [published]
@@ -29,6 +30,8 @@ jobs:
       - name: Install root dependencies
         run: bun install
       - name: Test and build web application
+        env:
+          VITE_API_BASE_URL: https://ecclesia-register-api.onrender.com
         run: |
           bun run test
           bun run lint
