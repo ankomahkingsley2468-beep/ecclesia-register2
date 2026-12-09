@@ -35,6 +35,14 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      - name: Require permanent Android release signing credentials
+        shell: bash
+        run: |
+          test -n "$ANDROID_KEYSTORE_BASE64" || { echo "::error::ANDROID_KEYSTORE_BASE64 is required; refusing to create a debug-signed APK."; exit 1; }
+          test -n "$ANDROID_KEYSTORE_PASSWORD" || { echo "::error::ANDROID_KEYSTORE_PASSWORD is required."; exit 1; }
+          test -n "$ANDROID_KEY_ALIAS" || { echo "::error::ANDROID_KEY_ALIAS is required."; exit 1; }
+          test -n "$ANDROID_KEY_PASSWORD" || { echo "::error::ANDROID_KEY_PASSWORD is required."; exit 1; }
+
       - name: Decode Android signing key (if configured)
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -66,17 +74,6 @@ jobs:
           gradle assembleRelease --no-daemon
           test -s app/build/outputs/apk/release/app-release.apk
           cp app/build/outputs/apk/release/app-release.apk Ecclesia-Register-release.apk
-
-      - name: Build installable debug APK (when release key is not configured)
-        if: ${{ env.ANDROID_KEYSTORE_BASE64 == '' }}
-        working-directory: android
-        env:
-          API_BASE_URL: ${{ vars.API_BASE_URL || 'https://ecclesia-register-api.onrender.com' }}
-        run: |
-          gradle assembleDebug --no-daemon
-          test -s app/build/outputs/apk/debug/app-debug.apk
-          cp app/build/outputs/apk/debug/app-debug.apk Ecclesia-Register-debug.apk
-          echo "::warning::This is a debug-signed test APK. Configure a persistent release keystore before distributing production updates."
 
       - name: Cleanup temporary credentials
         if: always()
