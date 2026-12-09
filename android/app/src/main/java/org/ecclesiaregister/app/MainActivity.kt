@@ -34,6 +34,7 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -421,6 +422,36 @@ class MainActivity : ComponentActivity() {
                 JSONObject().put("token", token).put("user", JSONObject(userJson)).toString()
             } catch (_: Exception) {
                 "{}"
+            }
+        }
+
+        @JavascriptInterface
+        fun getCachedAnnouncements(churchId: String): String {
+            if (churchId.isBlank()) return "[]"
+            return try {
+                val rows = runBlocking(Dispatchers.IO) {
+                    EcclesiaLocalDatabase.getInstance(applicationContext).churchDao().getAnnouncements(churchId)
+                }
+                JSONArray().apply {
+                    rows.forEach { item ->
+                        put(JSONObject().apply {
+                            put("id", item.id)
+                            put("churchId", item.churchId)
+                            put("title", item.title)
+                            put("body", item.body)
+                            put("priority", item.priority)
+                            put("targetType", item.targetType)
+                            put("deliveryStatus", item.deliveryStatus)
+                            put("publishedAt", item.publishedAt)
+                            put("authorName", item.authorName)
+                            put("version", 1)
+                            put("createdAt", item.publishedAt)
+                            put("updatedAt", item.updatedAt)
+                        })
+                    }
+                }.toString()
+            } catch (_: Exception) {
+                "[]"
             }
         }
 
