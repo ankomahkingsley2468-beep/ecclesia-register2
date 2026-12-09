@@ -1,9 +1,22 @@
 name: Windows EXE Installer Release Build
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'public/**'
+      - 'windows/**'
+      - 'package.json'
+      - 'bun.lock'
+      - 'vite.config.ts'
+      - '.github/workflows/windows-release.yml'
   release:
     types: [published]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build-windows-installer:
@@ -18,20 +31,30 @@ jobs:
       - name: Test and build web application
         run: |
           bun run test
+          bun run lint
           bun run build
-          Copy-Item -Path dist -Destination windows/app-dist -Recurse -Force
-      - name: Package Windows NSIS Installer
+          if (Test-Path windows/app-dist) { Remove-Item windows/app-dist -Recurse -Force }
+          New-Item -ItemType Directory -Path windows/app-dist -Force | Out-Null
+          Copy-Item -Path dist/* -Destination windows/app-dist -Recurse -Force
+      - name: Install Windows desktop dependencies
         working-directory: windows
+        run: npm install
+      - name: Package Windows NSIS installer
+        working-directory: windows
+        run: npm run build:win
+      - name: Verify installer was produced
+        shell: pwsh
         run: |
-          npm install
-          npm run build:win
-      - name: Attach Windows Installer to GitHub Release
+          $installer = Get-ChildItem windows/dist-win -Filter '*.exe' -File | Select-Object -First 1
+          if (-not $installer) { throw 'Windows installer EXE was not produced.' }
+          Write-Host "Installer created: $($installer.FullName)"
+      - name: Attach Windows installer to GitHub Release
         if: github.event_name == 'release'
         uses: softprops/action-gh-release@v2
         with:
           files: windows/dist-win/ChurchManagement-Setup-*.exe
-      - name: Upload installer for manual builds
-        if: github.event_name == 'workflow_dispatch'
+      - name: Upload Windows installer artifact
+        if: success() && github.event_name != 'release'
         uses: actions/upload-artifact@v4
         with:
           name: Ecclesia-Register-Windows-Installer
