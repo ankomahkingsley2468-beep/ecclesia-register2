@@ -1,3 +1,5 @@
+import { nativeApiFetch } from './nativeBridge';
+
 let authToken: string | null = null;
 
 const API_BASE_URL = String(import.meta.env.VITE_API_BASE_URL || '')
@@ -26,10 +28,13 @@ export async function apiRequest<T>(
 
   const requestPath = path.startsWith('/') ? path : '/' + path;
   const requestUrl = API_BASE_URL ? API_BASE_URL + requestPath : requestPath;
-  const res = await fetch(requestUrl, {
-    ...options,
-    headers,
-  });
+  const nativeResponse = nativeApiFetch(requestPath, { ...options, headers });
+  const res = nativeResponse
+    ? await nativeResponse
+    : await fetch(requestUrl, {
+        ...options,
+        headers,
+      });
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
