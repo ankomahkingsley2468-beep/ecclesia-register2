@@ -20,7 +20,7 @@ export function getDb(): DatabaseSync {
   // libsql preserves the existing synchronous SQLite-style query API while
   // allowing the production server to connect to a durable remote libSQL DB.
   const connection = TURSO_DATABASE_URL
-    ? new Database(TURSO_DATABASE_URL, { authToken: TURSO_AUTH_TOKEN })
+    ? new Database(TURSO_DATABASE_URL, { authToken: TURSO_AUTH_TOKEN } as any)
     : new Database(DB_PATH);
 
   if (!TURSO_DATABASE_URL) {
