@@ -355,25 +355,87 @@ private fun readAndroidSession(context: Context): AndroidSessionState {
 }
 
 class MainActivity : ComponentActivity() {
-    private val selectedAnnouncementId = mutableStateOf<String?>(null)
+    private var webView: WebView? = null
+    private var pendingAnnouncementOpen = false
 
     private val requestPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { _ -> }
 
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        handleNotificationIntent(intent)
+    private val localAppUrl = "https://appassets.androidplatform.net/assets/www/index.html"
+
+    private inner class EcclesiaJavascriptBridge {
+        @JavascriptInterface
+        fun getSession(): String {
+            val prefs = getSharedPreferences(ChurchMessagingService.PREFS_NAME, Context.MODE_PRIVATE)
+            val token = prefs.getString(ChurchMessagingService.KEY_SESSION_TOKEN, "") ?: ""
+            val userJson = prefs.getString(KEY_WEB_USER_JSON, "") ?: ""
+            if (token.isBlank() || userJson.isBlank()) return "{}"
+            return try {
+                JSONObject().put("token", token).put("user", JSONObject(userJson)).toString()
+            } catch (_: Exception) {
+                "{}"
+            }
+        }
+
+        @JavascriptInterface
+        fun saveSession(token: String, userJson: String, churchName: String) {
+            if (token.isBlank()) return
+            try {
+                val user = JSONObject(userJson)
+                val churchId = user.optString("churchId", "")
+                if (churchId.isBlank()) return
+                val prefs = getSharedPreferences(ChurchMessagingService.PREFS_NAME, Context.MODE_PRIVATE)
+                prefs.edit()
+                    .putString(ChurchMessagingService.KEY_SESSION_TOKEN, token)
+                    .putString(ChurchMessagingService.KEY_ACTIVE_CHURCH_ID, churchId)
+                    .putString(ChurchMessagingService.KEY_ACTIVE_CHURCH_NAME, churchName)
+                    .putString(ChurchMessagingService.KEY_USER_NAME, user.optString("fullName", ""))
+                    .putString(ChurchMessagingService.KEY_USER_EMAIL, user.optString("email", ""))
+                    .putString(ChurchMessagingService.KEY_USER_ROLE, user.optString("role", "MEMBER"))
+                    .putString(ChurchMessagingService.KEY_API_BASE_URL, BuildConfig.API_BASE_URL)
+                    .putString(KEY_WEB_USER_JSON, user.toString())
+                    .apply()
+                syncFcmTokenIfAvailable(applicationContext)
+                enqueueImmediateSync(applicationContext)
+            } catch (_: Exception) {
+                // Ignore malformed session data; the React UI will continue to report its own state.
+            }
+        }
+
+        @JavascriptInterface
+        fun clearSession() {
+            val prefs = getSharedPreferences(ChurchMessagingService.PREFS_NAME, Context.MODE_PRIVATE)
+            val token = prefs.getString(ChurchMessagingService.KEY_SESSION_TOKEN, "") ?: ""
+            val fcmToken = prefs.getString(ChurchMessagingService.KEY_FCM_TOKEN, "") ?: ""
+            val apiUrl = ChurchMessagingService.resolveApiBaseUrl(applicationContext)
+            if (token.isNotBlank() && fcmToken.isNotBlank()) {
+                Thread {
+                    ChurchMessagingService.deactivateTokenWithServer(apiUrl, token, fcmToken)
+                }.start()
+            }
+            prefs.edit()
+                .remove(ChurchMessagingService.KEY_SESSION_TOKEN)
+                .remove(ChurchMessagingService.KEY_ACTIVE_CHURCH_ID)
+                .remove(ChurchMessagingService.KEY_ACTIVE_CHURCH_NAME)
+                .remove(ChurchMessagingService.KEY_USER_NAME)
+                .remove(ChurchMessagingService.KEY_USER_EMAIL)
+                .remove(ChurchMessagingService.KEY_USER_ROLE)
+                .remove(KEY_WEB_USER_JSON)
+                .apply()
+        }
     }
 
     private fun handleNotificationIntent(intent: Intent?) {
-        val prefs = applicationContext.getSharedPreferences(ChurchMessagingService.PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = getSharedPreferences(ChurchMessagingService.PREFS_NAME, Context.MODE_PRIVATE)
         val activeChurchId = prefs.getString(ChurchMessagingService.KEY_ACTIVE_CHURCH_ID, "") ?: ""
         val intentChurchId = intent?.getStringExtra("churchId") ?: ""
         val annId = intent?.getStringExtra("announcementId")
-        if (!annId.isNullOrBlank() && activeChurchId.isNotBlank() && (intentChurchId.isBlank() || intentChurchId == activeChurchId)) {
-            selectedAnnouncementId.value = annId
+        if (!annId.isNullOrBlank() && activeChurchId.isNotBlank() &&
+            (intentChurchId.isBlank() || intentChurchId == activeChurchId)
+        ) {
+            pendingAnnouncementOpen = true
+            webView?.post { webView?.loadUrl("$localAppUrl?section=announcements") }
         }
     }
 
@@ -419,13 +481,10 @@ class MainActivity : ComponentActivity() {
                 this,
                 Manifest.permission.POST_NOTIFICATIONS
             ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) {
-                requestPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
+            if (!granted) requestPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
 
         syncFcmTokenIfAvailable(applicationContext)
-
         val networkConstraint = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
         val syncRequest = PeriodicWorkRequestBuilder<SyncWorker>(15, TimeUnit.MINUTES)
             .setConstraints(networkConstraint)
@@ -437,405 +496,77 @@ class MainActivity : ComponentActivity() {
         )
         enqueueImmediateSync(applicationContext)
 
-        val localDb = EcclesiaLocalDatabase.getInstance(applicationContext)
+        val assetLoader = WebViewAssetLoader.Builder()
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .build()
 
-        setContent {
-            val scope = rememberCoroutineScope()
-            var session by remember { mutableStateOf(readAndroidSession(applicationContext)) }
-            val firebaseReady = remember { FirebaseApp.getApps(applicationContext).isNotEmpty() }
-
-            var cachedAnnouncements by remember { mutableStateOf<List<AnnouncementEntity>>(emptyList()) }
-            var cachedMembers by remember { mutableStateOf<List<MemberEntity>>(emptyList()) }
-            var pendingQueueCount by remember { mutableStateOf(0) }
-            var activeTab by remember { mutableStateOf(0) }
-            var statusBanner by remember { mutableStateOf("") }
-            val focusedAnnId by selectedAnnouncementId
-
-            // Login form state
-            var emailInput by remember { mutableStateOf("") }
-            var passwordInput by remember { mutableStateOf("") }
-            var loggingIn by remember { mutableStateOf(false) }
-
-            // Announcement composer state (for leaders)
-            var annTitle by remember { mutableStateOf("") }
-            var annBody by remember { mutableStateOf("") }
-            var annEmergency by remember { mutableStateOf(false) }
-
-            suspend fun refreshLocalCache(churchId: String) {
-                if (churchId.isBlank()) {
-                    cachedAnnouncements = emptyList()
-                    cachedMembers = emptyList()
-                    pendingQueueCount = 0
-                    return
+        webView = WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.databaseEnabled = true
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.javaScriptCanOpenWindowsAutomatically = false
+            settings.setSupportMultipleWindows(false)
+            settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            settings.cacheMode = WebSettings.LOAD_DEFAULT
+            addJavascriptInterface(EcclesiaJavascriptBridge(), "EcclesiaNative")
+            webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(
+                    view: WebView?,
+                    request: WebResourceRequest?
+                ): WebResourceResponse? {
+                    return request?.url?.let { assetLoader.shouldInterceptRequest(it) }
                 }
-                val dao = localDb.churchDao()
-                cachedAnnouncements = dao.getAnnouncements(churchId)
-                cachedMembers = dao.getMembers(churchId)
-                pendingQueueCount = dao.getPendingSync().count { it.churchId == churchId }
-                session = readAndroidSession(applicationContext)
-            }
 
-            LaunchedEffect(session.activeChurchId) {
-                refreshLocalCache(session.activeChurchId)
-            }
-
-            MaterialTheme {
-                Surface(modifier = Modifier.fillMaxSize()) {
-                    if (session.sessionToken.isBlank() || session.activeChurchId.isBlank()) {
-                        // Sign-in Screen (connects session + churchId + FCM token + offline cache)
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(20.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Text("Ecclesia Register Mobile", style = MaterialTheme.typography.headlineSmall)
-                            Text(
-                                "Sign in to synchronize church announcements & members offline (${BuildConfig.APPLICATION_ID})",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            Text(
-                                if (firebaseReady) "FCM Push: Linked (${BuildConfig.APPLICATION_ID})"
-                                else "FCM Push: Standby (In-app offline sync mode active)",
-                                style = MaterialTheme.typography.labelMedium
-                            )
-
-                            OutlinedTextField(
-                                value = emailInput,
-                                onValueChange = { emailInput = it },
-                                label = { Text("Email Address") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            OutlinedTextField(
-                                value = passwordInput,
-                                onValueChange = { passwordInput = it },
-                                label = { Text("Password") },
-                                visualTransformation = PasswordVisualTransformation(),
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-
-                            if (statusBanner.isNotBlank()) {
-                                Text(statusBanner, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                            }
-
-                            Button(
-                                enabled = !loggingIn && emailInput.isNotBlank() && passwordInput.isNotBlank(),
-                                modifier = Modifier.fillMaxWidth(),
-                                onClick = {
-                                    val cleanUrl = BuildConfig.API_BASE_URL.trim().trimEnd('/')
-                                    if (!ChurchMessagingService.isValidBackendUrl(cleanUrl)) {
-                                        statusBanner = "Church sign-in is being set up. Please try again later."
-                                        return@Button
-                                    }
-                                    loggingIn = true
-                                    statusBanner = ""
-                                    scope.launch {
-                                        val loginResult = withContext(Dispatchers.IO) {
-                                            try {
-                                                val body = JSONObject()
-                                                    .put("email", emailInput.trim())
-                                                    .put("password", passwordInput)
-                                                    .toString()
-                                                val req = Request.Builder()
-                                                    .url("$cleanUrl/api/auth/login")
-                                                    .post(body.toRequestBody("application/json".toMediaType()))
-                                                    .build()
-                                                OkHttpClient().newCall(req).execute().use { resp ->
-                                                    val text = resp.body?.string() ?: "{}"
-                                                    resp.isSuccessful to text
-                                                }
-                                            } catch (ex: Exception) {
-                                                false to JSONObject().put("error", ex.message ?: "Network error").toString()
-                                            }
-                                        }
-                                        loggingIn = false
-                                        val (ok, raw) = loginResult
-                                        val json = JSONObject(raw)
-                                        if (!ok) {
-                                            statusBanner = json.optString("error", "Sign in failed.")
-                                            return@launch
-                                        }
-                                        val token = json.optString("token")
-                                        val userObj = json.optJSONObject("user")
-                                        val churchObj = json.optJSONObject("church")
-                                        val churchId = userObj?.optString("churchId", "") ?: ""
-                                        if (token.isBlank() || churchId.isBlank()) {
-                                            statusBanner = "This account is not linked to a church workspace."
-                                            return@launch
-                                        }
-                                        val prefs = applicationContext.getSharedPreferences(ChurchMessagingService.PREFS_NAME, Context.MODE_PRIVATE)
-                                        prefs.edit()
-                                            .putString(ChurchMessagingService.KEY_SESSION_TOKEN, token)
-                                            .putString(ChurchMessagingService.KEY_ACTIVE_CHURCH_ID, churchId)
-                                            .putString(ChurchMessagingService.KEY_ACTIVE_CHURCH_NAME, churchObj?.optString("name", "Church Workspace") ?: "Church Workspace")
-                                            .putString(ChurchMessagingService.KEY_USER_NAME, userObj?.optString("fullName", "") ?: "")
-                                            .putString(ChurchMessagingService.KEY_USER_EMAIL, userObj?.optString("email", "") ?: "")
-                                            .putString(ChurchMessagingService.KEY_USER_ROLE, userObj?.optString("role", "MEMBER") ?: "MEMBER")
-                                            .putString(ChurchMessagingService.KEY_API_BASE_URL, cleanUrl)
-                                            .apply()
-
-                                        session = readAndroidSession(applicationContext)
-                                        syncFcmTokenIfAvailable(applicationContext)
-                                        enqueueImmediateSync(applicationContext)
-                                        passwordInput = ""
-                                    }
-                                }
-                            ) {
-                                Text(if (loggingIn) "Signing In..." else "Sign In & Sync Offline Cache")
-                            }
-                        }
-                    } else {
-                        // Authenticated Church-Scoped Workspace Screen
-                        val canPublish = session.userRole in setOf("CHURCH_ADMIN", "PASTOR", "SECRETARY", "DEPARTMENT_LEADER")
-
-                        Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-                            Text(
-                                session.churchName.ifBlank { "Church Workspace" },
-                                style = MaterialTheme.typography.titleLarge
-                            )
-                            Text(
-                                "${session.userName} (${session.userRole}) · ${if (firebaseReady) "FCM Ready" else "Sync Fallback"} · Queue: $pendingQueueCount",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            if (session.lastSyncAt.isNotBlank()) {
-                                Text("Last synced: ${session.lastSyncAt.take(19)}", style = MaterialTheme.typography.labelSmall)
-                            }
-
-                            Spacer(Modifier.height(8.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = {
-                                    enqueueImmediateSync(applicationContext)
-                                    statusBanner = "Synchronization queued with church server."
-                                    scope.launch { refreshLocalCache(session.activeChurchId) }
-                                }) {
-                                    Text("Sync Now")
-                                }
-                                OutlinedButton(onClick = {
-                                    scope.launch {
-                                        val prefs = applicationContext.getSharedPreferences(ChurchMessagingService.PREFS_NAME, Context.MODE_PRIVATE)
-                                        val tok = prefs.getString(ChurchMessagingService.KEY_SESSION_TOKEN, "") ?: ""
-                                        val fcm = prefs.getString(ChurchMessagingService.KEY_FCM_TOKEN, "") ?: ""
-                                        val url = ChurchMessagingService.resolveApiBaseUrl(applicationContext)
-                                        withContext(Dispatchers.IO) {
-                                            ChurchMessagingService.deactivateTokenWithServer(url, tok, fcm)
-                                        }
-                                        prefs.edit()
-                                            .remove(ChurchMessagingService.KEY_SESSION_TOKEN)
-                                            .remove(ChurchMessagingService.KEY_ACTIVE_CHURCH_ID)
-                                            .remove(ChurchMessagingService.KEY_ACTIVE_CHURCH_NAME)
-                                            .remove(ChurchMessagingService.KEY_USER_NAME)
-                                            .remove(ChurchMessagingService.KEY_USER_ROLE)
-                                            .apply()
-                                        selectedAnnouncementId.value = null
-                                        statusBanner = ""
-                                        session = readAndroidSession(applicationContext)
-                                    }
-                                }) {
-                                    Text("Sign Out")
-                                }
-                            }
-
-                            if (statusBanner.isNotBlank()) {
-                                Spacer(Modifier.height(6.dp))
-                                Text(statusBanner, style = MaterialTheme.typography.bodySmall)
-                            }
-
-                            Spacer(Modifier.height(8.dp))
-                            TabRow(selectedTabIndex = activeTab) {
-                                Tab(
-                                    selected = activeTab == 0,
-                                    onClick = { activeTab = 0 },
-                                    text = { Text("Announcements (${cachedAnnouncements.size})") }
-                                )
-                                Tab(
-                                    selected = activeTab == 1,
-                                    onClick = { activeTab = 1 },
-                                    text = { Text("Members (${cachedMembers.size})") }
-                                )
-                            }
-                            Spacer(Modifier.height(10.dp))
-
-                            if (activeTab == 0) {
-                                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (canPublish) {
-                                        item(key = "composer") {
-                                            Card(modifier = Modifier.fillMaxWidth()) {
-                                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                    Text("Publish Church Announcement (Works Offline)", style = MaterialTheme.typography.titleSmall)
-                                                    OutlinedTextField(
-                                                        value = annTitle,
-                                                        onValueChange = { annTitle = it },
-                                                        label = { Text("Headline") },
-                                                        singleLine = true,
-                                                        modifier = Modifier.fillMaxWidth()
-                                                    )
-                                                    OutlinedTextField(
-                                                        value = annBody,
-                                                        onValueChange = { annBody = it },
-                                                        label = { Text("Message Body") },
-                                                        modifier = Modifier.fillMaxWidth()
-                                                    )
-                                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                        TextButton(onClick = { annEmergency = !annEmergency }) {
-                                                            Text(if (annEmergency) "Priority: Emergency" else "Priority: Normal")
-                                                        }
-                                                        Button(
-                                                            enabled = annTitle.isNotBlank() && annBody.isNotBlank(),
-                                                            onClick = {
-                                                                val titleVal = annTitle.trim()
-                                                                val bodyVal = annBody.trim()
-                                                                val priorityVal = if (annEmergency) "emergency" else "normal"
-                                                                annTitle = ""
-                                                                annBody = ""
-                                                                annEmergency = false
-                                                                scope.launch {
-                                                                    val nowIso = ChurchMessagingService.isoUtcTimestamp()
-                                                                    val newId = "ann_${UUID.randomUUID()}"
-                                                                    val dao = localDb.churchDao()
-                                                                    dao.upsertAnnouncement(
-                                                                        AnnouncementEntity(
-                                                                            id = newId,
-                                                                            churchId = session.activeChurchId,
-                                                                            title = titleVal,
-                                                                            body = bodyVal,
-                                                                            priority = priorityVal,
-                                                                            targetType = "all",
-                                                                            deliveryStatus = "pending_delivery",
-                                                                            readAt = "",
-                                                                            publishedAt = nowIso,
-                                                                            authorName = session.userName.ifBlank { "Church Leadership" },
-                                                                            updatedAt = nowIso
-                                                                        )
-                                                                    )
-                                                                    dao.enqueueSync(
-                                                                        SyncQueueEntity(
-                                                                            id = "sq_${UUID.randomUUID()}",
-                                                                            churchId = session.activeChurchId,
-                                                                            entityType = "announcement",
-                                                                            entityId = newId,
-                                                                            payloadJson = JSONObject()
-                                                                                .put("id", newId)
-                                                                                .put("churchId", session.activeChurchId)
-                                                                                .put("title", titleVal)
-                                                                                .put("body", bodyVal)
-                                                                                .put("priority", priorityVal)
-                                                                                .put("targetType", "all")
-                                                                                .put("publishedAt", nowIso)
-                                                                                .put("authorName", session.userName)
-                                                                                .toString(),
-                                                                            status = "pending",
-                                                                            queuedAt = nowIso
-                                                                        )
-                                                                    )
-                                                                    enqueueImmediateSync(applicationContext)
-                                                                    statusBanner = "Saved locally and queued to distribute automatically."
-                                                                    refreshLocalCache(session.activeChurchId)
-                                                                }
-                                                            }
-                                                        ) {
-                                                            Text("Send Notice")
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    if (cachedAnnouncements.isEmpty()) {
-                                        item(key = "empty_ann") {
-                                            Text(
-                                                "No announcements cached yet for this church. Tap Sync Now when online.",
-                                                style = MaterialTheme.typography.bodySmall
-                                            )
-                                        }
-                                    } else {
-                                        items(cachedAnnouncements, key = { it.id }) { ann ->
-                                            val isFocused = focusedAnnId == ann.id
-                                            Card(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                colors = CardDefaults.cardColors(
-                                                    containerColor = if (isFocused) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
-                                                )
-                                            ) {
-                                                Column(modifier = Modifier.padding(12.dp)) {
-                                                    Text(ann.title, style = MaterialTheme.typography.titleSmall)
-                                                    Spacer(Modifier.height(4.dp))
-                                                    Text(ann.body, style = MaterialTheme.typography.bodySmall)
-                                                    Spacer(Modifier.height(4.dp))
-                                                    Text(
-                                                        "${ann.publishedAt.take(10)} · ${ann.authorName} · ${ann.deliveryStatus}",
-                                                        style = MaterialTheme.typography.labelSmall
-                                                    )
-                                                    if (ann.deliveryStatus != "read") {
-                                                        Spacer(Modifier.height(6.dp))
-                                                        TextButton(
-                                                            onClick = {
-                                                                scope.launch {
-                                                                    val nowIso = ChurchMessagingService.isoUtcTimestamp()
-                                                                    val dao = localDb.churchDao()
-                                                                    dao.markAnnouncementRead(session.activeChurchId, ann.id, nowIso)
-                                                                    dao.enqueueSync(
-                                                                        SyncQueueEntity(
-                                                                            id = "sq_${UUID.randomUUID()}",
-                                                                            churchId = session.activeChurchId,
-                                                                            entityType = "announcement_read",
-                                                                            entityId = ann.id,
-                                                                            payloadJson = JSONObject()
-                                                                                .put("announcementId", ann.id)
-                                                                                .put("readAt", nowIso)
-                                                                                .toString(),
-                                                                            status = "pending",
-                                                                            queuedAt = nowIso
-                                                                        )
-                                                                    )
-                                                                    enqueueImmediateSync(applicationContext)
-                                                                    refreshLocalCache(session.activeChurchId)
-                                                                }
-                                                            }
-                                                        ) {
-                                                            Text("Mark as Read")
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            } else {
-                                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (cachedMembers.isEmpty()) {
-                                        item(key = "empty_mem") {
-                                            Text(
-                                                "No members cached offline yet. Tap Sync Now when connected.",
-                                                style = MaterialTheme.typography.bodySmall
-                                            )
-                                        }
-                                    } else {
-                                        items(cachedMembers, key = { it.id }) { m ->
-                                            Card(modifier = Modifier.fillMaxWidth()) {
-                                                Column(modifier = Modifier.padding(12.dp)) {
-                                                    Text(m.fullName, style = MaterialTheme.typography.titleSmall)
-                                                    Text(
-                                                        "${m.membershipNumber} · ${m.departmentName.ifBlank { "General" }} · ${m.membershipStatus}",
-                                                        style = MaterialTheme.typography.bodySmall
-                                                    )
-                                                    Text(
-                                                        "${m.community} · ${m.phone}",
-                                                        style = MaterialTheme.typography.labelSmall
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                override fun shouldOverrideUrlLoading(
+                    view: WebView?,
+                    request: WebResourceRequest?
+                ): Boolean {
+                    val uri = request?.url ?: return true
+                    if (uri.host == "appassets.androidplatform.net") return false
+                    if (uri.scheme == "https" || uri.scheme == "http") {
+                        startActivity(Intent(Intent.ACTION_VIEW, uri))
                     }
+                    return true
                 }
             }
+            webChromeClient = WebChromeClient()
         }
+        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
+        setContentView(webView)
+
+        val initialUrl = if (pendingAnnouncementOpen) {
+            "$localAppUrl?section=announcements"
+        } else {
+            localAppUrl
+        }
+        webView?.loadUrl(initialUrl)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleNotificationIntent(intent)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        val current = webView
+        if (current?.canGoBack() == true) current.goBack() else super.onBackPressed()
+    }
+
+    override fun onDestroy() {
+        webView?.apply {
+            stopLoading()
+            removeJavascriptInterface("EcclesiaNative")
+            destroy()
+        }
+        webView = null
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val KEY_WEB_USER_JSON = "web_user_json"
     }
 }
