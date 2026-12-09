@@ -1,4 +1,4 @@
-import type { UserAccount } from '../types/church';
+import type { Announcement, UserAccount } from '../types/church';
 
 interface NativeSession {
   token: string;
@@ -11,6 +11,7 @@ declare global {
       getSession: () => string;
       saveSession: (token: string, userJson: string, churchName: string) => void;
       clearSession: () => void;
+      getCachedAnnouncements: (churchId: string) => string;
       request: (requestId: string, path: string, method: string, headersJson: string, body: string) => void;
     };
     __ecclesiaNativeResolve?: (requestId: number, status: number, body: string) => void;
@@ -38,6 +39,36 @@ export function saveNativeSession(token: string, user: UserAccount, churchName: 
     window.EcclesiaNative?.saveSession(token, JSON.stringify(user), churchName);
   } catch {
     // The shared web app must remain usable in browsers without the Android bridge.
+  }
+}
+
+/** Read FCM/background-sync announcements cached in Android Room while offline. */
+export function getNativeAnnouncements(churchId: string): Announcement[] {
+  try {
+    const raw = window.EcclesiaNative?.getCachedAnnouncements(churchId);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as Array<Partial<Announcement>>;
+    return parsed
+      .filter((item) => item.id && item.churchId === churchId)
+      .map((item) => ({
+        id: item.id!,
+        churchId,
+        title: item.title || 'Church Announcement',
+        body: item.body || '',
+        priority: item.priority === 'emergency' ? 'emergency' : 'normal',
+        targetType: item.targetType === 'department' || item.targetType === 'leadership' || item.targetType === 'selected_group'
+          ? item.targetType
+          : 'all',
+        channels: ['in_app'],
+        deliveryStatus: 'published_in_app',
+        publishedAt: item.publishedAt || item.updatedAt || new Date().toISOString(),
+        authorName: item.authorName || 'Church Leadership',
+        version: item.version || 1,
+        createdAt: item.createdAt || item.publishedAt || new Date().toISOString(),
+        updatedAt: item.updatedAt || item.publishedAt || new Date().toISOString(),
+      }));
+  } catch {
+    return [];
   }
 }
 
