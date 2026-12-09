@@ -237,9 +237,42 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: '10mb' }));
 
-  // Health endpoint
+  // Liveness endpoint: confirms that the web server is running.
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, service: 'ecclesia-register', timestamp: new Date().toISOString() });
+  });
+
+  // Readiness endpoint: performs a real query against the configured database.
+  // A 200 response confirms the database can execute queries; 503 means it cannot.
+  app.get('/api/health/ready', (_req, res) => {
+    try {
+      const result = db.prepare('SELECT 1 AS database_ok').get() as { database_ok?: number } | undefined;
+      if (result?.database_ok !== 1) {
+        res.status(503).json({
+          ok: false,
+          service: 'ecclesia-register',
+          database: 'unavailable',
+          timestamp: new Date().toISOString(),
+        });
+        return;
+      }
+
+      res.json({
+        ok: true,
+        service: 'ecclesia-register',
+        database: 'ready',
+        databaseType: remoteDatabaseConfigured ? 'turso' : 'local',
+        timestamp: new Date().toISOString(),
+      });
+    } catch {
+      // Do not return database URLs, auth tokens, or raw driver errors publicly.
+      res.status(503).json({
+        ok: false,
+        service: 'ecclesia-register',
+        database: 'unavailable',
+        timestamp: new Date().toISOString(),
+      });
+    }
   });
 
   // ── AUTHENTICATION & ONBOARDING ─────────────────────────────────────────────
