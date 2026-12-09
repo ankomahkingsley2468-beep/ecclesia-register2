@@ -61,7 +61,7 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          API_BASE_URL: ${{ vars.API_BASE_URL || '' }}
+          API_BASE_URL: ${{ vars.API_BASE_URL || 'https://ecclesia-register-api.onrender.com' }}
         run: |
           gradle assembleRelease --no-daemon
           test -s app/build/outputs/apk/release/app-release.apk
