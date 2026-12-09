@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: ecclesia-register-api
+    runtime: node
+    plan: free
+    buildCommand: npm install --legacy-peer-deps && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DISABLE_DEMO_LOGIN
+        value: "true"
+      - key: SEED_DEMO_DATA
+        value: "false"
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: TURSO_DATABASE_URL
+        sync: false
+      - key: TURSO_AUTH_TOKEN
+        sync: false
