@@ -1,5 +1,9 @@
 let authToken: string | null = null;
 
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined)
+  ?.trim()
+  .replace(/\\/+$/, '') || '';
+
 export function setAuthToken(token: string | null): void {
   authToken = token;
 }
@@ -20,7 +24,9 @@ export async function apiRequest<T>(
     headers['Authorization'] = `Bearer ${authToken}`;
   }
 
-  const res = await fetch(path, {
+  const requestPath = path.startsWith('/') ? path : `/${path}`;
+  const requestUrl = API_BASE_URL ? `${API_BASE_URL}${requestPath}` : requestPath;
+  const res = await fetch(requestUrl, {
     ...options,
     headers,
   });
