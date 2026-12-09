@@ -32,7 +32,8 @@ jobs:
         run: |
           bun run test
           bun run lint
-          bun run build
+          # Electron loads the app with file://, so bundled asset URLs must be relative.
+          bun run build -- --base=./
           if (Test-Path windows/app-dist) { Remove-Item windows/app-dist -Recurse -Force }
           New-Item -ItemType Directory -Path windows/app-dist -Force | Out-Null
           Copy-Item -Path dist/* -Destination windows/app-dist -Recurse -Force
