@@ -59,8 +59,8 @@ export function getNativeAnnouncements(churchId: string): Announcement[] {
         targetType: item.targetType === 'department' || item.targetType === 'leadership' || item.targetType === 'selected_group'
           ? item.targetType
           : 'all',
-        channels: ['in_app'],
-        deliveryStatus: 'published_in_app',
+        channels: ['in_app'] as Announcement['channels'],
+        deliveryStatus: 'published_in_app' as Announcement['deliveryStatus'],
         publishedAt: item.publishedAt || item.updatedAt || new Date().toISOString(),
         authorName: item.authorName || 'Church Leadership',
         version: item.version || 1,
