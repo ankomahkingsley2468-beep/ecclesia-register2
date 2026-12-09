@@ -6,10 +6,13 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.net.Uri
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import android.webkit.PermissionRequest
+import android.webkit.ValueCallback
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -371,6 +374,31 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestPermission()
     ) { _ -> }
 
+    private var pendingWebPermission: PermissionRequest? = null
+    private var pendingFileChooser: ValueCallback<Array<Uri>>? = null
+
+    private val cameraPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val request = pendingWebPermission
+        pendingWebPermission = null
+        if (request != null) {
+            if (granted && request.origin.host == "appassets.androidplatform.net") {
+                val allowed = request.resources.filter { it == PermissionRequest.RESOURCE_VIDEO_CAPTURE }
+                if (allowed.isNotEmpty()) request.grant(allowed.toTypedArray()) else request.deny()
+            } else {
+                request.deny()
+            }
+        }
+    }
+
+    private val fileChooserLauncher = registerForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        pendingFileChooser?.onReceiveValue(if (uri != null) arrayOf(uri) else null)
+        pendingFileChooser = null
+    }
+
     private val localAppUrl = "https://appassets.androidplatform.net/assets/www/index.html"
 
     inner class EcclesiaJavascriptBridge {
@@ -617,7 +645,44 @@ class MainActivity : ComponentActivity() {
                     return true
                 }
             }
-            webChromeClient = WebChromeClient()
+            webChromeClient = object : WebChromeClient() {
+                override fun onPermissionRequest(request: PermissionRequest) {
+                    runOnUiThread {
+                        if (request.origin.host != "appassets.androidplatform.net") {
+                            request.deny()
+                            return@runOnUiThread
+                        }
+                        if (request.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)) {
+                            val cameraGranted = ContextCompat.checkSelfPermission(
+                                this@MainActivity,
+                                Manifest.permission.CAMERA
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (cameraGranted) {
+                                request.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE))
+                            } else {
+                                pendingWebPermission?.deny()
+                                pendingWebPermission = request
+                                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                            }
+                        } else {
+                            request.deny()
+                        }
+                    }
+                }
+
+                override fun onShowFileChooser(
+                    view: WebView?,
+                    filePathCallback: ValueCallback<Array<Uri>>?,
+                    fileChooserParams: FileChooserParams?
+                ): Boolean {
+                    pendingFileChooser?.onReceiveValue(null)
+                    pendingFileChooser = filePathCallback
+                    val mimeType = fileChooserParams?.acceptTypes
+                        ?.firstOrNull { it.isNotBlank() } ?: "*/*"
+                    fileChooserLauncher.launch(mimeType)
+                    return true
+                }
+            }
         }
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         setContentView(webView)
