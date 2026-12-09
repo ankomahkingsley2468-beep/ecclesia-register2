@@ -430,7 +430,6 @@ class MainActivity : ComponentActivity() {
             try {
                 val user = JSONObject(userJson)
                 val churchId = user.optString("churchId", "")
-                if (churchId.isBlank()) return
                 val prefs = getSharedPreferences(ChurchMessagingService.PREFS_NAME, Context.MODE_PRIVATE)
                 prefs.edit()
                     .putString(ChurchMessagingService.KEY_SESSION_TOKEN, token)
