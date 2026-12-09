@@ -5,6 +5,11 @@ on:
     branches: [main]
     paths:
       - 'android/**'
+      - 'src/**'
+      - 'public/**'
+      - 'index.html'
+      - 'package.json'
+      - 'vite.config.ts'
       - '.github/workflows/android-release.yml'
       - '.github/workflows/windows-release.yml'
   release:
@@ -22,6 +27,18 @@ jobs:
       GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build the shared React application for Android
+        env:
+          VITE_API_BASE_URL: ${{ vars.API_BASE_URL || 'https://ecclesia-register-api.onrender.com' }}
+        run: |
+          npm install --no-package-lock --no-audit --no-fund
+          npm run build -- --base=./
+          mkdir -p android/app/src/main/assets/www
+          cp -a dist/. android/app/src/main/assets/www/
+          test -s android/app/src/main/assets/www/index.html
       - uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
@@ -76,8 +93,12 @@ jobs:
           API_BASE_URL: ${{ vars.API_BASE_URL || 'https://ecclesia-register-api.onrender.com' }}
         run: |
           gradle assembleRelease --no-daemon
-          test -s app/build/outputs/apk/release/app-release.apk
-          cp app/build/outputs/apk/release/app-release.apk Ecclesia-Register-release.apk
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          apksigner verify --verbose "$APK"
+          aapt dump badging "$APK" | grep -F "package: name='org.ecclesiaregister.app'"
+          apksigner verify --print-certs "$APK"
+          cp "$APK" Ecclesia-Register-release.apk
 
       - name: Cleanup temporary credentials
         if: always()
