@@ -12,6 +12,16 @@ on:
       - 'vite.config.ts'
       - '.github/workflows/android-release.yml'
       - '.github/workflows/windows-release.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - 'src/**'
+      - 'public/**'
+      - 'index.html'
+      - 'package.json'
+      - 'vite.config.ts'
+      - '.github/workflows/android-release.yml'
   release:
     types: [published]
   workflow_dispatch:
