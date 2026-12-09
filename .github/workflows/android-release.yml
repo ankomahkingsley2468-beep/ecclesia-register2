@@ -6,6 +6,7 @@ on:
     paths:
       - 'android/**'
       - '.github/workflows/android-release.yml'
+      - '.github/workflows/windows-release.yml'
   release:
     types: [published]
   workflow_dispatch:
