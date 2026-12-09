@@ -14,9 +14,18 @@ import type { Announcement, UserRole, UserPermissions } from './src/types/church
 dotenv.config();
 
 const PORT = Number(process.env.PORT || 3000);
-const SESSION_SIGNING_KEY = process.env.SESSION_SECRET?.trim() || crypto.randomBytes(32).toString('hex');
+const remoteDatabaseConfigured = Boolean(process.env.TURSO_DATABASE_URL?.trim());
+const configuredSessionSecret = process.env.SESSION_SECRET?.trim();
+if (remoteDatabaseConfigured && !configuredSessionSecret) {
+  throw new Error('SESSION_SECRET must be configured when using a remote production database.');
+}
+const SESSION_SIGNING_KEY = configuredSessionSecret || crypto.randomBytes(32).toString('hex');
 const db = getDb();
-seedDatabaseIfEmpty(db);
+// Keep demo/sample churches out of the live shared database. Local development
+// remains seeded; production can opt in only when explicitly requested.
+if (!remoteDatabaseConfigured || process.env.SEED_DEMO_DATA === 'true') {
+  seedDatabaseIfEmpty(db);
+}
 
 // Backfill delivery tracking for any announcements created prior to migration v3
 const announcementsWithoutDeliveries = db.prepare(`
