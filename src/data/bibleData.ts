@@ -157,6 +157,161 @@ export const DEFAULT_BIBLE_TRANSLATIONS: BibleTranslation[] = [
     ],
   },
   {
+    id: 'WEB',
+    name: 'World English Bible (WEB)',
+    language: 'English',
+    licenseNote: 'Public Domain (Modern English Offline Edition)',
+    books: [
+      {
+        name: 'Genesis',
+        testament: 'Old Testament',
+        chapters: [
+          {
+            chapter: 1,
+            verses: [
+              { verse: 1, text: 'In the beginning, God created the heavens and the earth.' },
+              { verse: 2, text: 'The earth was formless and empty. Darkness was on the surface of the deep. God\'s Spirit was hovering over the surface of the waters.' },
+              { verse: 3, text: 'God said, "Let there be light," and there was light.' },
+            ],
+          },
+        ],
+      },
+      {
+        name: 'Psalms',
+        testament: 'Old Testament',
+        chapters: [
+          {
+            chapter: 23,
+            verses: [
+              { verse: 1, text: 'Yahweh is my shepherd. I shall not want.' },
+              { verse: 2, text: 'He makes me to lie down in green pastures. He leads me beside still waters.' },
+              { verse: 3, text: 'He restores my soul. He guides me in the paths of righteousness for his name\'s sake.' },
+              { verse: 4, text: 'Even though I walk through the valley of the shadow of death, I will fear no evil, for you are with me. Your rod and your staff, they comfort me.' },
+            ],
+          },
+        ],
+      },
+      {
+        name: 'John',
+        testament: 'New Testament',
+        chapters: [
+          {
+            chapter: 3,
+            verses: [
+              { verse: 16, text: 'For God so loved the world, that he gave his one and only Son, that whoever believes in him should not perish, but have eternal life.' },
+              { verse: 17, text: 'For God didn\'t send his Son into the world to judge the world, but that the world should be saved through him.' },
+            ],
+          },
+        ],
+      },
+      {
+        name: 'Philippians',
+        testament: 'New Testament',
+        chapters: [
+          {
+            chapter: 4,
+            verses: [
+              { verse: 13, text: 'I can do all things through Christ, who strengthens me.' },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'ASV',
+    name: 'American Standard Version (ASV)',
+    language: 'English',
+    licenseNote: 'Public Domain (1901 Standard Offline Edition)',
+    books: [
+      {
+        name: 'Genesis',
+        testament: 'Old Testament',
+        chapters: [
+          {
+            chapter: 1,
+            verses: [
+              { verse: 1, text: 'In the beginning God created the heavens and the earth.' },
+              { verse: 2, text: 'And the earth was waste and void; and darkness was upon the face of the deep: and the Spirit of God was brooding upon the face of the waters.' },
+            ],
+          },
+        ],
+      },
+      {
+        name: 'Psalms',
+        testament: 'Old Testament',
+        chapters: [
+          {
+            chapter: 23,
+            verses: [
+              { verse: 1, text: 'Jehovah is my shepherd; I shall not want.' },
+              { verse: 2, text: 'He maketh me to lie down in green pastures; He leadeth me beside still waters.' },
+              { verse: 3, text: 'He restoreth my soul: He guideth me in the paths of righteousness for his name\'s sake.' },
+            ],
+          },
+        ],
+      },
+      {
+        name: 'John',
+        testament: 'New Testament',
+        chapters: [
+          {
+            chapter: 3,
+            verses: [
+              { verse: 16, text: 'For God so loved the world, that he gave his only begotten Son, that whosoever believeth on him should not perish, but have eternal life.' },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'BBE',
+    name: 'Bible in Basic English (BBE)',
+    language: 'English',
+    licenseNote: 'Public Domain (Simplified 1,000-Word Vocabulary Edition)',
+    books: [
+      {
+        name: 'Genesis',
+        testament: 'Old Testament',
+        chapters: [
+          {
+            chapter: 1,
+            verses: [
+              { verse: 1, text: 'At the first God made the heaven and the earth.' },
+              { verse: 2, text: 'And the earth was waste and without form; and dark was on the face of the deep: and the Spirit of God was moving on the face of the waters.' },
+            ],
+          },
+        ],
+      },
+      {
+        name: 'Psalms',
+        testament: 'Old Testament',
+        chapters: [
+          {
+            chapter: 23,
+            verses: [
+              { verse: 1, text: 'The Lord is my shepherd; I have no wants.' },
+              { verse: 2, text: 'He makes me rest in green fields: he takes me near quiet waters.' },
+            ],
+          },
+        ],
+      },
+      {
+        name: 'John',
+        testament: 'New Testament',
+        chapters: [
+          {
+            chapter: 3,
+            verses: [
+              { verse: 16, text: 'For God had such love for the world that he gave his only Son, so that whoever has faith in him may not come to destruction, but have eternal life.' },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
     id: 'TWI_PUBLIC_SAMPLE',
     name: 'Akan / Asante Twi (Licensed Import Ready)',
     language: 'Akan / Twi',

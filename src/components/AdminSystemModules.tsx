@@ -419,7 +419,25 @@ export const ChurchSettingsPanel: React.FC<ChurchSettingsPanelProps> = ({
             <label className="block font-medium mb-1">Welcoming Introduction (shown on Church Invitation links)</label>
             <textarea rows={2} value={form.welcomeIntro} onChange={(e) => setForm({ ...form, welcomeIntro: e.target.value })} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 p-2.5" />
           </div>
-          <div className="sm:col-span-2 flex items-center justify-between">
+          <div className="sm:col-span-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+            <h4 className="font-bold text-slate-900 dark:text-slate-100 mb-1">Fathers of Faith Moving Background Feature</h4>
+            <p className="text-slate-500 mb-2">Enable or disable the animated Christian heritage background slideshow of great men of faith on the sign-in and landing screen.</p>
+            <div className="flex items-center gap-4">
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={localStorage.getItem('ecclesia_faith_bg_enabled') !== 'false'}
+                  onChange={(e) => {
+                    localStorage.setItem('ecclesia_faith_bg_enabled', String(e.target.checked));
+                    setFeedback(e.target.checked ? 'Enabled Fathers of Faith moving background feature.' : 'Disabled Fathers of Faith moving background feature.');
+                  }}
+                  className="rounded border-slate-300 text-amber-600 focus:ring-amber-500 w-4 h-4"
+                />
+                <span className="font-medium text-slate-700 dark:text-slate-300">Enable Moving Background Slideshow</span>
+              </label>
+            </div>
+          </div>
+          <div className="sm:col-span-2 flex items-center justify-between pt-3">
             <label className="inline-flex items-center gap-2">
               <input type="checkbox" checked={form.requireApprovalForInvites} onChange={(e) => setForm({ ...form, requireApprovalForInvites: e.target.checked })} />
               Require administrator approval for new member invitations
