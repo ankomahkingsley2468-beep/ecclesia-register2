@@ -1,17 +1,33 @@
-import { DatabaseSync } from 'node:sqlite';
+import Database from 'libsql';
+import type { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 
 const DB_PATH = process.env.CHURCH_DB_PATH || path.resolve(process.cwd(), 'church_ecosystem.db');
+const TURSO_DATABASE_URL = process.env.TURSO_DATABASE_URL?.trim() || '';
+const TURSO_AUTH_TOKEN = process.env.TURSO_AUTH_TOKEN?.trim() || '';
+
+if (Boolean(TURSO_DATABASE_URL) !== Boolean(TURSO_AUTH_TOKEN)) {
+  throw new Error('TURSO_DATABASE_URL and TURSO_AUTH_TOKEN must both be configured, or both left empty.');
+}
 
 let dbInstance: DatabaseSync | null = null;
 
 export function getDb(): DatabaseSync {
   if (dbInstance) return dbInstance;
-  dbInstance = new DatabaseSync(DB_PATH);
-  dbInstance.exec('PRAGMA journal_mode = WAL;');
-  dbInstance.exec('PRAGMA foreign_keys = ON;');
+
+  // libsql preserves the existing synchronous SQLite-style query API while
+  // allowing the production server to connect to a durable remote libSQL DB.
+  const connection = TURSO_DATABASE_URL
+    ? new Database(TURSO_DATABASE_URL, { authToken: TURSO_AUTH_TOKEN })
+    : new Database(DB_PATH);
+
+  if (!TURSO_DATABASE_URL) {
+    connection.exec('PRAGMA journal_mode = WAL;');
+  }
+  connection.exec('PRAGMA foreign_keys = ON;');
+  dbInstance = connection as unknown as DatabaseSync;
   runMigrations(dbInstance);
   return dbInstance;
 }
@@ -38,7 +54,6 @@ export function runMigrations(db: DatabaseSync): void {
       version: 2,
       name: '002_addendum_extensions',
       up: () => {
-        // Ensure addendum columns exist on older DBs safely
         const cols = db.prepare("PRAGMA table_info('members')").all() as { name: string }[];
         const colNames = new Set(cols.map((c) => c.name));
         if (!colNames.has('referred_by_member_id')) {
