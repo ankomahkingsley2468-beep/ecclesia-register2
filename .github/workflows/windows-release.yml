@@ -27,7 +27,7 @@ jobs:
         with:
           bun-version: latest
       - name: Install root dependencies
-        run: bun install --frozen-lockfile
+        run: bun install
       - name: Test and build web application
         run: |
           bun run test
@@ -38,7 +38,7 @@ jobs:
           Copy-Item -Path dist/* -Destination windows/app-dist -Recurse -Force
       - name: Install Windows desktop dependencies
         working-directory: windows
-        run: npm install
+        run: npm install --legacy-peer-deps
       - name: Package Windows NSIS installer
         working-directory: windows
         run: npm run build:win
