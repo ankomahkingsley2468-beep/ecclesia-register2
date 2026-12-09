@@ -452,11 +452,6 @@ class MainActivity : ComponentActivity() {
             val focusedAnnId by selectedAnnouncementId
 
             // Login form state
-            var serverUrlInput by remember {
-                mutableStateOf(
-                    if (ChurchMessagingService.isValidBackendUrl(session.apiBaseUrl)) session.apiBaseUrl else ""
-                )
-            }
             var emailInput by remember { mutableStateOf("") }
             var passwordInput by remember { mutableStateOf("") }
             var loggingIn by remember { mutableStateOf(false) }
@@ -506,14 +501,6 @@ class MainActivity : ComponentActivity() {
                             )
 
                             OutlinedTextField(
-                                value = serverUrlInput,
-                                onValueChange = { serverUrlInput = it },
-                                label = { Text("Church Backend URL (https://...)") },
-                                placeholder = { Text("https://your-ecclesia-server.run.app") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            OutlinedTextField(
                                 value = emailInput,
                                 onValueChange = { emailInput = it },
                                 label = { Text("Email Address") },
@@ -538,9 +525,9 @@ class MainActivity : ComponentActivity() {
                                 enabled = !loggingIn && emailInput.isNotBlank() && passwordInput.isNotBlank(),
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = {
-                                    val cleanUrl = serverUrlInput.trim().trimEnd('/')
+                                    val cleanUrl = BuildConfig.API_BASE_URL.trim().trimEnd('/')
                                     if (!ChurchMessagingService.isValidBackendUrl(cleanUrl)) {
-                                        statusBanner = "Enter a valid https:// or http:// server URL to connect."
+                                        statusBanner = "Church sign-in is being set up. Please try again later."
                                         return@Button
                                     }
                                     loggingIn = true
