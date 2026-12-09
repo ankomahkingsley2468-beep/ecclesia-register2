@@ -372,7 +372,45 @@ class MainActivity : ComponentActivity() {
 
     private val localAppUrl = "https://appassets.androidplatform.net/assets/www/index.html"
 
-    private inner class EcclesiaJavascriptBridge {
+    inner class EcclesiaJavascriptBridge {
+        @JavascriptInterface
+        fun request(requestId: String, path: String, method: String, headersJson: String, body: String) {
+            if (!requestId.matches(Regex("[0-9]{1,12}"))) return
+            if (!path.startsWith("/api/") || path.contains("..")) {
+                deliverApiResponse(requestId.toLong(), 400, "{\\"error\\":\\"Invalid API path.\\"}")
+                return
+            }
+            val apiUrl = BuildConfig.API_BASE_URL.trim().trimEnd('/')
+            if (!ChurchMessagingService.isValidBackendUrl(apiUrl)) {
+                deliverApiResponse(requestId.toLong(), 503, "{\\"error\\":\\"Backend URL is unavailable.\\"}")
+                return
+            }
+            Thread {
+                try {
+                    val headerJson = JSONObject(headersJson.ifBlank { "{}" })
+                    val builder = Request.Builder().url(apiUrl + path)
+                    val keys = headerJson.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        builder.header(key, headerJson.optString(key))
+                    }
+                    val verb = method.uppercase()
+                    val requestBody = if (verb == "GET" || verb == "HEAD") null else {
+                        val contentType = headerJson.optString("Content-Type", "application/json")
+                        body.toRequestBody(contentType.toMediaType())
+                    }
+                    builder.method(verb, requestBody)
+                    OkHttpClient().newCall(builder.build()).execute().use { response ->
+                        val responseText = response.body?.string() ?: "{}"
+                        deliverApiResponse(requestId.toLong(), response.code, responseText)
+                    }
+                } catch (error: Exception) {
+                    val safeMessage = JSONObject.quote(error.message ?: "Network request failed")
+                    deliverApiResponse(requestId.toLong(), 503, "{\\"error\\":$safeMessage}")
+                }
+            }.start()
+        }
+
         @JavascriptInterface
         fun getSession(): String {
             val prefs = getSharedPreferences(ChurchMessagingService.PREFS_NAME, Context.MODE_PRIVATE)
@@ -431,6 +469,16 @@ class MainActivity : ComponentActivity() {
                 .remove(ChurchMessagingService.KEY_USER_ROLE)
                 .remove(KEY_WEB_USER_JSON)
                 .apply()
+        }
+    }
+
+    private fun deliverApiResponse(requestId: Long, status: Int, responseBody: String) {
+        val quotedBody = JSONObject.quote(responseBody)
+        runOnUiThread {
+            webView?.evaluateJavascript(
+                "window.__ecclesiaNativeResolve && window.__ecclesiaNativeResolve($requestId, $status, $quotedBody)",
+                null
+            )
         }
     }
 
