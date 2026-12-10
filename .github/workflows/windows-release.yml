@@ -40,6 +40,17 @@ jobs:
           if (Test-Path windows/app-dist) { Remove-Item windows/app-dist -Recurse -Force }
           New-Item -ItemType Directory -Path windows/app-dist -Force | Out-Null
           Copy-Item -Path dist/* -Destination windows/app-dist -Recurse -Force
+      - name: Build whisper.cpp Windows command-line engine
+        shell: pwsh
+        run: |
+          git clone --depth 1 --branch v1.7.6 https://github.com/ggml-org/whisper.cpp.git whisper-source
+          cmake -S whisper-source -B whisper-build -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_EXAMPLES=ON -DWHISPER_BUILD_SERVER=OFF -DGGML_NATIVE=OFF
+          cmake --build whisper-build --config Release --target whisper-cli
+          New-Item -ItemType Directory -Path windows/bin -Force | Out-Null
+          $cli = Get-ChildItem whisper-build -Filter whisper-cli.exe -Recurse | Select-Object -First 1
+          if (-not $cli) { throw 'whisper-cli.exe was not produced.' }
+          Copy-Item $cli.FullName windows/bin/whisper-cli.exe -Force
+          Get-ChildItem whisper-build -Filter *.dll -Recurse | ForEach-Object { Copy-Item $_.FullName windows/bin/ -Force }
       - name: Install Windows desktop dependencies
         working-directory: windows
         run: npm install --legacy-peer-deps
