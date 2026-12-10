@@ -60,7 +60,8 @@ Java_org_ecclesiaregister_app_SpeechNativeBridge_nativeTranscribe(
     auto params=whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
     params.n_threads=threads>0?threads:2; params.print_progress=false; params.print_realtime=false;
     params.print_timestamps=false; params.translate=false; params.no_context=true;
-    params.language=(std::string(lang)=="ak-TW" ? "en" : lang);
+    const std::string language_code = (std::string(lang)=="en-GH" || std::string(lang)=="en-US") ? "en" : "auto";
+    params.language=language_code.c_str();
     const int status=whisper_full(ctx, params, samples.data(), static_cast<int>(samples.size()));
     std::string result;
     if (status==0) for (int i=0;i<whisper_full_n_segments(ctx);++i) result += whisper_full_get_segment_text(ctx,i);
