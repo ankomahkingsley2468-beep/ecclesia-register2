@@ -56,6 +56,15 @@ android {
         }
     }
 
+    externalNativeBuild {
+        cmake { path = file("src/main/cpp/CMakeLists.txt") }
+    }
+
+    defaultConfig {
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+        externalNativeBuild { cmake { cppFlags += listOf("-std=c++17") } }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -66,6 +75,11 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+}
+
+    externalNativeBuild {
+        cmake { version = "3.22.1" }
     }
 }
 
