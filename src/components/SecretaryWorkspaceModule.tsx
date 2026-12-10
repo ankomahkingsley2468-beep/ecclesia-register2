@@ -6,6 +6,12 @@ import {
   isWebSpeechSupported,
   startLiveDictation,
   WHISPER_MODEL_OPTIONS,
+  downloadSpeechModel,
+  ensureDefaultSpeechModel,
+  getSelectedSpeechModel,
+  getSpeechModelStatus,
+  setSelectedSpeechModel,
+  type SpeechModelId,
   type SpeechLanguage,
   type SpeechSessionHandle,
 } from '../services/speechEngine';
@@ -53,14 +59,33 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
   );
   const [attendeeInput, setAttendeeInput] = useState('');
   const [speechLang, setSpeechLang] = useState<SpeechLanguage>('en-GH');
-  const [selectedModelId, setSelectedModelId] = useState('whisper-tiny-q5');
+  const [selectedModelId, setSelectedModelId] = useState<SpeechModelId>(getSelectedSpeechModel());
+  const [modelStatus, setModelStatus] = useState<Record<string, boolean>>({});
+  const [downloadingModel, setDownloadingModel] = useState<SpeechModelId | null>(null);
+  const [modelError, setModelError] = useState('');
   const [dictatingTarget, setDictatingTarget] = useState<'note' | 'minute_discussions' | null>(null);
   const [interimText, setInterimText] = useState('');
   const [speechNotice, setSpeechNotice] = useState('');
   const [feedback, setFeedback] = useState('');
   const sessionRef = useRef<SpeechSessionHandle | null>(null);
 
-  useEffect(() => () => sessionRef.current?.stop(), []);
+  useEffect(() => {
+    let active = true;
+    getSpeechModelStatus().then((status) => { if (active) setModelStatus(status); });
+    // First launch automatically downloads the lightweight Tiny model; later models remain optional.
+    ensureDefaultSpeechModel().then(() => getSpeechModelStatus()).then((status) => { if (active) setModelStatus(status); });
+    return () => { active = false; sessionRef.current?.stop(); };
+  }, []);
+
+  const handleDownloadModel = async (modelId: SpeechModelId) => {
+    setDownloadingModel(modelId); setModelError('');
+    const result = await downloadSpeechModel(modelId);
+    const status = await getSpeechModelStatus();
+    setModelStatus(status);
+    setDownloadingModel(null);
+    if (!result.ok) setModelError(result.error || 'Model download failed. Check your connection and try again.');
+    else { setSelectedModelId(modelId); setSelectedSpeechModel(modelId); }
+  };
 
   const folders = useMemo(() => {
     const set = new Set<string>(['All', 'General', 'Leadership Meetings', 'Sermon Notes', 'Administrative']);
@@ -97,6 +122,7 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
     setDictatingTarget(target);
     sessionRef.current = startLiveDictation({
       language: speechLang,
+      modelId: selectedModelId,
       onTranscript: (text, isFinal) => {
         if (isFinal) {
           setInterimText('');
@@ -466,7 +492,7 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
             <div>
               <h3 className="text-base font-bold">WhisperFlow Local Speech-to-Text Engine & Offline Models</h3>
               <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
-                The model names below are proposed Whisper model profiles, not installed model files. This Android build does not yet include a Whisper/Vosk runtime or model downloader. Live dictation currently uses the device/browser speech-recognition service when available; it is not guaranteed to work offline.
+                Offline transcription runs locally with whisper.cpp. Tiny downloads automatically on first use; Base and Small are optional upgrades. Once a model is installed, transcription works without internet.
               </p>
               <p className="text-xs text-amber-700 dark:text-amber-400 mt-1">
                 Language Note: Akan/Twi transcription is marked experimental until validated with recorded Akan church speech samples.
@@ -474,6 +500,7 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
             </div>
           </div>
 
+          {modelError && <p className="text-xs text-red-600">{modelError}</p>}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
             {WHISPER_MODEL_OPTIONS.map((m) => {
               return (
@@ -483,12 +510,15 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
                   <div className="text-slate-600 dark:text-slate-300">{m.languages}</div>
                   <p className="text-slate-500">{m.notes}</p>
                   <div className="pt-2 flex gap-2">
-                    <button type="button" onClick={() => setSelectedModelId(m.id)} className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 font-medium">
-                      {selectedModelId === m.id ? 'Selected' : 'Select'}
-                    </button>
-                    <span className="px-3 py-1.5 rounded border border-amber-300 text-amber-800 dark:text-amber-300 font-medium">
-                      Not installed in this build
-                    </span>
+                    {modelStatus[m.id] ? (
+                      <button type="button" onClick={() => { setSelectedModelId(m.id); setSelectedSpeechModel(m.id); }} className="px-3 py-1.5 rounded border border-emerald-300 text-emerald-800 dark:text-emerald-300 font-medium">
+                        {selectedModelId === m.id ? 'Selected · Installed' : 'Use this model'}
+                      </button>
+                    ) : (
+                      <button type="button" disabled={downloadingModel !== null} onClick={() => handleDownloadModel(m.id)} className="px-3 py-1.5 rounded border border-amber-300 text-amber-800 dark:text-amber-300 font-medium disabled:opacity-50">
+                        {downloadingModel === m.id ? 'Downloading…' : 'Download model'}
+                      </button>
+                    )}
                   </div>
                 </div>
               );
