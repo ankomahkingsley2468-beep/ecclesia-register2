@@ -644,6 +644,7 @@ class MainActivity : ComponentActivity() {
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             settings.cacheMode = WebSettings.LOAD_DEFAULT
             addJavascriptInterface(EcclesiaJavascriptBridge(), "EcclesiaNative")
+            addJavascriptInterface(SpeechNativeBridge(this@MainActivity) { webView }, "EcclesiaSpeech")
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(
                     view: WebView?,
