@@ -58,7 +58,7 @@ ipcMain.handle('speech:transcribe-wav', async (_event, { audioBase64, modelId, l
   try {
     fs.writeFileSync(wavPath, Buffer.from(audioBase64, 'base64'));
     return await new Promise((resolve) => {
-      const proc = spawn(whisperBin, ['-m', modelPath, '-f', wavPath, '-l', language === 'ak-TW' ? 'en' : (language || 'en'), '--no-timestamps'], { windowsHide: true });
+      const proc = spawn(whisperBin, ['-m', modelPath, '-f', wavPath, '-l', language === 'ak-TW' ? 'auto' : 'en', '--no-timestamps'], { windowsHide: true });
       let stdout = ''; let stderr = '';
       proc.stdout.on('data', (data) => { stdout += data.toString(); });
       proc.stderr.on('data', (data) => { stderr += data.toString(); });
