@@ -190,9 +190,21 @@ export function startLiveDictation(opts: {
     navigator.mediaDevices?.getUserMedia({ audio: { channelCount: 1, sampleRate: 16000, echoCancellation: true, noiseSuppression: true } })
       .then((mediaStream) => {
         stream = mediaStream;
-        recorder = new MediaRecorder(mediaStream);
+        // Android WebView versions differ in the audio container/codec they support.
+        // Select a format the current runtime explicitly reports as supported.
+        const preferredMimeTypes = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'];
+        const supportedMimeType = preferredMimeTypes.find((mimeType) =>
+          typeof MediaRecorder.isTypeSupported !== 'function' || MediaRecorder.isTypeSupported(mimeType)
+        );
+        recorder = supportedMimeType
+          ? new MediaRecorder(mediaStream, { mimeType: supportedMimeType })
+          : new MediaRecorder(mediaStream);
         recorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
-        recorder.onerror = () => { opts.onError('Microphone recording failed. Check microphone permission and try again.'); };
+        recorder.onerror = (event: Event) => {
+          const detail = (event as any)?.error?.message;
+          opts.onError(detail ? `Microphone recording failed: ${detail}` : 'Microphone recording failed. Check microphone permission and try again.');
+          stream?.getTracks().forEach((track) => track.stop());
+        };
         recorder.onstop = async () => {
           stream?.getTracks().forEach((track) => track.stop());
           try {
@@ -208,10 +220,23 @@ export function startLiveDictation(opts: {
             opts.onError(error instanceof Error ? error.message : 'Could not process the recorded audio.');
           } finally { opts.onEnd(); }
         };
-        recorder.start();
-        if (stopped) recorder.stop();
+        recorder.start(250);
+        if (stopped && recorder.state === 'recording') recorder.stop();
       })
-      .catch((error) => opts.onError(error?.name === 'NotAllowedError' ? 'Microphone permission denied. Allow microphone access for Ecclesia Register.' : 'Could not start microphone recording.'));
+      .catch((error) => {
+        stream?.getTracks().forEach((track) => track.stop());
+        const name = error?.name || 'UnknownError';
+        const detail = typeof error?.message === 'string' ? error.message : '';
+        if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+          opts.onError('Microphone permission denied. Allow microphone access for Ecclesia Register in Android Settings, then try again.');
+        } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+          opts.onError('No microphone was found. Check that your phone microphone is available.');
+        } else if (name === 'NotReadableError' || name === 'TrackStartError') {
+          opts.onError('The microphone is busy or unavailable. Close other apps using the microphone and try again.');
+        } else {
+          opts.onError(`Could not start microphone recording (${name})${detail ? `: ${detail}` : ''}. Check microphone permission and try again.`);
+        }
+      });
     return { stop: () => { stopped = true; if (recorder?.state === 'recording') recorder.stop(); }, engineUsed: 'whisper_cpp' };
   }
 
