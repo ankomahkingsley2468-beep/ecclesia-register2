@@ -187,7 +187,9 @@ export function startLiveDictation(opts: {
     let stopped = false;
     const chunks: BlobPart[] = [];
     const modelId = opts.modelId || getSelectedSpeechModel();
-    navigator.mediaDevices?.getUserMedia({ audio: { channelCount: 1, sampleRate: 16000, echoCancellation: true, noiseSuppression: true } })
+    // Let Android/WebView choose its native microphone format. Strict constraints such as
+    // forcing 16 kHz mono can make some device audio drivers reject the capture request.
+    navigator.mediaDevices.getUserMedia({ audio: true })
       .then((mediaStream) => {
         stream = mediaStream;
         // Android WebView versions differ in the audio container/codec they support.
@@ -232,7 +234,7 @@ export function startLiveDictation(opts: {
         } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
           opts.onError('No microphone was found. Check that your phone microphone is available.');
         } else if (name === 'NotReadableError' || name === 'TrackStartError') {
-          opts.onError('The microphone is busy or unavailable. Close other apps using the microphone and try again.');
+          opts.onError('Android could not open the microphone (' + name + ')' + (detail ? ': ' + detail : '') + '. This can be a WebView/audio-driver compatibility issue even when permission is allowed.');
         } else {
           opts.onError(`Could not start microphone recording (${name})${detail ? `: ${detail}` : ''}. Check microphone permission and try again.`);
         }
