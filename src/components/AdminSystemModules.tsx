@@ -513,6 +513,7 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
     version: '1.0.1',
     minSupportedVersion: '1.0.0',
     fileName: 'ChurchManagement-v1.0.1.apk',
+    downloadUrl: '',
     releaseNotes: '',
   });
   const [feedback, setFeedback] = useState('');
@@ -575,6 +576,7 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
           </select>
           <input required value={relForm.version} onChange={(e) => setRelForm({ ...relForm, version: e.target.value })} placeholder="Semantic Version (e.g. 1.0.1)" className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
           <input required value={relForm.fileName} onChange={(e) => setRelForm({ ...relForm, fileName: e.target.value })} placeholder="Package Filename" className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+          <input required type="url" value={relForm.downloadUrl} onChange={(e) => setRelForm({ ...relForm, downloadUrl: e.target.value })} placeholder="Direct HTTPS download URL for the APK / EXE file" className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
           <textarea rows={2} required value={relForm.releaseNotes} onChange={(e) => setRelForm({ ...relForm, releaseNotes: e.target.value })} placeholder="Release changelog & upgrade notes..." className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 p-2" />
           <button type="submit" className="w-full py-2 rounded-lg bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 font-semibold">Publish Verified Release</button>
         </form>
