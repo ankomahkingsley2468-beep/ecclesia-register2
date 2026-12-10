@@ -178,6 +178,10 @@ export function startLiveDictation(opts: {
 }): SpeechSessionHandle | null {
   const nativeAvailable = Boolean(window.EcclesiaSpeech || window.ecclesiaDesktop);
   if (nativeAvailable) {
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      opts.onError('This device does not support local audio recording in the current app runtime.');
+      return null;
+    }
     let recorder: MediaRecorder | null = null;
     let stream: MediaStream | null = null;
     let stopped = false;
