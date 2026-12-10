@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/utils/*.test.ts backend/*.test.ts"
+    "build:windows-bundle": "node scripts/build-windows-bundle.mjs",
+    "test": "tsx --test src/utils/*.test.ts backend/*.test.ts windows/*.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

@@ -437,3 +437,19 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 );
 
 CREATE INDEX IF NOT EXISTS idx_audit_church_time ON audit_logs(church_id, created_at);
+
+CREATE TABLE IF NOT EXISTS desktop_sync_queue (
+  id TEXT PRIMARY KEY,
+  church_id TEXT NOT NULL,
+  entity_type TEXT NOT NULL,
+  entity_id TEXT NOT NULL,
+  operation TEXT NOT NULL DEFAULT 'upsert',
+  payload_json TEXT NOT NULL,
+  version INTEGER NOT NULL DEFAULT 1,
+  queued_at TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  error_message TEXT DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_desktop_sync_church_status ON desktop_sync_queue(church_id, status);
+

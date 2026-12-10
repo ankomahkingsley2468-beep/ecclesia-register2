@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   BarChart3,
@@ -47,7 +47,7 @@ import type {
   SyncQueueItem,
   UserAccount,
 } from './types/church';
-import { apiRequest, getAuthToken, setAuthToken } from './services/apiClient';
+import { ApiHttpError, apiRequest, getAuthToken, setAuthToken } from './services/apiClient';
 import {
   enqueueSyncMutation,
   getSyncQueue,
@@ -185,6 +185,7 @@ export default function App() {
   const [pendingQueue, setPendingQueue] = useState<SyncQueueItem[]>([]);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [syncNotice, setSyncNotice] = useState<string>('');
+  const sessionBootstrapRef = useRef(false);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
@@ -222,15 +223,30 @@ export default function App() {
           const queue = await getSyncQueue(user.churchId || undefined);
           const merged = { ...EMPTY_WORKSPACE, ...data };
           for (const item of queue) {
-            const p: any = item.payload;
-            if (item.entityType === 'member' && !merged.members.some((m) => m.id === p.id)) {
-              merged.members = [...merged.members, p];
+            const p: any = item.payload || {};
+            if (item.entityType === 'member') {
+              const existingIdx = merged.members.findIndex((m) => m.id === (p.id || item.entityId));
+              if (existingIdx >= 0) {
+                merged.members[existingIdx] = { ...merged.members[existingIdx], ...p, syncStatus: 'pending' };
+              } else if (item.operation !== 'delete') {
+                merged.members = [...merged.members, { ...p, syncStatus: 'pending' }];
+              }
             } else if (item.entityType === 'attendance' && !merged.attendance.some((a) => a.id === p.id)) {
               merged.attendance = [p, ...merged.attendance];
             } else if (item.entityType === 'transaction' && !merged.transactions.some((t) => t.id === p.id)) {
               merged.transactions = [p, ...merged.transactions];
-            } else if (item.entityType === 'secretary_note' && !merged.secretaryNotes.some((n) => n.id === p.id)) {
-              merged.secretaryNotes = [p, ...merged.secretaryNotes];
+            } else if (item.entityType === 'secretary_note') {
+              if (item.operation === 'delete') {
+                merged.secretaryNotes = merged.secretaryNotes.filter((n) => n.id !== item.entityId);
+              } else {
+                const idx = merged.secretaryNotes.findIndex((n) => n.id === p.id);
+                if (idx >= 0) merged.secretaryNotes[idx] = { ...merged.secretaryNotes[idx], ...p, syncStatus: 'pending' };
+                else merged.secretaryNotes = [{ ...p, syncStatus: 'pending' }, ...merged.secretaryNotes];
+              }
+            } else if (item.entityType === 'meeting_minute') {
+              const idx = merged.meetingMinutes.findIndex((m) => m.id === p.id);
+              if (idx >= 0) merged.meetingMinutes[idx] = { ...merged.meetingMinutes[idx], ...p, syncStatus: 'pending' };
+              else merged.meetingMinutes = [{ ...p, syncStatus: 'pending' }, ...merged.meetingMinutes];
             } else if (item.entityType === 'announcement' && !merged.announcements.some((a) => a.id === p.id)) {
               merged.announcements = [p, ...merged.announcements];
             } else if (item.entityType === 'announcement_read') {
@@ -242,6 +258,19 @@ export default function App() {
                   ? { ...d, deliveryStatus: 'read', readAt: d.readAt || p.readAt || new Date().toISOString() }
                   : d
               );
+            } else if (item.entityType === 'bible_bookmark') {
+              if (item.operation === 'delete') {
+                merged.bibleBookmarks = merged.bibleBookmarks.filter((b) => b.id !== item.entityId);
+              } else if (!merged.bibleBookmarks.some((b) => b.id === p.id)) {
+                merged.bibleBookmarks = [p, ...merged.bibleBookmarks];
+              }
+            } else if (item.entityType === 'bible_note') {
+              const existingNoteIdx = merged.bibleNotes.findIndex((n) => n.id === p.id);
+              if (existingNoteIdx >= 0) {
+                merged.bibleNotes[existingNoteIdx] = p;
+              } else {
+                merged.bibleNotes = [p, ...merged.bibleNotes];
+              }
             }
           }
           setWorkspace(merged);
@@ -312,10 +341,13 @@ export default function App() {
     [isOffline, refreshQueueState]
   );
 
-  // Persist offline session restoration across browser reloads when offline testing
+  // Restore authenticated online or cached offline session across browser reloads
   useEffect(() => {
+    if (sessionBootstrapRef.current || currentUser) return;
+    sessionBootstrapRef.current = true;
+
     const params = new URLSearchParams(window.location.search);
-    if (params.get('autostart') === '1' && !currentUser) {
+    if (params.get('autostart') === '1') {
       apiRequest<{ token: string; user: UserAccount; church: Church | null }>('/api/auth/demo-role', {
         method: 'POST',
         body: JSON.stringify({ userId: 'usr_admin' }),
@@ -330,14 +362,40 @@ export default function App() {
       return;
     }
 
-    // If page reloaded while in offline mode, restore last cached offline profile cleanly
-    if (isOffline && !currentUser) {
-      loadMeta<UserAccount>('last_offline_user').then((u) => {
-        if (u) {
-          setCurrentUser(u);
-          loadWorkspace(u);
-        }
-      });
+    const restoreOfflineProfile = async () => {
+      const u = await loadMeta<UserAccount>('last_offline_user');
+      if (u) {
+        setCurrentUser(u);
+        await syncServiceWorkerActiveChurch(u.churchId || null);
+        await loadWorkspace(u);
+      }
+    };
+
+    const existingToken = getAuthToken();
+    if (existingToken && !isOffline) {
+      apiRequest<{ user: UserAccount; church: Church | null }>('/api/auth/me')
+        .then(async (res) => {
+          setCurrentUser(res.user);
+          await saveMeta('last_offline_user', res.user);
+          await syncServiceWorkerActiveChurch(res.user.churchId || null);
+          if (res.church) {
+            setWorkspace((prev) => ({ ...prev, church: res.church }));
+          }
+          await loadWorkspace(res.user);
+        })
+        .catch(async (err) => {
+          if (err instanceof ApiHttpError && (err.status === 401 || err.status === 403)) {
+            setAuthToken(null);
+            await saveMeta('last_offline_user', null);
+            return;
+          }
+          await restoreOfflineProfile();
+        });
+      return;
+    }
+
+    if (isOffline || existingToken) {
+      restoreOfflineProfile().catch(() => {});
     }
   }, [currentUser, isOffline, loadWorkspace]);
 
@@ -406,8 +464,12 @@ export default function App() {
       });
       const doneIds = res.results.filter((r) => r.status === 'synced').map((r) => r.id);
       await removeSyncQueueItems(doneIds);
-      for (const r of res.results.filter((x) => x.status === 'error')) {
-        await markSyncItemError(r.id, r.message || 'Sync error');
+      const issues = res.results.filter((x) => x.status === 'error' || x.status === 'conflict');
+      for (const r of issues) {
+        await markSyncItemError(r.id, r.message || (r.status === 'conflict' ? 'Sync conflict detected' : 'Sync error'));
+      }
+      if (issues.length > 0) {
+        setSyncNotice(issues[0].message || `${issues.length} offline item(s) require attention before sync can complete.`);
       }
     }
     await loadWorkspace(currentUser);
@@ -563,8 +625,36 @@ export default function App() {
   const handleUpdateMember = async (id: string, data: Partial<Member>) => {
     if (!currentUser) return;
     if (isOffline && workspace.church) {
-      const updated = workspace.members.map((m) => (m.id === id ? { ...m, ...data, updatedAt: new Date().toISOString() } : m));
-      await persistOfflineState({ ...workspace, members: updated });
+      const now = new Date().toISOString();
+      const existing = workspace.members.find((m) => m.id === id);
+      if (!existing) return;
+      const baseVersion = existing.version || 1;
+      const updatedMember: Member = {
+        ...existing,
+        ...data,
+        version: baseVersion + 1,
+        updatedAt: now,
+        syncStatus: 'pending',
+        history: [
+          ...(existing.history || []),
+          { date: now.slice(0, 10), action: 'Updated Offline', details: 'Queued offline member update', actor: currentUser.fullName },
+        ],
+      };
+      const updated = workspace.members.map((m) => (m.id === id ? updatedMember : m));
+      await persistOfflineState(
+        { ...workspace, members: updated },
+        {
+          id: `sq_${crypto.randomUUID()}`,
+          churchId: workspace.church.id,
+          entityType: 'member',
+          entityId: id,
+          operation: 'update',
+          payload: { ...updatedMember, baseVersion },
+          version: updatedMember.version,
+          queuedAt: now,
+          status: 'pending',
+        }
+      );
       return;
     }
     await apiRequest(`/api/members/${id}`, { method: 'PUT', body: JSON.stringify(data) });
@@ -647,7 +737,8 @@ export default function App() {
     if (!workspace.church || !currentUser) return;
     const now = new Date().toISOString();
     const id = note.id || `note_${crypto.randomUUID()}`;
-    const fullNote: SecretaryNote = {
+    const baseVersion = note.id ? note.version || 1 : undefined;
+    const fullNote: SecretaryNote & { baseVersion?: number } = {
       id,
       churchId: workspace.church.id,
       authorUserId: currentUser.id,
@@ -661,6 +752,7 @@ export default function App() {
       createdAt: note.createdAt || now,
       updatedAt: now,
       syncStatus: isOffline ? 'pending' : 'synced',
+      ...(baseVersion !== undefined ? { baseVersion } : {}),
     };
 
     if (isOffline) {
@@ -1271,10 +1363,72 @@ export default function App() {
                   canApproveMinutes={currentUser.role === 'PASTOR' || currentUser.role === 'CHURCH_ADMIN'}
                   onSaveNote={handleSaveNote}
                   onDeleteNote={async (id) => {
+                    if (isOffline && workspace.church) {
+                      const now = new Date().toISOString();
+                      await persistOfflineState(
+                        { ...workspace, secretaryNotes: workspace.secretaryNotes.filter((n) => n.id !== id) },
+                        {
+                          id: `sq_${crypto.randomUUID()}`,
+                          churchId: workspace.church.id,
+                          entityType: 'secretary_note',
+                          entityId: id,
+                          operation: 'delete',
+                          payload: { id },
+                          version: 1,
+                          queuedAt: now,
+                          status: 'pending',
+                        }
+                      );
+                      return;
+                    }
                     await apiRequest(`/api/secretary/notes/${id}`, { method: 'DELETE' });
                     await loadWorkspace(currentUser);
                   }}
                   onSaveMinute={async (min) => {
+                    if (isOffline && workspace.church) {
+                      const now = new Date().toISOString();
+                      const id = min.id || `min_${crypto.randomUUID()}`;
+                      const baseVersion = min.id ? min.version || 1 : undefined;
+                      const fullMin: MeetingMinute & { baseVersion?: number } = {
+                        id,
+                        churchId: workspace.church.id,
+                        title: min.title || 'Church Meeting',
+                        date: min.date || now.slice(0, 10),
+                        venue: min.venue || workspace.church.location,
+                        chairperson: min.chairperson || workspace.church.pastorName,
+                        secretaryName: min.secretaryName || currentUser.fullName,
+                        attendees: min.attendees || [],
+                        agenda: min.agenda || '',
+                        discussions: min.discussions || '',
+                        decisions: min.decisions || '',
+                        actionPoints: min.actionPoints || [],
+                        approvalStatus: min.approvalStatus || 'draft',
+                        approvedBy: min.approvedBy,
+                        version: (min.version || 0) + 1,
+                        createdAt: min.createdAt || now,
+                        updatedAt: now,
+                        syncStatus: 'pending',
+                        ...(baseVersion !== undefined ? { baseVersion } : {}),
+                      };
+                      const nextMins = workspace.meetingMinutes.some((m) => m.id === id)
+                        ? workspace.meetingMinutes.map((m) => (m.id === id ? fullMin : m))
+                        : [fullMin, ...workspace.meetingMinutes];
+                      await persistOfflineState(
+                        { ...workspace, meetingMinutes: nextMins },
+                        {
+                          id: `sq_${crypto.randomUUID()}`,
+                          churchId: workspace.church.id,
+                          entityType: 'meeting_minute',
+                          entityId: id,
+                          operation: min.id ? 'update' : 'upsert',
+                          payload: fullMin,
+                          version: fullMin.version,
+                          queuedAt: now,
+                          status: 'pending',
+                        }
+                      );
+                      return;
+                    }
                     await apiRequest('/api/secretary/minutes', { method: 'POST', body: JSON.stringify(min) });
                     await loadWorkspace(currentUser);
                   }}
@@ -1290,14 +1444,92 @@ export default function App() {
                   bookmarks={workspace.bibleBookmarks}
                   notes={workspace.bibleNotes}
                   onSaveBookmark={async (data) => {
+                    if (isOffline && workspace.church) {
+                      const now = new Date().toISOString();
+                      const bm: BibleBookmark = {
+                        id: `bm_${crypto.randomUUID()}`,
+                        userId: currentUser.id,
+                        churchId: workspace.church.id,
+                        translation: data.translation,
+                        book: data.book,
+                        chapter: data.chapter,
+                        verse: data.verse,
+                        verseText: data.verseText,
+                        highlightColor: data.highlightColor,
+                        createdAt: now,
+                      };
+                      await persistOfflineState(
+                        { ...workspace, bibleBookmarks: [bm, ...workspace.bibleBookmarks] },
+                        {
+                          id: `sq_${crypto.randomUUID()}`,
+                          churchId: workspace.church.id,
+                          entityType: 'bible_bookmark',
+                          entityId: bm.id,
+                          operation: 'upsert',
+                          payload: bm,
+                          version: 1,
+                          queuedAt: now,
+                          status: 'pending',
+                        }
+                      );
+                      return;
+                    }
                     await apiRequest('/api/bible/bookmarks', { method: 'POST', body: JSON.stringify(data) });
                     await loadWorkspace(currentUser);
                   }}
                   onDeleteBookmark={async (id) => {
+                    if (isOffline && workspace.church) {
+                      const now = new Date().toISOString();
+                      await persistOfflineState(
+                        { ...workspace, bibleBookmarks: workspace.bibleBookmarks.filter((b) => b.id !== id) },
+                        {
+                          id: `sq_${crypto.randomUUID()}`,
+                          churchId: workspace.church.id,
+                          entityType: 'bible_bookmark',
+                          entityId: id,
+                          operation: 'delete',
+                          payload: { id },
+                          version: 1,
+                          queuedAt: now,
+                          status: 'pending',
+                        }
+                      );
+                      return;
+                    }
                     await apiRequest(`/api/bible/bookmarks/${id}`, { method: 'DELETE' });
                     await loadWorkspace(currentUser);
                   }}
                   onSaveBibleNote={async (data) => {
+                    if (isOffline && workspace.church) {
+                      const now = new Date().toISOString();
+                      const note: BibleNote = {
+                        id: `bn_${crypto.randomUUID()}`,
+                        userId: currentUser.id,
+                        churchId: workspace.church.id,
+                        translation: data.translation,
+                        book: data.book,
+                        chapter: data.chapter,
+                        verse: data.verse,
+                        noteText: data.noteText,
+                        createdAt: now,
+                        updatedAt: now,
+                      };
+                      await persistOfflineState(
+                        { ...workspace, bibleNotes: [note, ...workspace.bibleNotes] },
+                        {
+                          id: `sq_${crypto.randomUUID()}`,
+                          churchId: workspace.church.id,
+                          entityType: 'bible_note',
+                          entityId: note.id,
+                          operation: 'upsert',
+                          payload: note,
+                          version: 1,
+                          queuedAt: now,
+                          status: 'pending',
+                        }
+                      );
+                      return;
+                    }
                     await apiRequest('/api/bible/notes', { method: 'POST', body: JSON.stringify(data) });
                     await loadWorkspace(currentUser);
                   }}

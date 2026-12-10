@@ -3,6 +3,12 @@ import type { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+
+const CURRENT_DIR =
+  typeof __dirname !== 'undefined'
+    ? __dirname
+    : path.dirname(fileURLToPath(import.meta.url));
 
 const DB_PATH = process.env.CHURCH_DB_PATH || path.resolve(process.cwd(), 'church_ecosystem.db');
 const TURSO_DATABASE_URL = process.env.TURSO_DATABASE_URL?.trim() || '';
@@ -32,9 +38,15 @@ export function getDb(): DatabaseSync {
   return dbInstance;
 }
 
-export function runMigrations(db: DatabaseSync): void {
-  const schemaPath = path.resolve(process.cwd(), 'database', 'schema.sql');
-  if (fs.existsSync(schemaPath)) {
+export function runMigrations(db: DatabaseSync, customSchemaPath?: string): void {
+  const candidateSchemas = [
+    customSchemaPath,
+    path.resolve(process.cwd(), 'database', 'schema.sql'),
+    path.resolve(CURRENT_DIR, 'database', 'schema.sql'),
+    path.resolve(CURRENT_DIR, '..', 'database', 'schema.sql'),
+  ].filter((p): p is string => Boolean(p));
+  const schemaPath = candidateSchemas.find((p) => fs.existsSync(p));
+  if (schemaPath) {
     const schemaSql = fs.readFileSync(schemaPath, 'utf8');
     db.exec(schemaSql);
   }
@@ -92,6 +104,27 @@ export function runMigrations(db: DatabaseSync): void {
         if (!tokenColNames.has('last_error')) {
           db.exec("ALTER TABLE push_tokens ADD COLUMN last_error TEXT DEFAULT ''");
         }
+      },
+    },
+    {
+      version: 5,
+      name: '005_desktop_sync_queue',
+      up: () => {
+        db.exec(`
+          CREATE TABLE IF NOT EXISTS desktop_sync_queue (
+            id TEXT PRIMARY KEY,
+            church_id TEXT NOT NULL,
+            entity_type TEXT NOT NULL,
+            entity_id TEXT NOT NULL,
+            operation TEXT NOT NULL DEFAULT 'upsert',
+            payload_json TEXT NOT NULL,
+            version INTEGER NOT NULL DEFAULT 1,
+            queued_at TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            error_message TEXT DEFAULT ''
+          );
+          CREATE INDEX IF NOT EXISTS idx_desktop_sync_church_status ON desktop_sync_queue(church_id, status);
+        `);
       },
     },
   ];

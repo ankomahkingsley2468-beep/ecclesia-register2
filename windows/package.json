@@ -13,6 +13,21 @@
     "directories": {
       "output": "dist-win"
     },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "desktopLifecycle.cjs",
+      "whisperManager.cjs",
+      "app-dist/**/*",
+      "backend-dist/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "bin",
+        "to": "bin",
+        "filter": ["**/*"]
+      }
+    ],
     "win": {
       "target": [
         {
@@ -31,11 +46,8 @@
       "deleteAppDataOnUninstall": false
     }
   },
-  "dependencies": {
-    "better-sqlite3": "^11.0.0"
-  },
   "devDependencies": {
-    "electron": "^32.0.0",
+    "electron": "^35.7.5",
     "electron-builder": "^25.1.8"
   }
 }

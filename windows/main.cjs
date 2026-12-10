@@ -1,14 +1,27 @@
 const { app, BrowserWindow, ipcMain } = require('electron');
-const path = require('path');
-const fs = require('fs');
-const { spawn } = require('child_process');
+const path = require('node:path');
+const { createDesktopController } = require('./desktopLifecycle.cjs');
 
-// Persistent local database in user AppData so upgrades never delete church records
-const userDataDir = app.getPath('userData');
-const dbFilePath = path.join(userDataDir, 'church_ecosystem_local.db');
+let mainWindow = null;
+let controller = null;
 
-function createMainWindow() {
-  const win = new BrowserWindow({
+function resolveResourcesPath() {
+  return process.resourcesPath && process.resourcesPath !== process.cwd()
+    ? process.resourcesPath
+    : path.join(__dirname, 'bin');
+}
+
+async function bootstrapDesktopApp() {
+  const userDataDir = app.getPath('userData');
+  controller = createDesktopController({
+    userDataDir,
+    resourcesPath: resolveResourcesPath(),
+  });
+
+  const status = await controller.start();
+  controller.registerIpcHandlers(ipcMain, () => mainWindow, app.getVersion());
+
+  mainWindow = new BrowserWindow({
     width: 1366,
     height: 860,
     minWidth: 1024,
@@ -18,44 +31,38 @@ function createMainWindow() {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
     },
   });
 
-  // Load bundled offline web app build or embedded local server
-  const bundledIndexCandidates = [
-    path.join(__dirname, 'app-dist', 'index.html'),
-    path.join(__dirname, '..', 'dist', 'index.html'),
-  ];
-  const bundledIndex = bundledIndexCandidates.find((candidate) => fs.existsSync(candidate));
-  if (bundledIndex) {
-    win.loadFile(bundledIndex);
-  } else {
-    win.loadURL('http://localhost:3000');
-  }
+  // Always load from the embedded loopback HTTP server (resolves all file:// /api/* failures)
+  await mainWindow.loadURL(status.baseUrl);
+
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+  });
 }
 
-ipcMain.handle('whisper:transcribe-local', async (_event, { audioWavPath, modelPath, language }) => {
-  // Executes local whisper.cpp binary (no paid API key, CPU-compatible)
-  const whisperBin = path.join(process.resourcesPath || __dirname, 'bin', 'whisper-cli.exe');
-  if (!fs.existsSync(whisperBin) || !fs.existsSync(modelPath)) {
-    return { ok: false, error: 'Whisper.cpp model not downloaded yet. Download model from Secretary -> Speech Models.' };
-  }
-  return new Promise((resolve) => {
-    const proc = spawn(whisperBin, ['-m', modelPath, '-f', audioWavPath, '-l', language || 'en', '--no-timestamps']);
-    let stdout = '';
-    proc.stdout.on('data', (d) => { stdout += d.toString(); });
-    proc.on('close', (code) => {
-      resolve({ ok: code === 0, transcript: stdout.trim() });
-    });
-  });
+app.whenReady().then(bootstrapDesktopApp).catch((err) => {
+  console.error('[ecclesia-desktop] Startup failed:', err);
+  app.quit();
 });
 
-ipcMain.handle('app:get-storage-info', () => ({
-  dbFilePath,
-  version: app.getVersion(),
-}));
+let cleanupInProgress = false;
+app.on('will-quit', (event) => {
+  if (!controller || cleanupInProgress) return;
+  event.preventDefault();
+  cleanupInProgress = true;
+  controller
+    .stop()
+    .catch(() => {})
+    .finally(() => {
+      app.quit();
+    });
+});
 
-app.whenReady().then(createMainWindow);
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
+  if (process.platform !== 'darwin') {
+    app.quit();
+  }
 });

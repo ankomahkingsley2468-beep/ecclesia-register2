@@ -14,14 +14,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Install dependencies
-        run: npm install --legacy-peer-deps
-      - name: TypeScript checks
-        run: npm run lint
-      - name: Run tests
-        run: npm run test
-      - name: Build web application
-        run: npm run build
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - run: bun run lint
+      - run: bun run test
+      - run: bun run build
         env:
           VITE_FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID || 'ecclesia-1e478' }}
           VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.VITE_FIREBASE_AUTH_DOMAIN || 'ecclesia-1e478.firebaseapp.com' }}
@@ -30,9 +29,3 @@ jobs:
           VITE_FIREBASE_API_KEY: ${{ vars.VITE_FIREBASE_API_KEY || '' }}
           VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID || '' }}
           VITE_FIREBASE_VAPID_KEY: ${{ vars.VITE_FIREBASE_VAPID_KEY || '' }}
-      - name: Upload web build
-        uses: actions/upload-artifact@v4
-        with:
-          name: Ecclesia-Register-Web
-          path: dist/
-          if-no-files-found: error

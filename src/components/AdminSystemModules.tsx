@@ -42,8 +42,120 @@ export const SyncDashboardPanel: React.FC<SyncDashboardProps> = ({
   pendingQueue,
   onRetrySync,
 }) => {
+  const isDesktop = typeof window !== 'undefined' && Boolean(window.ecclesiaDesktop?.isElectron);
   const [syncing, setSyncing] = useState(false);
+  const [desktopStatus, setDesktopStatus] = useState<any>(null);
+  const [remoteUrl, setRemoteUrl] = useState('');
+  const [remoteHealth, setRemoteHealth] = useState<string>('');
+  const [remoteEmail, setRemoteEmail] = useState('');
+  const [remotePassword, setRemotePassword] = useState('');
+  const [desktopFeedback, setDesktopFeedback] = useState('');
+  const [desktopError, setDesktopError] = useState('');
+  const [remoteSyncBusy, setRemoteSyncBusy] = useState(false);
+
+  React.useEffect(() => {
+    if (!isDesktop || !window.ecclesiaDesktop) return;
+    window.ecclesiaDesktop
+      .getBackendStatus()
+      .then((s) => {
+        setDesktopStatus(s);
+        setRemoteUrl(s.remoteServerUrl || '');
+      })
+      .catch(() => {});
+  }, [isDesktop]);
+
   const errors = pendingQueue.filter((q) => q.status === 'error');
+
+  const getDesktopHeaders = (): Record<string, string> => {
+    const token = typeof window !== 'undefined' ? window.localStorage.getItem('ecclesia_auth_token') : '';
+    return {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    };
+  };
+
+  const handleSaveRemoteConfig = async () => {
+    setDesktopError('');
+    setDesktopFeedback('');
+    try {
+      const resp = await fetch('/api/desktop/remote-config', {
+        method: 'PUT',
+        headers: getDesktopHeaders(),
+        body: JSON.stringify({ remoteServerUrl: remoteUrl }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        setDesktopError(data.error || 'Could not update online server URL.');
+        return;
+      }
+      setDesktopFeedback(
+        data.config?.remoteServerUrl
+          ? `Saved Online Central Server URL: ${data.config.remoteServerUrl}`
+          : 'Cleared Online Central Server URL (standalone offline mode).'
+      );
+      if (window.ecclesiaDesktop) {
+        setDesktopStatus(await window.ecclesiaDesktop.getBackendStatus());
+      }
+    } catch (err: any) {
+      setDesktopError(err?.message || 'Failed to save remote configuration.');
+    }
+  };
+
+  const handleTestRemoteHealth = async () => {
+    setDesktopError('');
+    setRemoteHealth('Checking...');
+    try {
+      const resp = await fetch('/api/desktop/remote-health', { headers: getDesktopHeaders() });
+      const data = await resp.json().catch(() => ({}));
+      if (!data.configured) {
+        setRemoteHealth('No online central server URL saved yet.');
+      } else if (data.reachable) {
+        setRemoteHealth(`Online server reachable (HTTP ${data.status}).`);
+      } else {
+        setRemoteHealth(`Unreachable: ${data.error || 'connection failed'}`);
+      }
+    } catch (err: any) {
+      setRemoteHealth(`Unreachable: ${err?.message || 'request failed'}`);
+    }
+  };
+
+  const handlePushToRemote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setDesktopError('');
+    setDesktopFeedback('');
+    setRemoteSyncBusy(true);
+    try {
+      const resp = await fetch('/api/desktop/remote-sync', {
+        method: 'POST',
+        headers: getDesktopHeaders(),
+        body: JSON.stringify({
+          remoteServerUrl: remoteUrl,
+          email: remoteEmail,
+          password: remotePassword,
+        }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        setDesktopError(data.error || 'Remote push failed.');
+        return;
+      }
+      setRemotePassword('');
+      const syncedCount = Array.isArray(data.syncedIds) ? data.syncedIds.length : 0;
+      const issueCount = Array.isArray(data.issues) ? data.issues.length : 0;
+      if (issueCount > 0) {
+        setDesktopError(
+          `Synced ${syncedCount} item(s), but ${issueCount} item(s) had conflicts/errors (newer server records were preserved): ${data.issues[0]?.message || ''}`
+        );
+      } else {
+        setDesktopFeedback(`Pushed ${syncedCount} queued item(s) cleanly to online central server.`);
+      }
+      await onRetrySync();
+    } catch (err: any) {
+      setDesktopError(err?.message || 'Remote sync failed.');
+    } finally {
+      setRemoteSyncBusy(false);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -51,7 +163,9 @@ export const SyncDashboardPanel: React.FC<SyncDashboardProps> = ({
         <div>
           <h2 className="text-xl font-bold">Offline-First Synchronization Engine</h2>
           <p className="text-xs text-slate-500">
-            Local IndexedDB records survive restarts and failed sync attempts; changes synchronize securely when connected.
+            {isDesktop
+              ? 'Windows Desktop persists records in local SQLite storage across restarts and pushes queued changes safely when connected to a central server.'
+              : 'Local IndexedDB records survive restarts and failed sync attempts; changes synchronize securely when connected.'}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -100,6 +214,90 @@ export const SyncDashboardPanel: React.FC<SyncDashboardProps> = ({
           <div className="text-xs font-mono tabular-nums mt-2">{lastSyncedAt ? lastSyncedAt.slice(0, 19).replace('T', ' ') : 'Not synced yet'}</div>
         </div>
       </div>
+
+      {isDesktop && desktopStatus && (
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold">Windows Embedded Local SQLite Backend</h3>
+              <p className="text-slate-500 font-mono mt-0.5">{desktopStatus.dbFilePath}</p>
+            </div>
+            <button
+              type="button"
+              onClick={async () => {
+                if (!window.ecclesiaDesktop) return;
+                const next = await window.ecclesiaDesktop.restartBackend();
+                setDesktopStatus(next);
+                setDesktopFeedback(`Embedded desktop backend restarted on ${next.baseUrl}.`);
+              }}
+              className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 font-semibold"
+            >
+              Restart Local Engine (Restarts: {desktopStatus.restartCount || 0})
+            </button>
+          </div>
+
+          {desktopFeedback && (
+            <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 text-emerald-800 dark:text-emerald-300">
+              {desktopFeedback}
+            </div>
+          )}
+          {desktopError && (
+            <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 text-red-700 dark:text-red-300">
+              {desktopError}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-2 border-t border-slate-200 dark:border-slate-800">
+            <div className="space-y-2">
+              <label className="block font-semibold">Configurable Online Central Server URL (Church Admin)</label>
+              <div className="flex gap-2">
+                <input
+                  value={remoteUrl}
+                  onChange={(e) => setRemoteUrl(e.target.value)}
+                  placeholder="https://your-church-server.example.com"
+                  className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono"
+                />
+                <button type="button" onClick={handleSaveRemoteConfig} className="px-3 py-2 rounded-lg bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 font-semibold">
+                  Save
+                </button>
+                <button type="button" onClick={handleTestRemoteHealth} className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 font-semibold">
+                  Test
+                </button>
+              </div>
+              {remoteHealth && <p className="text-slate-600 dark:text-slate-400">{remoteHealth}</p>}
+            </div>
+
+            <form onSubmit={handlePushToRemote} className="space-y-2">
+              <label className="block font-semibold">Push Queued Offline Records to Online Central Server</label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input
+                  type="email"
+                  required
+                  value={remoteEmail}
+                  onChange={(e) => setRemoteEmail(e.target.value)}
+                  placeholder="Online server account email"
+                  className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                />
+                <input
+                  type="password"
+                  required
+                  value={remotePassword}
+                  onChange={(e) => setRemotePassword(e.target.value)}
+                  placeholder="Online server password"
+                  className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={remoteSyncBusy || !remoteUrl.trim()}
+                className="px-4 py-2 rounded-lg bg-emerald-700 text-white font-semibold disabled:opacity-40"
+              >
+                {remoteSyncBusy ? 'Pushing Queue...' : `Push ${pendingQueue.length} Queued Item(s) to Central Server`}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
 
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3 text-xs">
         <h3 className="text-sm font-bold">Queued Offline Changes ({pendingQueue.length})</h3>

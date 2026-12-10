@@ -37,7 +37,7 @@ test('migrations preserve existing records and remain idempotent across restarts
     assert.equal(afterCount, initialCount);
 
     const migRows = db.prepare('SELECT version FROM schema_migrations ORDER BY version ASC').all() as { version: number }[];
-    assert.deepEqual(migRows.map((r) => r.version), [1, 2, 3, 4]);
+    assert.deepEqual(migRows.map((r) => r.version), [1, 2, 3, 4, 5]);
   });
 });
 

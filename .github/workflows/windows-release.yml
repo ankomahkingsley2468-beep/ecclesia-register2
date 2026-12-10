@@ -1,66 +1,64 @@
 name: Windows EXE Installer Release Build
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'src/**'
-      - 'public/**'
-      - 'windows/**'
-      - 'package.json'
-      - 'bun.lock'
-      - 'vite.config.ts'
-      - 'server.ts'
-      - '.github/workflows/windows-release.yml'
   release:
     types: [published]
   workflow_dispatch:
-
-permissions:
-  contents: write
 
 jobs:
   build-windows-installer:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
         with:
-          bun-version: latest
+          node-version: '22'
+          cache: 'npm'
       - name: Install root dependencies
-        run: bun install
-      - name: Test and build web application
-        env:
-          VITE_API_BASE_URL: https://ecclesia-register-api.onrender.com
+        run: npm ci
+      - name: Run full test suite and typecheck
         run: |
-          bun run test
-          bun run lint
-          # Electron loads the app with file://, so bundled asset URLs must be relative.
-          bun run build -- --base=./
-          if (Test-Path windows/app-dist) { Remove-Item windows/app-dist -Recurse -Force }
-          New-Item -ItemType Directory -Path windows/app-dist -Force | Out-Null
-          Copy-Item -Path dist/* -Destination windows/app-dist -Recurse -Force
-      - name: Install Windows desktop dependencies
-        working-directory: windows
-        run: npm install --legacy-peer-deps
-      - name: Package Windows NSIS installer
-        working-directory: windows
-        run: npm run build:win
-      - name: Verify installer was produced
+          npm run lint
+          npm test
+      - name: Build Windows frontend & embedded backend bundle
+        run: npm run build:windows-bundle
+      - name: Fetch Whisper.cpp x64 engine binaries
         shell: pwsh
         run: |
-          $installer = Get-ChildItem windows/dist-win -Filter '*.exe' -File | Select-Object -First 1
-          if (-not $installer) { throw 'Windows installer EXE was not produced.' }
-          Write-Host "Installer created: $($installer.FullName)"
-      - name: Attach Windows installer to GitHub Release
+          $ProgressPreference = 'SilentlyContinue'
+          New-Item -ItemType Directory -Force -Path windows/bin | Out-Null
+          New-Item -ItemType Directory -Force -Path "$env:TEMP/whisper-win" | Out-Null
+          Invoke-WebRequest -Uri "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip" -OutFile "$env:TEMP/whisper-bin-x64.zip"
+          Expand-Archive -Path "$env:TEMP/whisper-bin-x64.zip" -DestinationPath "$env:TEMP/whisper-win" -Force
+          Get-ChildItem -Path "$env:TEMP/whisper-win" -Recurse -File | Where-Object { $_.Name -eq 'whisper-cli.exe' -or $_.Extension -eq '.dll' } | Copy-Item -Destination windows/bin/ -Force
+          if (-not (Test-Path windows/bin/whisper-cli.exe)) {
+            throw "whisper-cli.exe missing after extraction"
+          }
+      - name: Package Windows NSIS Installer
+        working-directory: windows
+        run: |
+          npm install
+          npm run build:win
+      - name: Verify installer output and generate SHA-256 checksum
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Path windows/dist-win -Filter "ChurchManagement-Setup-*.exe" | Select-Object -First 1
+          if (-not $exe) { throw "Windows installer EXE missing" }
+          $hash = (Get-FileHash -Path $exe.FullName -Algorithm SHA256).Hash.ToLower()
+          "$hash  $($exe.Name)" | Out-File -FilePath "$($exe.FullName).sha256" -Encoding ascii
+      - name: Attach Windows Installer to GitHub Release
         if: github.event_name == 'release'
         uses: softprops/action-gh-release@v2
         with:
-          files: windows/dist-win/ChurchManagement-Setup-*.exe
-      - name: Upload Windows installer artifact
-        if: success() && github.event_name != 'release'
+          files: |
+            windows/dist-win/ChurchManagement-Setup-*.exe
+            windows/dist-win/ChurchManagement-Setup-*.exe.sha256
+      - name: Upload installer for manual builds
+        if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: Ecclesia-Register-Windows-Installer
-          path: windows/dist-win/ChurchManagement-Setup-*.exe
+          path: |
+            windows/dist-win/ChurchManagement-Setup-*.exe
+            windows/dist-win/ChurchManagement-Setup-*.exe.sha256
           if-no-files-found: error

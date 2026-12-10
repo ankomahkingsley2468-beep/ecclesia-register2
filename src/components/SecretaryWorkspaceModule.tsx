@@ -1,9 +1,12 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Cpu, Download, FileText, Mic, MicOff, Pin, Plus, Printer, Search, Trash2 } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Check, Cpu, Download, FileText, Mic, MicOff, Pin, Plus, Printer, Search, ShieldCheck, Trash2 } from 'lucide-react';
 import type { Church, MeetingMinute, SecretaryNote } from '../types/church';
+import type { WhisperModelInfo } from '../types/electron';
 import { exportToDocx, exportToPdf } from '../utils/exportService';
 import {
+  isDesktopWhisperAvailable,
   isWebSpeechSupported,
+  startDesktopWhisperCapture,
   startLiveDictation,
   WHISPER_MODEL_OPTIONS,
   type SpeechLanguage,
@@ -31,6 +34,7 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
   onSaveMinute,
   onApproveMinute,
 }) => {
+  const isDesktop = isDesktopWhisperAvailable();
   const [tab, setTab] = useState<'notepad' | 'minutes' | 'models'>('notepad');
   const [search, setSearch] = useState('');
   const [selectedFolder, setSelectedFolder] = useState('All');
@@ -54,18 +58,54 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
   const [attendeeInput, setAttendeeInput] = useState('');
   const [speechLang, setSpeechLang] = useState<SpeechLanguage>('en-GH');
   const [selectedModelId, setSelectedModelId] = useState('whisper-tiny-q5');
+  const [desktopModels, setDesktopModels] = useState<WhisperModelInfo[]>([]);
+  const [desktopModelsDir, setDesktopModelsDir] = useState('');
+  const [desktopBinaryReady, setDesktopBinaryReady] = useState(false);
+  const [downloadingModelId, setDownloadingModelId] = useState<string | null>(null);
+  const [downloadPercent, setDownloadPercent] = useState<number>(0);
   const [installedModels, setInstalledModels] = useState<string[]>(() => {
     try {
-      return JSON.parse(localStorage.getItem('ecclesia_whisper_models') || '["whisper-tiny-q5"]');
+      return JSON.parse(localStorage.getItem('ecclesia_whisper_models') || '[]');
     } catch {
-      return ['whisper-tiny-q5'];
+      return [];
     }
   });
   const [dictatingTarget, setDictatingTarget] = useState<'note' | 'minute_discussions' | null>(null);
+  const [capturePhase, setCapturePhase] = useState<'idle' | 'recording' | 'transcribing'>('idle');
   const [interimText, setInterimText] = useState('');
   const [speechNotice, setSpeechNotice] = useState('');
   const [feedback, setFeedback] = useState('');
   const sessionRef = useRef<SpeechSessionHandle | null>(null);
+
+  const refreshDesktopModels = useCallback(async () => {
+    const bridge = typeof window !== 'undefined' ? window.ecclesiaDesktop : undefined;
+    if (!bridge?.isElectron) return;
+    try {
+      const res = await bridge.listWhisperModels();
+      setDesktopModels(res.models || []);
+      setDesktopModelsDir(res.modelsDir || '');
+      setDesktopBinaryReady(Boolean(res.binaryAvailable));
+      const installedIds = (res.models || []).filter((m) => m.installed).map((m) => m.id);
+      setInstalledModels(installedIds);
+      if (installedIds.length > 0 && !installedIds.includes(selectedModelId)) {
+        setSelectedModelId(installedIds[0]);
+      }
+    } catch {
+      // ignore initial IPC query error
+    }
+  }, [selectedModelId]);
+
+  useEffect(() => {
+    if (!isDesktop || !window.ecclesiaDesktop) return;
+    refreshDesktopModels();
+    const unsubscribe = window.ecclesiaDesktop.onWhisperDownloadProgress((p) => {
+      setDownloadingModelId(p.modelId);
+      setDownloadPercent(p.percent);
+    });
+    return () => {
+      unsubscribe();
+    };
+  }, [isDesktop, refreshDesktopModels]);
 
   useEffect(() => () => sessionRef.current?.stop(), []);
 
@@ -84,34 +124,85 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
     });
   }, [notes, selectedFolder, search]);
 
-  const toggleDictation = (target: 'note' | 'minute_discussions') => {
+  const appendDictatedText = (target: 'note' | 'minute_discussions', text: string) => {
+    if (target === 'note') {
+      setActiveNote((prev) => ({
+        ...prev,
+        content: `${prev.content || ''}${prev.content ? ' ' : ''}${text}`.trim(),
+      }));
+    } else {
+      setActiveMinute((prev) => ({
+        ...prev,
+        discussions: `${prev.discussions || ''}${prev.discussions ? ' ' : ''}${text}`.trim(),
+      }));
+    }
+  };
+
+  const toggleDictation = async (target: 'note' | 'minute_discussions') => {
+    if (capturePhase === 'transcribing') {
+      return;
+    }
+
     if (dictatingTarget) {
       sessionRef.current?.stop();
-      sessionRef.current = null;
-      setDictatingTarget(null);
-      setInterimText('');
+      if (!isDesktop) {
+        sessionRef.current = null;
+        setDictatingTarget(null);
+        setCapturePhase('idle');
+        setInterimText('');
+      }
       return;
     }
 
     setSpeechNotice('');
+    setFeedback('');
+
+    if (isDesktop) {
+      setDictatingTarget(target);
+      setCapturePhase('recording');
+      const handle = await startDesktopWhisperCapture({
+        modelId: selectedModelId,
+        language: speechLang,
+        onStateChange: (phase) => setCapturePhase(phase),
+        onTranscript: (text, notice) => {
+          appendDictatedText(target, text);
+          setFeedback('Transcribed locally offline via Whisper.cpp.');
+          if (notice) setSpeechNotice(notice);
+        },
+        onError: (msg) => {
+          setSpeechNotice(msg);
+        },
+        onEnd: () => {
+          sessionRef.current = null;
+          setDictatingTarget(null);
+          setCapturePhase('idle');
+          setInterimText('');
+        },
+      });
+      if (!handle) {
+        setDictatingTarget(null);
+        setCapturePhase('idle');
+      } else {
+        sessionRef.current = handle;
+      }
+      return;
+    }
+
     if (!isWebSpeechSupported()) {
       setSpeechNotice(
-        'Browser speech recognition API is unavailable in this environment. On Windows/Android native builds, Whisper.cpp processes local microphone audio offline.'
+        'Browser speech recognition API is unavailable in this environment. On Windows Desktop and Android native builds, Whisper.cpp processes local microphone audio offline.'
       );
       return;
     }
 
     setDictatingTarget(target);
+    setCapturePhase('recording');
     sessionRef.current = startLiveDictation({
       language: speechLang,
       onTranscript: (text, isFinal) => {
         if (isFinal) {
           setInterimText('');
-          if (target === 'note') {
-            setActiveNote((prev) => ({ ...prev, content: `${prev.content || ''}${prev.content ? ' ' : ''}${text}`.trim() }));
-          } else {
-            setActiveMinute((prev) => ({ ...prev, discussions: `${prev.discussions || ''}${prev.discussions ? ' ' : ''}${text}`.trim() }));
-          }
+          appendDictatedText(target, text);
         } else {
           setInterimText(text);
         }
@@ -119,9 +210,11 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
       onError: (msg) => {
         setSpeechNotice(msg);
         setDictatingTarget(null);
+        setCapturePhase('idle');
       },
       onEnd: () => {
         setDictatingTarget(null);
+        setCapturePhase('idle');
         setInterimText('');
       },
     });
@@ -146,11 +239,60 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
     }));
   };
 
-  const installModelManifest = (id: string) => {
-    const next = Array.from(new Set([...installedModels, id]));
-    setInstalledModels(next);
-    localStorage.setItem('ecclesia_whisper_models', JSON.stringify(next));
-    setFeedback(`Registered offline Whisper model profile (${id}).`);
+  const handleInstallModel = async (id: string) => {
+    setSpeechNotice('');
+    setFeedback('');
+    const bridge = typeof window !== 'undefined' ? window.ecclesiaDesktop : undefined;
+    if (!bridge?.isElectron) {
+      setSpeechNotice(
+        'Real GGUF/GGML model downloads run in the installed Windows Desktop application (or Android app). Browser preview cannot store 32–190 MB native whisper.cpp model weights.'
+      );
+      return;
+    }
+
+    setDownloadingModelId(id);
+    setDownloadPercent(0);
+    try {
+      const res = await bridge.downloadWhisperModel(id);
+      if (!res.ok) {
+        setSpeechNotice(res.error || `Failed to download ${id}.`);
+      } else {
+        setSelectedModelId(id);
+        setFeedback(`Downloaded and SHA-256 verified Whisper model "${id}" into application data storage.`);
+      }
+    } catch (err: any) {
+      setSpeechNotice(err?.message || 'Unexpected download error.');
+    } finally {
+      setDownloadingModelId(null);
+      setDownloadPercent(0);
+      await refreshDesktopModels();
+    }
+  };
+
+  const handleVerifyModel = async (id: string) => {
+    const bridge = typeof window !== 'undefined' ? window.ecclesiaDesktop : undefined;
+    if (!bridge?.isElectron) return;
+    setSpeechNotice('');
+    const res = await bridge.verifyWhisperModel(id);
+    if (res.ok) {
+      setFeedback(`Model "${id}" passed SHA-256 integrity verification (${res.sha256?.slice(0, 12)}...).`);
+    } else {
+      setSpeechNotice(res.error || 'Integrity check failed.');
+    }
+    await refreshDesktopModels();
+  };
+
+  const handleRemoveModel = async (id: string) => {
+    const bridge = typeof window !== 'undefined' ? window.ecclesiaDesktop : undefined;
+    if (!bridge?.isElectron) return;
+    setSpeechNotice('');
+    const res = await bridge.removeWhisperModel(id);
+    if (res.ok) {
+      setFeedback(`Removed local Whisper model "${id}" from disk.`);
+    } else {
+      setSpeechNotice(res.error || 'Could not remove model.');
+    }
+    await refreshDesktopModels();
   };
 
   return (
@@ -259,11 +401,18 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
                 </select>
                 <button
                   type="button"
+                  disabled={capturePhase === 'transcribing'}
                   onClick={() => toggleDictation('note')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold ${dictatingTarget === 'note' ? 'bg-red-600 text-white' : 'bg-amber-600 text-white'}`}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold disabled:opacity-50 ${dictatingTarget === 'note' ? 'bg-red-600 text-white' : 'bg-amber-600 text-white'}`}
                 >
                   {dictatingTarget === 'note' ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
-                  {dictatingTarget === 'note' ? 'Stop Dictation' : 'Voice Dictate'}
+                  {dictatingTarget === 'note'
+                    ? capturePhase === 'transcribing'
+                      ? 'Transcribing Offline...'
+                      : isDesktop
+                      ? 'Stop & Transcribe'
+                      : 'Stop Dictation'
+                    : 'Voice Dictate'}
                 </button>
               </div>
             </div>
@@ -403,8 +552,20 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
             <div className="space-y-1">
               <div className="flex items-center justify-between">
                 <label className="font-medium">Discussions</label>
-                <button type="button" onClick={() => toggleDictation('minute_discussions')} className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400 font-semibold">
-                  <Mic className="w-3.5 h-3.5" /> {dictatingTarget === 'minute_discussions' ? 'Stop Dictating' : 'Dictate Discussions'}
+                <button
+                  type="button"
+                  disabled={capturePhase === 'transcribing'}
+                  onClick={() => toggleDictation('minute_discussions')}
+                  className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400 font-semibold disabled:opacity-50"
+                >
+                  <Mic className="w-3.5 h-3.5" />
+                  {dictatingTarget === 'minute_discussions'
+                    ? capturePhase === 'transcribing'
+                      ? 'Transcribing Offline...'
+                      : isDesktop
+                      ? 'Stop & Transcribe'
+                      : 'Stop Dictating'
+                    : 'Dictate Discussions'}
                 </button>
               </div>
               <textarea rows={3} value={activeMinute.discussions || ''} onChange={(e) => setActiveMinute({ ...activeMinute, discussions: e.target.value })} placeholder="Key discussions..." className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 p-2.5" />
@@ -475,35 +636,93 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
 
       {tab === 'models' && (
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
-          <div className="flex items-start gap-3">
-            <Cpu className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-            <div>
-              <h3 className="text-base font-bold">WhisperFlow Local Speech-to-Text Engine & Offline Models</h3>
-              <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
-                Inspired by <code className="font-mono">github.com/namandhakad712/whisperflow</code> (whisper.cpp). Models are optional CPU-friendly downloads sized for 8 GB RAM laptops and Android devices—never requiring a paid API key. Audio is processed locally.
-              </p>
-              <p className="text-xs text-amber-700 dark:text-amber-400 mt-1">
-                Language Note: Akan/Twi transcription is marked experimental until validated with recorded Akan church speech samples.
-              </p>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <Cpu className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+              <div>
+                <h3 className="text-base font-bold">WhisperFlow Local Speech-to-Text Engine & Offline Models</h3>
+                <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
+                  Powered by native <code className="font-mono">whisper.cpp</code> on Windows Desktop. Model weights download directly into your application-data directory and run 100% offline with zero external API keys.
+                </p>
+                <p className="text-xs text-amber-700 dark:text-amber-400 mt-1">
+                  Language Note: Akan/Twi transcription uses experimental multilingual fallback and should be reviewed carefully.
+                </p>
+                {isDesktop && desktopModelsDir && (
+                  <p className="text-[11px] font-mono text-slate-500 mt-1">
+                    Model storage: {desktopModelsDir}
+                  </p>
+                )}
+              </div>
             </div>
+            {isDesktop && (
+              <span className={`px-2.5 py-1 rounded-full text-[11px] font-semibold ${desktopBinaryReady ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300'}`}>
+                {desktopBinaryReady ? 'whisper-cli Engine Ready' : 'whisper-cli Binary Missing'}
+              </span>
+            )}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
             {WHISPER_MODEL_OPTIONS.map((m) => {
-              const installed = installedModels.includes(m.id);
+              const liveDesktop = desktopModels.find((d) => d.id === m.id);
+              const installed = isDesktop ? Boolean(liveDesktop?.installed) : installedModels.includes(m.id);
+              const verified = Boolean(liveDesktop?.verified);
+              const isDownloadingThis = downloadingModelId === m.id;
               return (
                 <div key={m.id} className={`p-4 rounded-xl border ${selectedModelId === m.id ? 'border-amber-500 bg-amber-50/20 dark:bg-amber-950/10' : 'border-slate-200 dark:border-slate-800'} space-y-2`}>
-                  <div className="font-bold text-sm">{m.name}</div>
-                  <div className="text-slate-500 tabular-nums">{m.sizeLabel} · {m.ramEstimate} · CPU-ready</div>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="font-bold text-sm">{m.name}</div>
+                    {verified && <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />}
+                  </div>
+                  <div className="text-slate-500 tabular-nums">
+                    {liveDesktop?.sizeLabel || m.sizeLabel} · {m.ramEstimate} · CPU-ready
+                  </div>
                   <div className="text-slate-600 dark:text-slate-300">{m.languages}</div>
                   <p className="text-slate-500">{m.notes}</p>
-                  <div className="pt-2 flex gap-2">
+                  {isDownloadingThis && (
+                    <div className="space-y-1">
+                      <div className="h-1.5 w-full rounded bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                        <div className="h-full bg-amber-600 transition-all" style={{ width: `${downloadPercent}%` }} />
+                      </div>
+                      <div className="text-[11px] text-amber-700 dark:text-amber-400 tabular-nums">
+                        Downloading weights... {downloadPercent}%
+                      </div>
+                    </div>
+                  )}
+                  <div className="pt-2 flex flex-wrap gap-2">
                     <button type="button" onClick={() => setSelectedModelId(m.id)} className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 font-medium">
                       {selectedModelId === m.id ? 'Selected' : 'Select'}
                     </button>
-                    <button type="button" onClick={() => installModelManifest(m.id)} className={`px-3 py-1.5 rounded font-semibold ${installed ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-slate-900 text-white'}`}>
-                      {installed ? 'Ready Offline' : `Download (${m.sizeLabel})`}
-                    </button>
+                    {!installed ? (
+                      <button
+                        type="button"
+                        disabled={Boolean(downloadingModelId)}
+                        onClick={() => handleInstallModel(m.id)}
+                        className="px-3 py-1.5 rounded font-semibold bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 disabled:opacity-40"
+                      >
+                        {isDownloadingThis ? `${downloadPercent}%` : `Download (${liveDesktop?.sizeLabel || m.sizeLabel})`}
+                      </button>
+                    ) : (
+                      <>
+                        {isDesktop && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleVerifyModel(m.id)}
+                              className="px-3 py-1.5 rounded font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+                            >
+                              {verified ? 'Verified' : 'Verify'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveModel(m.id)}
+                              className="px-3 py-1.5 rounded border border-red-300 text-red-700 font-medium"
+                            >
+                              Remove
+                            </button>
+                          </>
+                        )}
+                      </>
+                    )}
                   </div>
                 </div>
               );

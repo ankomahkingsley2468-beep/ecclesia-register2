@@ -477,9 +477,11 @@ export interface SyncQueueItem {
     | 'announcement_read'
     | 'secretary_note'
     | 'meeting_minute'
+    | 'bible_bookmark'
+    | 'bible_note'
     | 'church';
   entityId: string;
-  operation: 'upsert' | 'delete';
+  operation: 'upsert' | 'update' | 'delete';
   payload: unknown;
   version: number;
   queuedAt: string;

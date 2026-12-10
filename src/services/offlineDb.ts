@@ -1,10 +1,38 @@
 import type { SyncQueueItem } from '../types/church';
+import { getAuthToken, resolveApiUrl } from './apiClient';
 
 const DB_NAME = 'ecclesia_offline_db';
 const DB_VERSION = 1;
 const STORE_CACHE = 'workspace_cache';
 const STORE_QUEUE = 'sync_queue';
 const STORE_META = 'meta';
+
+function isDesktopSqliteSyncAvailable(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    Boolean(window.ecclesiaDesktop?.isElectron) &&
+    Boolean(getAuthToken())
+  );
+}
+
+async function desktopSyncFetch(path: string, init: RequestInit = {}): Promise<any | null> {
+  if (!isDesktopSqliteSyncAvailable()) return null;
+  try {
+    const token = getAuthToken();
+    const res = await fetch(resolveApiUrl(path), {
+      ...init,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(init.headers as Record<string, string> | undefined),
+      },
+    });
+    if (!res.ok) return null;
+    return await res.json().catch(() => null);
+  } catch {
+    return null;
+  }
+}
 
 function openOfflineDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -69,23 +97,7 @@ export async function loadWorkspaceCache<T>(key: string): Promise<T | null> {
   }
 }
 
-export async function enqueueSyncMutation(item: SyncQueueItem): Promise<void> {
-  try {
-    const db = await openOfflineDb();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_QUEUE, 'readwrite');
-      tx.objectStore(STORE_QUEUE).put(item);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-  } catch {
-    const current = await getSyncQueue();
-    const filtered = current.filter((x) => x.id !== item.id);
-    localStorage.setItem('ecclesia_sync_queue', JSON.stringify([...filtered, item]));
-  }
-}
-
-export async function getSyncQueue(churchId?: string): Promise<SyncQueueItem[]> {
+async function readLocalIdbQueue(churchId?: string): Promise<SyncQueueItem[]> {
   try {
     const db = await openOfflineDb();
     const items = await new Promise<SyncQueueItem[]>((resolve, reject) => {
@@ -106,6 +118,45 @@ export async function getSyncQueue(churchId?: string): Promise<SyncQueueItem[]> 
   }
 }
 
+export async function enqueueSyncMutation(item: SyncQueueItem): Promise<void> {
+  try {
+    const db = await openOfflineDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_QUEUE, 'readwrite');
+      tx.objectStore(STORE_QUEUE).put(item);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    const current = await readLocalIdbQueue();
+    const filtered = current.filter((x) => x.id !== item.id);
+    localStorage.setItem('ecclesia_sync_queue', JSON.stringify([...filtered, item]));
+  }
+
+  await desktopSyncFetch('/api/desktop/sync-queue', {
+    method: 'POST',
+    body: JSON.stringify({ item }),
+  });
+}
+
+export async function getSyncQueue(churchId?: string): Promise<SyncQueueItem[]> {
+  const localItems = await readLocalIdbQueue(churchId);
+  const sqliteData = await desktopSyncFetch('/api/desktop/sync-queue');
+  if (!sqliteData || !Array.isArray(sqliteData.items)) {
+    return localItems;
+  }
+
+  const sqliteItems = (sqliteData.items as SyncQueueItem[]).filter((i) =>
+    churchId ? i.churchId === churchId : true
+  );
+  const byId = new Map<string, SyncQueueItem>();
+  for (const item of sqliteItems) byId.set(item.id, item);
+  for (const item of localItems) {
+    if (!byId.has(item.id)) byId.set(item.id, item);
+  }
+  return Array.from(byId.values()).sort((a, b) => a.queuedAt.localeCompare(b.queuedAt));
+}
+
 export async function removeSyncQueueItems(ids: string[]): Promise<void> {
   if (ids.length === 0) return;
   try {
@@ -118,9 +169,14 @@ export async function removeSyncQueueItems(ids: string[]): Promise<void> {
       tx.onerror = () => reject(tx.error);
     });
   } catch {
-    const current = await getSyncQueue();
+    const current = await readLocalIdbQueue();
     localStorage.setItem('ecclesia_sync_queue', JSON.stringify(current.filter((x) => !ids.includes(x.id))));
   }
+
+  await desktopSyncFetch('/api/desktop/sync-queue', {
+    method: 'DELETE',
+    body: JSON.stringify({ ids }),
+  });
 }
 
 export async function markSyncItemError(id: string, errorMessage: string): Promise<void> {

@@ -23,4 +23,11 @@ android/app/*.jks
 *.db
 *.db-shm
 *.db-wal
-
+.ecclesia-session.key
+backups/
+windows/node_modules/
+windows/app-dist/
+windows/backend-dist/
+windows/dist-win/
+windows/bin/
+whisper-models/
