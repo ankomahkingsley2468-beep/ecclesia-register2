@@ -54,13 +54,9 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
   const [attendeeInput, setAttendeeInput] = useState('');
   const [speechLang, setSpeechLang] = useState<SpeechLanguage>('en-GH');
   const [selectedModelId, setSelectedModelId] = useState('whisper-tiny-q5');
-  const [installedModels, setInstalledModels] = useState<string[]>(() => {
-    try {
-      return JSON.parse(localStorage.getItem('ecclesia_whisper_models') || '["whisper-tiny-q5"]');
-    } catch {
-      return ['whisper-tiny-q5'];
-    }
-  });
+  // No Whisper model binaries/runtime are bundled in the current Android build.
+  // Keep this empty until a verified model package is actually downloaded and installed.
+  const [installedModels] = useState<string[]>([]);
   const [dictatingTarget, setDictatingTarget] = useState<'note' | 'minute_discussions' | null>(null);
   const [interimText, setInterimText] = useState('');
   const [speechNotice, setSpeechNotice] = useState('');
@@ -146,11 +142,8 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
     }));
   };
 
-  const installModelManifest = (id: string) => {
-    const next = Array.from(new Set([...installedModels, id]));
-    setInstalledModels(next);
-    localStorage.setItem('ecclesia_whisper_models', JSON.stringify(next));
-    setFeedback(`Registered offline Whisper model profile (${id}).`);
+  const installModelManifest = (_id: string) => {
+    setFeedback('Offline Whisper model downloads are not available in this Android build yet. No model has been installed.');
   };
 
   return (
@@ -480,7 +473,7 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
             <div>
               <h3 className="text-base font-bold">WhisperFlow Local Speech-to-Text Engine & Offline Models</h3>
               <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
-                Inspired by <code className="font-mono">github.com/namandhakad712/whisperflow</code> (whisper.cpp). Models are optional CPU-friendly downloads sized for 8 GB RAM laptops and Android devices—never requiring a paid API key. Audio is processed locally.
+                The model names below are proposed Whisper model profiles, not installed model files. This Android build does not yet include a Whisper/Vosk runtime or model downloader. Live dictation currently uses the device/browser speech-recognition service when available; it is not guaranteed to work offline.
               </p>
               <p className="text-xs text-amber-700 dark:text-amber-400 mt-1">
                 Language Note: Akan/Twi transcription is marked experimental until validated with recorded Akan church speech samples.
@@ -501,9 +494,9 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
                     <button type="button" onClick={() => setSelectedModelId(m.id)} className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 font-medium">
                       {selectedModelId === m.id ? 'Selected' : 'Select'}
                     </button>
-                    <button type="button" onClick={() => installModelManifest(m.id)} className={`px-3 py-1.5 rounded font-semibold ${installed ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-slate-900 text-white'}`}>
-                      {installed ? 'Ready Offline' : `Download (${m.sizeLabel})`}
-                    </button>
+                    <span className="px-3 py-1.5 rounded border border-amber-300 text-amber-800 dark:text-amber-300 font-medium">
+                      {installed ? 'Model installed' : 'Not installed yet'}
+                    </span>
                   </div>
                 </div>
               );
