@@ -107,10 +107,10 @@ export async function downloadSpeechModel(modelId: SpeechModelId): Promise<{ ok:
   return { ok: false, error: 'Offline Whisper downloads are available in the Android and Windows apps.' };
 }
 
-export async function ensureDefaultSpeechModel(): Promise<void> {
+export async function ensureDefaultSpeechModel(): Promise<{ ok: boolean; error?: string }> {
   const status = await getSpeechModelStatus();
-  if (status[DEFAULT_MODEL]) return;
-  await downloadSpeechModel(DEFAULT_MODEL);
+  if (status[DEFAULT_MODEL]) return { ok: true };
+  return downloadSpeechModel(DEFAULT_MODEL);
 }
 
 window.__ecclesiaSpeechModelResult = (raw) => {
