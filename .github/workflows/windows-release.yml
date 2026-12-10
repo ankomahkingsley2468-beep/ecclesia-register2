@@ -1,4 +1,5 @@
 name: Windows EXE Installer Release Build
+# Native Whisper.cpp CLI is compiled and bundled into the Windows installer.
 
 on:
   push:
