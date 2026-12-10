@@ -50,6 +50,8 @@ ipcMain.handle('speech:download-model', async (_event, modelId) => {
 });
 
 ipcMain.handle('speech:transcribe-wav', async (_event, { audioBase64, modelId, language }) => {
+  if (!speechModels[modelId]) return { ok: false, error: 'Unknown speech model.' };
+  if (typeof audioBase64 !== 'string' || audioBase64.length > 100_000_000) return { ok: false, error: 'Recording is too long or invalid.' };
   const modelPath = path.join(speechModelDir, modelId + '.bin');
   const whisperBin = path.join(process.resourcesPath || __dirname, 'bin', 'whisper-cli.exe');
   if (!fs.existsSync(whisperBin)) return { ok: false, error: 'The bundled Whisper.cpp engine is missing from this Windows build.' };
