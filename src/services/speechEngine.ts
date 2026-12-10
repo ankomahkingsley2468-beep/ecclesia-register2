@@ -1,6 +1,6 @@
 // Modular Speech Recognition Engine inspired by WhisperFlow (github.com/namandhakad712/whisperflow)
-// Keeps speech recognition decoupled from Secretary UI so Windows whisper.cpp, Android Vosk/Whisper,
-// and Browser Web Speech / MediaRecorder engines can operate behind a single interface.
+// Speech recognition abstraction. The current Android build uses Web Speech when available;
+// no native Whisper/Vosk model runtime is bundled yet.
 
 export type SpeechLanguage = 'en-GH' | 'en-US' | 'ak-TW';
 
@@ -62,7 +62,7 @@ export function startLiveDictation(opts: {
   const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
   if (!SpeechRec) {
     opts.onError(
-      'Browser live speech recognition is unavailable here. Use the local audio recorder or the Windows/Android offline Whisper.cpp bridge.'
+      'Live speech recognition is unavailable in this app environment. An offline Whisper/Vosk model engine is not installed in this Android build.'
     );
     return null;
   }
