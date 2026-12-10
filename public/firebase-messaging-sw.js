@@ -82,7 +82,7 @@ self.addEventListener('notificationclick', function (event) {
   event.notification.close();
   const data = (event.notification && event.notification.data) || {};
   const annId = data.announcementId ? '&announcementId=' + encodeURIComponent(data.announcementId) : '';
-  const targetUrl = '/?section=announcements' + annId;
+  const targetUrl = new URL('?section=announcements' + annId, self.registration.scope).href;
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (clientList) {

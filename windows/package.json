@@ -17,7 +17,9 @@
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "artifactName": "ChurchManagement-Setup-${version}.exe"
@@ -29,7 +31,17 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "deleteAppDataOnUninstall": false
-    }
+    },
+    "extraResources": [
+      {
+        "from": "bin",
+        "to": "bin",
+        "filter": [
+          "whisper-cli.exe",
+          "*.dll"
+        ]
+      }
+    ]
   },
   "dependencies": {
     "better-sqlite3": "^11.0.0"

@@ -68,6 +68,7 @@ import {
   syncServiceWorkerActiveChurch,
 } from './services/firebaseClient';
 import { AuthOnboardingView } from './components/AuthOnboardingView';
+import { getNativeSession, saveNativeSession, clearNativeSession, getNativeAnnouncements } from './services/nativeBridge';
 import { PublicInviteView } from './components/PublicInviteView';
 import { PublicDownloadView } from './components/PublicDownloadView';
 import { ChurchLogoMark } from './components/ChurchLogoMark';
@@ -298,12 +299,32 @@ export default function App() {
           }
         } else {
           const cached = await loadWorkspaceCache<WorkspaceState>(cacheKey);
-          if (cached) setWorkspace(cached);
+          const nativeAnnouncements = getNativeAnnouncements(user.churchId || '');
+          if (cached || nativeAnnouncements.length > 0) {
+            const base = cached || EMPTY_WORKSPACE;
+            const mergedAnnouncements = [...base.announcements];
+            for (const announcement of nativeAnnouncements) {
+              const index = mergedAnnouncements.findIndex((item) => item.id === announcement.id);
+              if (index >= 0) mergedAnnouncements[index] = { ...mergedAnnouncements[index], ...announcement };
+              else mergedAnnouncements.unshift(announcement);
+            }
+            setWorkspace({ ...base, announcements: mergedAnnouncements });
+          }
           await refreshQueueState(user.churchId);
         }
       } catch {
         const cached = await loadWorkspaceCache<WorkspaceState>(cacheKey);
-        if (cached) setWorkspace(cached);
+        const nativeAnnouncements = getNativeAnnouncements(user.churchId || '');
+        if (cached || nativeAnnouncements.length > 0) {
+          const base = cached || EMPTY_WORKSPACE;
+          const mergedAnnouncements = [...base.announcements];
+          for (const announcement of nativeAnnouncements) {
+            const index = mergedAnnouncements.findIndex((item) => item.id === announcement.id);
+            if (index >= 0) mergedAnnouncements[index] = { ...mergedAnnouncements[index], ...announcement };
+            else mergedAnnouncements.unshift(announcement);
+          }
+          setWorkspace({ ...base, announcements: mergedAnnouncements });
+        }
         await refreshQueueState(user.churchId);
       } finally {
         setLoadingWorkspace(false);
@@ -315,6 +336,15 @@ export default function App() {
   // Persist offline session restoration across browser reloads when offline testing
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    if (!currentUser) {
+      const nativeSession = getNativeSession();
+      if (nativeSession?.token && nativeSession.user) {
+        setAuthToken(nativeSession.token);
+        setCurrentUser(nativeSession.user);
+        loadWorkspace(nativeSession.user);
+        return;
+      }
+    }
     if (params.get('autostart') === '1' && !currentUser) {
       apiRequest<{ token: string; user: UserAccount; church: Church | null }>('/api/auth/demo-role', {
         method: 'POST',
@@ -343,6 +373,7 @@ export default function App() {
 
   const handleAuthenticated = async (token: string, user: UserAccount, church: Church | null) => {
     setAuthToken(token);
+    saveNativeSession(token, user, church?.name || '');
     setCurrentUser(user);
     setSyncNotice('');
     await saveMeta('last_offline_user', user);
@@ -381,6 +412,7 @@ export default function App() {
       // ignore logout errors on expired sessions
     }
     clearSavedWebFcmToken();
+    clearNativeSession();
     setAuthToken(null);
     setCurrentUser(null);
     setSyncNotice('');

@@ -1,13 +1,28 @@
-# WhisperFlow Speech-to-Text Integration Architecture
+# Ecclesia Register Offline Speech Engine
 
-Reference Inspected: `https://github.com/namandhakad712/whisperflow`
+## Engine
+The native speech-to-text engine is **whisper.cpp**, the open-source C/C++ implementation of OpenAI Whisper maintained by ggml-org:
+https://github.com/ggml-org/whisper.cpp
 
-## Technical Evaluation
-- **Core Engine**: `whisper.cpp` (C/C++ port of OpenAI Whisper, MIT License), enabling CPU-only local transcription with zero mandatory API keys.
-- **Platform Constraint**: The referenced WhisperFlow repository is primarily a Windows desktop utility (`whisper.cpp` + Windows audio capture). It does not run directly as-is on Android.
-- **Modular Solution Implemented**:
-  1. **Decoupled Interface (`src/services/speechEngine.ts`)**: Secretary UI calls `startLiveDictation()` and model profile selectors independently of the underlying engine.
-  2. **Web / Computer Administration**: Uses Browser Web Speech API when supported, with optional local audio capture fallback.
-  3. **Windows Desktop (`windows/main.cjs`)**: Provides an IPC bridge (`whisper:transcribe-local`) invoking a bundled CPU-compatible `whisper-cli.exe` binary with user-downloaded quantized models (`tiny` 32 MB, `base` 78 MB, `small` 244 MB) optimized for 8 GB RAM laptops.
-  4. **Android Mobile (`android/`)**: Designed to pair with `whisper.cpp` JNI / Vosk offline model packs without blocking core app installation.
-  5. **Language Support & Honesty**: Supports English (`en-GH`, `en-US`) and provides an experimental `ak-TW` (Akan/Twi) selector. Akan transcription is explicitly flagged as experimental until tested against recorded Akan church speech samples.
+The earlier WhisperFlow repository was reviewed as a UI/workflow reference only. The runtime used by this application is whisper.cpp, not a WhisperFlow service and not a paid API. The whisper.cpp project is MIT-licensed; retain its upstream license and notices when distributing builds.
+
+## Platform integration
+- **Android:** The shared React secretary UI records microphone audio, converts it to 16 kHz mono PCM WAV, and passes it through the EcclesiaSpeech JavaScript bridge to the JNI library built from whisper.cpp. Model files are downloaded into the app's private files directory.
+- **Windows:** Electron records audio in the shared UI, passes WAV data through the preload IPC bridge, and runs the packaged whisper-cli.exe. Model files are downloaded into the user's Ecclesia application data directory.
+- **Browser preview:** Uses the browser Web Speech API only as a fallback; it does not claim to be offline.
+
+## Models
+The multilingual model files are downloaded on first visit to the Secretary workspace:
+- whisper-tiny — default, approximately 75 MiB disk / 273 MB memory.
+- whisper-base — optional upgrade, approximately 142 MiB disk / 388 MB memory.
+- whisper-small — optional upgrade, approximately 466 MiB disk / 852 MB memory.
+
+Model downloads require an internet connection. After a model is installed, transcription runs locally and does not send audio to a cloud speech service. The app does not bundle the large model files inside the installer.
+
+## Language notes
+English (Ghana) and English (US) are passed to Whisper as English. Akan/Twi is experimental: Whisper's multilingual model may attempt automatic language detection, but Twi accuracy is not guaranteed and must be tested with local speakers before operational reliance.
+
+## Build requirements
+- Android build: Android NDK and CMake are used to fetch and compile whisper.cpp as a JNI library.
+- Windows build: CMake compiles whisper-cli.exe, which is packaged as an Electron extra resource.
+- The Android and Windows CI workflows build their native speech runtimes from upstream source; no runtime binary is checked into this repository.

@@ -32,7 +32,7 @@ export const AuthOnboardingView: React.FC<AuthOnboardingViewProps> = ({
   onAuthenticated,
   onOpenDownloadPage,
 }) => {
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [mode, setMode] = useState<'login' | 'register' | 'member'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [demoAccounts, setDemoAccounts] = useState<DemoAccountSummary[]>([]);
@@ -80,6 +80,10 @@ export const AuthOnboardingView: React.FC<AuthOnboardingViewProps> = ({
         method: 'POST',
         body: JSON.stringify({ email, password }),
       });
+      if (mode === 'member' && res.user.role !== 'MEMBER') {
+        setError('This account is not registered as a church member. Use the regular Sign In option.');
+        return;
+      }
       onAuthenticated(res.token, res.user, res.church);
     } catch (err: any) {
       setError(err?.message || 'Sign-in failed.');
@@ -124,7 +128,7 @@ export const AuthOnboardingView: React.FC<AuthOnboardingViewProps> = ({
   return (
     <FathersOfFaithBackground enabled={bgEnabled}>
       <div className="min-h-screen flex flex-col text-white">
-        <header className="flex items-center justify-between gap-8 px-6 lg:px-10 py-4 border-b border-white/10 bg-slate-950/70 backdrop-blur-md">
+        <header className="flex flex-wrap items-center justify-between gap-4 px-6 lg:px-10 py-4 border-b border-white/10 bg-slate-950/70 backdrop-blur-md">
           <div className="flex items-center gap-3">
             <span className="text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0 flex items-center gap-2">
               <Sparkles className="w-5 h-5 text-amber-400" />
@@ -134,9 +138,12 @@ export const AuthOnboardingView: React.FC<AuthOnboardingViewProps> = ({
               Fathers of Faith Heritage Edition
             </span>
           </div>
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-300">
+          <nav className="flex flex-wrap items-center justify-end gap-3 text-xs sm:text-sm font-medium text-slate-300">
             <button type="button" onClick={() => setMode('login')} className="hover:text-white transition-colors whitespace-nowrap shrink-0">
               Sign In
+            </button>
+            <button type="button" onClick={() => setMode('member')} className="hover:text-amber-300 transition-colors whitespace-nowrap shrink-0">
+              Sign In as a Member
             </button>
             <button type="button" onClick={() => setMode('register')} className="hover:text-white transition-colors whitespace-nowrap shrink-0">
               Register Church
@@ -157,10 +164,10 @@ export const AuthOnboardingView: React.FC<AuthOnboardingViewProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setMode(mode === 'login' ? 'register' : 'login')}
+              onClick={() => setMode(mode === 'register' ? 'login' : 'register')}
               className="px-4 py-2 text-xs font-semibold rounded-lg bg-amber-500 text-slate-950 hover:bg-amber-400 transition-all whitespace-nowrap shrink-0 shadow-lg"
             >
-              {mode === 'login' ? 'Onboard New Church' : 'Back to Sign In'}
+              {mode === 'register' ? 'Back to Sign In' : 'Register Church'}
             </button>
           </div>
         </header>
@@ -223,11 +230,11 @@ export const AuthOnboardingView: React.FC<AuthOnboardingViewProps> = ({
               </div>
             )}
 
-            {mode === 'login' ? (
+            {mode !== 'register' ? (
               <div className="space-y-6">
                 <div>
-                  <h2 className="text-xl font-bold text-white">Sign In to Your Church Workspace</h2>
-                  <p className="text-sm text-slate-300 mt-1">Enter your assigned church credentials or launch a sample role below.</p>
+                  <h2 className="text-xl font-bold text-white">{mode === 'member' ? 'Member Sign In' : 'Sign In to Your Church Workspace'}</h2>
+                  <p className="text-sm text-slate-300 mt-1">{mode === 'member' ? 'Sign in using the email and password assigned to your church member account.' : 'Enter your assigned church credentials or launch a sample role below.'}</p>
                 </div>
 
                 <form onSubmit={handleLogin} className="space-y-4">
@@ -267,7 +274,7 @@ export const AuthOnboardingView: React.FC<AuthOnboardingViewProps> = ({
                   </button>
                 </form>
 
-                {demoAccounts.length > 0 && (
+                {mode === 'login' && demoAccounts.length > 0 && (
                   <div className="pt-5 border-t border-white/10 space-y-3">
                     <div className="flex items-center justify-between">
                       <h3 className="text-xs font-semibold text-slate-300">

@@ -6,6 +6,12 @@ import {
   isWebSpeechSupported,
   startLiveDictation,
   WHISPER_MODEL_OPTIONS,
+  downloadSpeechModel,
+  ensureDefaultSpeechModel,
+  getSelectedSpeechModel,
+  getSpeechModelStatus,
+  setSelectedSpeechModel,
+  type SpeechModelId,
   type SpeechLanguage,
   type SpeechSessionHandle,
 } from '../services/speechEngine';
@@ -53,21 +59,39 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
   );
   const [attendeeInput, setAttendeeInput] = useState('');
   const [speechLang, setSpeechLang] = useState<SpeechLanguage>('en-GH');
-  const [selectedModelId, setSelectedModelId] = useState('whisper-tiny-q5');
-  const [installedModels, setInstalledModels] = useState<string[]>(() => {
-    try {
-      return JSON.parse(localStorage.getItem('ecclesia_whisper_models') || '["whisper-tiny-q5"]');
-    } catch {
-      return ['whisper-tiny-q5'];
-    }
-  });
+  const [selectedModelId, setSelectedModelId] = useState<SpeechModelId>(getSelectedSpeechModel());
+  const [modelStatus, setModelStatus] = useState<Record<string, boolean>>({});
+  const [downloadingModel, setDownloadingModel] = useState<SpeechModelId | null>(null);
+  const [modelError, setModelError] = useState('');
   const [dictatingTarget, setDictatingTarget] = useState<'note' | 'minute_discussions' | null>(null);
   const [interimText, setInterimText] = useState('');
   const [speechNotice, setSpeechNotice] = useState('');
   const [feedback, setFeedback] = useState('');
   const sessionRef = useRef<SpeechSessionHandle | null>(null);
 
-  useEffect(() => () => sessionRef.current?.stop(), []);
+  useEffect(() => {
+    let active = true;
+    getSpeechModelStatus().then((status) => { if (active) setModelStatus(status); });
+    // First launch automatically downloads the lightweight Tiny model; later models remain optional.
+    setDownloadingModel('whisper-tiny');
+    ensureDefaultSpeechModel().then((result) => {
+      if (!active) return;
+      setDownloadingModel(null);
+      if (!result.ok) setModelError(result.error || 'The default Tiny model could not be downloaded. Open Speech Models to retry.');
+      return getSpeechModelStatus().then((status) => { if (active) setModelStatus(status); });
+    });
+    return () => { active = false; sessionRef.current?.stop(); };
+  }, []);
+
+  const handleDownloadModel = async (modelId: SpeechModelId) => {
+    setDownloadingModel(modelId); setModelError('');
+    const result = await downloadSpeechModel(modelId);
+    const status = await getSpeechModelStatus();
+    setModelStatus(status);
+    setDownloadingModel(null);
+    if (!result.ok) setModelError(result.error || 'Model download failed. Check your connection and try again.');
+    else { setSelectedModelId(modelId); setSelectedSpeechModel(modelId); }
+  };
 
   const folders = useMemo(() => {
     const set = new Set<string>(['All', 'General', 'Leadership Meetings', 'Sermon Notes', 'Administrative']);
@@ -104,6 +128,7 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
     setDictatingTarget(target);
     sessionRef.current = startLiveDictation({
       language: speechLang,
+      modelId: selectedModelId,
       onTranscript: (text, isFinal) => {
         if (isFinal) {
           setInterimText('');
@@ -144,13 +169,6 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
       ...prev,
       content: `${prev.content || ''}${prev.content ? '\n' : ''}${prefix}`,
     }));
-  };
-
-  const installModelManifest = (id: string) => {
-    const next = Array.from(new Set([...installedModels, id]));
-    setInstalledModels(next);
-    localStorage.setItem('ecclesia_whisper_models', JSON.stringify(next));
-    setFeedback(`Registered offline Whisper model profile (${id}).`);
   };
 
   return (
@@ -480,7 +498,7 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
             <div>
               <h3 className="text-base font-bold">WhisperFlow Local Speech-to-Text Engine & Offline Models</h3>
               <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
-                Inspired by <code className="font-mono">github.com/namandhakad712/whisperflow</code> (whisper.cpp). Models are optional CPU-friendly downloads sized for 8 GB RAM laptops and Android devices—never requiring a paid API key. Audio is processed locally.
+                Offline transcription runs locally with whisper.cpp. Tiny downloads automatically on first use; Base and Small are optional upgrades. Once a model is installed, transcription works without internet.
               </p>
               <p className="text-xs text-amber-700 dark:text-amber-400 mt-1">
                 Language Note: Akan/Twi transcription is marked experimental until validated with recorded Akan church speech samples.
@@ -488,9 +506,9 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
             </div>
           </div>
 
+          {modelError && <p className="text-xs text-red-600">{modelError}</p>}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
             {WHISPER_MODEL_OPTIONS.map((m) => {
-              const installed = installedModels.includes(m.id);
               return (
                 <div key={m.id} className={`p-4 rounded-xl border ${selectedModelId === m.id ? 'border-amber-500 bg-amber-50/20 dark:bg-amber-950/10' : 'border-slate-200 dark:border-slate-800'} space-y-2`}>
                   <div className="font-bold text-sm">{m.name}</div>
@@ -498,12 +516,15 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
                   <div className="text-slate-600 dark:text-slate-300">{m.languages}</div>
                   <p className="text-slate-500">{m.notes}</p>
                   <div className="pt-2 flex gap-2">
-                    <button type="button" onClick={() => setSelectedModelId(m.id)} className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 font-medium">
-                      {selectedModelId === m.id ? 'Selected' : 'Select'}
-                    </button>
-                    <button type="button" onClick={() => installModelManifest(m.id)} className={`px-3 py-1.5 rounded font-semibold ${installed ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-slate-900 text-white'}`}>
-                      {installed ? 'Ready Offline' : `Download (${m.sizeLabel})`}
-                    </button>
+                    {modelStatus[m.id] ? (
+                      <button type="button" onClick={() => { setSelectedModelId(m.id); setSelectedSpeechModel(m.id); }} className="px-3 py-1.5 rounded border border-emerald-300 text-emerald-800 dark:text-emerald-300 font-medium">
+                        {selectedModelId === m.id ? 'Selected · Installed' : 'Use this model'}
+                      </button>
+                    ) : (
+                      <button type="button" disabled={downloadingModel !== null} onClick={() => handleDownloadModel(m.id)} className="px-3 py-1.5 rounded border border-amber-300 text-amber-800 dark:text-amber-300 font-medium disabled:opacity-50">
+                        {downloadingModel === m.id ? 'Downloading…' : 'Download model'}
+                      </button>
+                    )}
                   </div>
                 </div>
               );
