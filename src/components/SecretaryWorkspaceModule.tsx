@@ -73,7 +73,13 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
     let active = true;
     getSpeechModelStatus().then((status) => { if (active) setModelStatus(status); });
     // First launch automatically downloads the lightweight Tiny model; later models remain optional.
-    ensureDefaultSpeechModel().then(() => getSpeechModelStatus()).then((status) => { if (active) setModelStatus(status); });
+    setDownloadingModel('whisper-tiny');
+    ensureDefaultSpeechModel().then((result) => {
+      if (!active) return;
+      setDownloadingModel(null);
+      if (!result.ok) setModelError(result.error || 'The default Tiny model could not be downloaded. Open Speech Models to retry.');
+      return getSpeechModelStatus().then((status) => { if (active) setModelStatus(status); });
+    });
     return () => { active = false; sessionRef.current?.stop(); };
   }, []);
 
