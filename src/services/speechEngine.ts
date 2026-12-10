@@ -154,7 +154,7 @@ function toWavBase64(audioBuffer: AudioBuffer): string {
   return btoa(binary);
 }
 
-function transcribeNative(base64: string, modelId: SpeechModelId, language: SpeechLanguage) {
+function transcribeNative(base64: string, modelId: SpeechModelId, language: SpeechLanguage): Promise<{ ok: boolean; transcript?: string; error?: string }> {
   if (window.EcclesiaSpeech) {
     const requestId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const result = new Promise<{ ok: boolean; transcript?: string; error?: string }>((resolve) => pendingTranscriptions.set(requestId, { resolve }));
