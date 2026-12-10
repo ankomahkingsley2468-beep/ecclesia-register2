@@ -369,6 +369,7 @@ private fun readAndroidSession(context: Context): AndroidSessionState {
 class MainActivity : ComponentActivity() {
     private var webView: WebView? = null
     private var pendingAnnouncementOpen = false
+    private var pendingRouteQuery: String? = null
 
     private val requestPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -541,6 +542,15 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleNotificationIntent(intent: Intent?) {
+        val inviteToken = intent?.data?.pathSegments
+            ?.takeIf { it.size >= 2 && it[0] == "invite" }
+            ?.get(1)
+        if (!inviteToken.isNullOrBlank()) {
+            pendingRouteQuery = "?invite=${Uri.encode(inviteToken)}"
+            webView?.post { webView?.loadUrl(localAppUrl + pendingRouteQuery) }
+            return
+        }
+
         val prefs = getSharedPreferences(ChurchMessagingService.PREFS_NAME, Context.MODE_PRIVATE)
         val activeChurchId = prefs.getString(ChurchMessagingService.KEY_ACTIVE_CHURCH_ID, "") ?: ""
         val intentChurchId = intent?.getStringExtra("churchId") ?: ""
@@ -687,10 +697,10 @@ class MainActivity : ComponentActivity() {
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         setContentView(webView)
 
-        val initialUrl = if (pendingAnnouncementOpen) {
-            "$localAppUrl?section=announcements"
-        } else {
-            localAppUrl
+        val initialUrl = when {
+            pendingAnnouncementOpen -> "$localAppUrl?section=announcements"
+            pendingRouteQuery != null -> localAppUrl + pendingRouteQuery
+            else -> localAppUrl
         }
         webView?.loadUrl(initialUrl)
     }
