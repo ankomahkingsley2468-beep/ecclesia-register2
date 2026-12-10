@@ -19,7 +19,7 @@ export const FATHERS_OF_FAITH: FatherOfFaith[] = [
     quote: 'The Word of God is like a lion. You do not have to defend it. Just let it loose.',
     bioSummary: 'Preached to over 10 million people without amplification, founding orphanages and a pastors college that impacted global Christianity.',
     imageUrl: 'https://images.unsplash.com/photo-1544717305-2782549b5136?q=80&w=1600&auto=format&fit=crop',
-    learnMoreUrl: 'https://www.christianhistoryinstitute.org/study/module/charles-spurgeon',
+    learnMoreUrl: 'https://www.spurgeon.org/books/autobiography',
   },
   {
     name: 'John Wesley',
@@ -28,7 +28,7 @@ export const FATHERS_OF_FAITH: FatherOfFaith[] = [
     quote: 'Give me one hundred preachers who fear nothing but sin and desire nothing but God.',
     bioSummary: 'Traveled over 250,000 horseback miles across Britain, sparking social transformation, hymnody, and spiritual renewal.',
     imageUrl: 'https://images.unsplash.com/photo-1507679799987-c73779587ccf?q=80&w=1600&auto=format&fit=crop',
-    learnMoreUrl: 'https://www.christianhistoryinstitute.org/study/module/john-wesley',
+    learnMoreUrl: 'https://christianhistoryinstitute.org/study/module/wesleys',
   },
   {
     name: 'J. Hudson Taylor',
@@ -37,7 +37,7 @@ export const FATHERS_OF_FAITH: FatherOfFaith[] = [
     quote: 'God\'s work done in God\'s way will never lack God\'s supplies.',
     bioSummary: 'Adopted native Chinese dress and relied entirely on unprompted prayer for financial provision, mobilizing hundreds of cross-cultural missionaries.',
     imageUrl: 'https://images.unsplash.com/photo-1469571486292-0ba58a3f068b?q=80&w=1600&auto=format&fit=crop',
-    learnMoreUrl: 'https://www.christianhistoryinstitute.org/study/module/hudson-taylor',
+    learnMoreUrl: 'https://christianhistoryinstitute.org/magazine/article/hudson-taylor-timeline',
   },
   {
     name: 'George Müller',
@@ -46,7 +46,7 @@ export const FATHERS_OF_FAITH: FatherOfFaith[] = [
     quote: 'The beginning of anxiety is the end of faith, and the beginning of true faith is the end of anxiety.',
     bioSummary: 'Cared for over 10,000 orphans without ever asking a single human being for financial donations, depending solely on answered prayer.',
     imageUrl: 'https://images.unsplash.com/photo-1519681393784-d120267933ba?q=80&w=1600&auto=format&fit=crop',
-    learnMoreUrl: 'https://www.christianhistoryinstitute.org/study/module/george-muller',
+    learnMoreUrl: 'https://christianhistoryinstitute.org/magazine/article/muller-archives-the-life-of-trust',
   },
   {
     name: 'D.L. Moody',
@@ -55,7 +55,7 @@ export const FATHERS_OF_FAITH: FatherOfFaith[] = [
     quote: 'Faith takes God at His word. That is all faith is.',
     bioSummary: 'Humble shoe salesman transformed into a global evangelist who founded Moody Bible Institute and Christian publishing networks.',
     imageUrl: 'https://images.unsplash.com/photo-1473177008842-ced8c8cd8623?q=80&w=1600&auto=format&fit=crop',
-    learnMoreUrl: 'https://www.christianhistoryinstitute.org/study/module/dl-moody',
+    learnMoreUrl: 'https://www.moodybible.org/about/d-l-moody/',
   },
 ];
 
