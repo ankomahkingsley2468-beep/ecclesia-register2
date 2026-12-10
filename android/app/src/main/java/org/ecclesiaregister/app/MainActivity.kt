@@ -375,6 +375,7 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestPermission()
     ) { _ -> }
 
+    // Handles both microphone dictation and camera capture requests from the trusted local app origin.
     private var pendingWebPermission: PermissionRequest? = null
     private var pendingFileChooser: ValueCallback<Array<Uri>>? = null
 
