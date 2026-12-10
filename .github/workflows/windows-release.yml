@@ -43,7 +43,7 @@ jobs:
       - name: Build whisper.cpp Windows command-line engine
         shell: pwsh
         run: |
-          git clone --depth 1 --branch v1.7.6 https://github.com/ggml-org/whisper.cpp.git whisper-source
+          git clone --recurse-submodules --depth 1 --branch v1.7.6 https://github.com/ggml-org/whisper.cpp.git whisper-source
           cmake -S whisper-source -B whisper-build -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_EXAMPLES=ON -DWHISPER_BUILD_SERVER=OFF -DGGML_NATIVE=OFF
           cmake --build whisper-build --config Release --target whisper-cli
           New-Item -ItemType Directory -Path windows/bin -Force | Out-Null
