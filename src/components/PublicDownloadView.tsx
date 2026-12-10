@@ -6,8 +6,6 @@ import type { AppRelease } from '../types/church';
 
 interface PublicDownloadViewProps { onBack: () => void; }
 
-const RELEASES_PAGE = 'https://github.com/ankomahkingsley2468-beep/ecclesia-register2/releases';
-
 export const PublicDownloadView: React.FC<PublicDownloadViewProps> = ({ onBack }) => {
   const [releases, setReleases] = useState<AppRelease[]>([]);
   const [loading, setLoading] = useState(true);
@@ -51,9 +49,6 @@ export const PublicDownloadView: React.FC<PublicDownloadViewProps> = ({ onBack }
         ) : (
           <div className="space-y-3">
             <p className="text-xs text-slate-600 dark:text-slate-300">There is no verified download for this platform yet. This page will show the download button automatically when an official release is published.</p>
-            <a href={RELEASES_PAGE} target="_blank" rel="noopener noreferrer" className="inline-flex items-center justify-center w-full px-4 py-3 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800">
-              Check official release history
-            </a>
           </div>
         )}
         {release?.sha256 && <p className="break-all text-[10px] text-slate-500">SHA-256: {release.sha256}</p>}
