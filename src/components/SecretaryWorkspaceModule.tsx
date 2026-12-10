@@ -54,9 +54,6 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
   const [attendeeInput, setAttendeeInput] = useState('');
   const [speechLang, setSpeechLang] = useState<SpeechLanguage>('en-GH');
   const [selectedModelId, setSelectedModelId] = useState('whisper-tiny-q5');
-  // No Whisper model binaries/runtime are bundled in the current Android build.
-  // Keep this empty until a verified model package is actually downloaded and installed.
-  const [installedModels] = useState<string[]>([]);
   const [dictatingTarget, setDictatingTarget] = useState<'note' | 'minute_discussions' | null>(null);
   const [interimText, setInterimText] = useState('');
   const [speechNotice, setSpeechNotice] = useState('');
@@ -140,10 +137,6 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
       ...prev,
       content: `${prev.content || ''}${prev.content ? '\n' : ''}${prefix}`,
     }));
-  };
-
-  const installModelManifest = (_id: string) => {
-    setFeedback('Offline Whisper model downloads are not available in this Android build yet. No model has been installed.');
   };
 
   return (
@@ -483,7 +476,6 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
             {WHISPER_MODEL_OPTIONS.map((m) => {
-              const installed = installedModels.includes(m.id);
               return (
                 <div key={m.id} className={`p-4 rounded-xl border ${selectedModelId === m.id ? 'border-amber-500 bg-amber-50/20 dark:bg-amber-950/10' : 'border-slate-200 dark:border-slate-800'} space-y-2`}>
                   <div className="font-bold text-sm">{m.name}</div>
@@ -495,7 +487,7 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
                       {selectedModelId === m.id ? 'Selected' : 'Select'}
                     </button>
                     <span className="px-3 py-1.5 rounded border border-amber-300 text-amber-800 dark:text-amber-300 font-medium">
-                      {installed ? 'Model installed' : 'Not installed yet'}
+                      Not installed in this build
                     </span>
                   </div>
                 </div>
