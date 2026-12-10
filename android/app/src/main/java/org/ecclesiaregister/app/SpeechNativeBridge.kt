@@ -55,6 +55,8 @@ class SpeechNativeBridge(
     fun transcribeWav(audioBase64: String, modelId: String, language: String, requestId: String) {
         Thread {
             try {
+                if (!models.containsKey(modelId)) throw IllegalArgumentException("Unknown speech model.")
+                if (audioBase64.length > 100_000_000) throw IllegalArgumentException("Recording is too long. Please dictate a shorter section.")
                 if (!nativeReady) throw IllegalStateException("Offline Whisper engine failed to load on this device.")
                 val model = File(modelDir, "$modelId.bin")
                 if (!model.exists()) throw IllegalStateException("Download the selected speech model first.")
