@@ -104,10 +104,14 @@ jobs:
         run: |
           gradle assembleRelease --no-daemon
           APK="app/build/outputs/apk/release/app-release.apk"
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
           test -s "$APK"
-          apksigner verify --verbose "$APK"
-          aapt dump badging "$APK" | grep -F "package: name='org.ecclesiaregister.app'"
-          apksigner verify --print-certs "$APK"
+          test -x "$APKSIGNER"
+          test -x "$AAPT"
+          "$APKSIGNER" verify --verbose "$APK"
+          "$AAPT" dump badging "$APK" | grep -F "package: name='org.ecclesiaregister.app'"
+          "$APKSIGNER" verify --print-certs "$APK"
           cp "$APK" Ecclesia-Register-release.apk
 
       - name: Cleanup temporary credentials
