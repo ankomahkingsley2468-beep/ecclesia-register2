@@ -378,18 +378,26 @@ class MainActivity : ComponentActivity() {
     private var pendingWebPermission: PermissionRequest? = null
     private var pendingFileChooser: ValueCallback<Array<Uri>>? = null
 
-    private val cameraPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
+    private val webMediaPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
         val request = pendingWebPermission
         pendingWebPermission = null
-        if (request != null) {
-            if (granted && request.origin.host == "appassets.androidplatform.net") {
-                val allowed = request.resources.filter { it == PermissionRequest.RESOURCE_VIDEO_CAPTURE }
-                if (allowed.isNotEmpty()) request.grant(allowed.toTypedArray()) else request.deny()
-            } else {
-                request.deny()
+        if (request != null && request.origin.host == "appassets.androidplatform.net") {
+            val allowed = request.resources.filter { resource ->
+                when (resource) {
+                    PermissionRequest.RESOURCE_AUDIO_CAPTURE ->
+                        grants[Manifest.permission.RECORD_AUDIO] == true ||
+                            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                    PermissionRequest.RESOURCE_VIDEO_CAPTURE ->
+                        grants[Manifest.permission.CAMERA] == true ||
+                            ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                    else -> false
+                }
             }
+            if (allowed.isNotEmpty()) request.grant(allowed.toTypedArray()) else request.deny()
+        } else {
+            request?.deny()
         }
     }
 
@@ -662,20 +670,40 @@ class MainActivity : ComponentActivity() {
                             request.deny()
                             return@runOnUiThread
                         }
-                        if (request.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)) {
-                            val cameraGranted = ContextCompat.checkSelfPermission(
+
+                        val requestedResources = request.resources.filter {
+                            it == PermissionRequest.RESOURCE_AUDIO_CAPTURE ||
+                                it == PermissionRequest.RESOURCE_VIDEO_CAPTURE
+                        }
+                        if (requestedResources.isEmpty()) {
+                            request.deny()
+                            return@runOnUiThread
+                        }
+
+                        val requiredPermissions = mutableListOf<String>()
+                        if (PermissionRequest.RESOURCE_AUDIO_CAPTURE in requestedResources &&
+                            ContextCompat.checkSelfPermission(
+                                this@MainActivity,
+                                Manifest.permission.RECORD_AUDIO
+                            ) != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            requiredPermissions.add(Manifest.permission.RECORD_AUDIO)
+                        }
+                        if (PermissionRequest.RESOURCE_VIDEO_CAPTURE in requestedResources &&
+                            ContextCompat.checkSelfPermission(
                                 this@MainActivity,
                                 Manifest.permission.CAMERA
-                            ) == PackageManager.PERMISSION_GRANTED
-                            if (cameraGranted) {
-                                request.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE))
-                            } else {
-                                pendingWebPermission?.deny()
-                                pendingWebPermission = request
-                                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                            }
+                            ) != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            requiredPermissions.add(Manifest.permission.CAMERA)
+                        }
+
+                        if (requiredPermissions.isEmpty()) {
+                            request.grant(requestedResources.toTypedArray())
                         } else {
-                            request.deny()
+                            pendingWebPermission?.deny()
+                            pendingWebPermission = request
+                            webMediaPermissionLauncher.launch(requiredPermissions.toTypedArray())
                         }
                     }
                 }
