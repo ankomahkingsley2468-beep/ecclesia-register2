@@ -2,7 +2,7 @@ name: Windows EXE Installer Release Build
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'fix/android-shared-react-interface']
     paths:
       - 'src/**'
       - 'public/**'
