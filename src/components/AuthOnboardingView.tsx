@@ -128,7 +128,7 @@ export const AuthOnboardingView: React.FC<AuthOnboardingViewProps> = ({
   return (
     <FathersOfFaithBackground enabled={bgEnabled}>
       <div className="min-h-screen flex flex-col text-white">
-        <header className="flex items-center justify-between gap-8 px-6 lg:px-10 py-4 border-b border-white/10 bg-slate-950/70 backdrop-blur-md">
+        <header className="flex flex-wrap items-center justify-between gap-4 px-6 lg:px-10 py-4 border-b border-white/10 bg-slate-950/70 backdrop-blur-md">
           <div className="flex items-center gap-3">
             <span className="text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0 flex items-center gap-2">
               <Sparkles className="w-5 h-5 text-amber-400" />
