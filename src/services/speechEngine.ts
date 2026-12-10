@@ -1,6 +1,7 @@
 // Modular Speech Recognition Engine inspired by WhisperFlow (github.com/namandhakad712/whisperflow)
 // Speech recognition abstraction. The current Android build uses Web Speech when available;
 // no native Whisper/Vosk model runtime is bundled yet.
+// Never report a model as installed unless its binary and runtime are actually present.
 
 export type SpeechLanguage = 'en-GH' | 'en-US' | 'ak-TW';
 
