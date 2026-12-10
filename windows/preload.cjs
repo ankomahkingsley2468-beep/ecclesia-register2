@@ -1,6 +1,8 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('ecclesiaDesktop', {
-  transcribeLocalAudio: (opts) => ipcRenderer.invoke('whisper:transcribe-local', opts),
+  getSpeechModelStatus: () => ipcRenderer.invoke('speech:get-model-status'),
+  downloadSpeechModel: (modelId) => ipcRenderer.invoke('speech:download-model', modelId),
+  transcribeWav: (audioBase64, modelId, language) => ipcRenderer.invoke('speech:transcribe-wav', { audioBase64, modelId, language }),
   getStorageInfo: () => ipcRenderer.invoke('app:get-storage-info'),
 });
