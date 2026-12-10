@@ -2424,8 +2424,19 @@ async function startServer() {
   // ── SUPER ADMIN ROUTES ──────────────────────────────────────────────────────
   app.post('/api/super-admin/releases', requireAuth, requireRoles('SUPER_ADMIN'), (req: AuthedRequest, res) => {
     const b = req.body || {};
-    if (!['android', 'windows'].includes(b.platform) || !b.version || !b.fileName) {
-      res.status(400).json({ error: 'Platform, semantic version, and package filename are required.' });
+    if (!['android', 'windows'].includes(b.platform) || !b.version || !b.fileName || !b.downloadUrl) {
+      res.status(400).json({ error: 'Platform, semantic version, package filename, and direct download URL are required.' });
+      return;
+    }
+    let downloadUrl: URL;
+    try {
+      downloadUrl = new URL(String(b.downloadUrl).trim());
+    } catch {
+      res.status(400).json({ error: 'Enter a valid direct HTTPS download URL.' });
+      return;
+    }
+    if (downloadUrl.protocol !== 'https:') {
+      res.status(400).json({ error: 'App release downloads must use HTTPS.' });
       return;
     }
     const id = generateId('rel');
@@ -2433,7 +2444,7 @@ async function startServer() {
     db.prepare(`
       INSERT INTO app_releases (id, platform, version, min_supported_version, release_date, release_notes, download_url, file_name, sha256, is_verified, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
-    `).run(id, b.platform, b.version.trim(), b.minSupportedVersion || b.version.trim(), b.releaseDate || now.slice(0, 10), b.releaseNotes || '', b.downloadUrl || `/api/releases/manifest/${b.platform}`, b.fileName.trim(), b.sha256 || 'pending-ci-signature', now);
+    `).run(id, b.platform, b.version.trim(), b.minSupportedVersion || b.version.trim(), b.releaseDate || now.slice(0, 10), b.releaseNotes || '', downloadUrl.toString(), b.fileName.trim(), b.sha256 || 'pending-ci-signature', now);
     res.status(201).json({ id });
   });
 
