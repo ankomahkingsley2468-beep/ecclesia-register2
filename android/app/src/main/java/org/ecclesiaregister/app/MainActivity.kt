@@ -421,11 +421,11 @@ class MainActivity : ComponentActivity() {
             }
             val verb = method.uppercase()
             if (verb !in setOf("GET", "POST", "PUT", "PATCH", "DELETE")) {
-                deliverApiResponse(requestId.toLong(), 405, "{\\"error\\":\\"Unsupported API method.\\"}")
+                deliverApiResponse(requestId.toLong(), 405, JSONObject().put("error", "Unsupported API method.").toString())
                 return
             }
             if (body.length > 5_000_000) {
-                deliverApiResponse(requestId.toLong(), 413, "{\\"error\\":\\"Request body is too large.\\"}")
+                deliverApiResponse(requestId.toLong(), 413, JSONObject().put("error", "Request body is too large.").toString())
                 return
             }
             val apiUrl = BuildConfig.API_BASE_URL.trim().trimEnd('/')
