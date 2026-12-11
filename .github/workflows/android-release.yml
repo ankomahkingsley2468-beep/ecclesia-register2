@@ -2,11 +2,28 @@ name: Android APK Release Build
 
 on:
   push:
+    branches: [main, 'integration/android-whisper-reconcile-20261211']
+    paths:
+      - 'android/**'
+      - 'src/**'
+      - 'public/**'
+      - 'index.html'
+      - 'package.json'
+      - 'bun.lock*'
+      - 'vite.config.ts'
+      - '.github/workflows/android-release.yml'
+      - '.github/workflows/windows-release.yml'
+  pull_request:
     branches: [main]
     paths:
       - 'android/**'
+      - 'src/**'
+      - 'public/**'
+      - 'index.html'
+      - 'package.json'
+      - 'bun.lock*'
+      - 'vite.config.ts'
       - '.github/workflows/android-release.yml'
-      - '.github/workflows/windows-release.yml'
   release:
     types: [published]
   workflow_dispatch:
@@ -22,6 +39,16 @@ jobs:
       GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
     steps:
       - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Build the shared React application for Android
+        env:
+          VITE_API_BASE_URL: ${{ vars.API_BASE_URL || 'https://ecclesia-register-api.onrender.com' }}
+        run: |
+          bun install
+          bun run build -- --base=./
+          mkdir -p android/app/src/main/assets/www
+          cp -a dist/. android/app/src/main/assets/www/
+          test -s android/app/src/main/assets/www/index.html
       - uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
@@ -30,7 +57,7 @@ jobs:
         with:
           packages: platform-tools
       - name: Install Android SDK platform and build tools
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
@@ -76,8 +103,16 @@ jobs:
           API_BASE_URL: ${{ vars.API_BASE_URL || 'https://ecclesia-register-api.onrender.com' }}
         run: |
           gradle assembleRelease --no-daemon
-          test -s app/build/outputs/apk/release/app-release.apk
-          cp app/build/outputs/apk/release/app-release.apk Ecclesia-Register-release.apk
+          APK="app/build/outputs/apk/release/app-release.apk"
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          test -s "$APK"
+          test -x "$APKSIGNER"
+          test -x "$AAPT"
+          "$APKSIGNER" verify --verbose "$APK"
+          "$AAPT" dump badging "$APK" | grep -F "package: name='org.ecclesiaregister.app'"
+          "$APKSIGNER" verify --print-certs "$APK"
+          cp "$APK" Ecclesia-Register-release.apk
 
       - name: Cleanup temporary credentials
         if: always()

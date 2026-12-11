@@ -46,13 +46,107 @@ export const WHISPER_MODEL_OPTIONS: VoiceModelOption[] = [
   },
 ];
 
+
+// Android WebView bridge for the native offline Whisper.cpp runtime.
+declare global {
+  interface Window {
+    EcclesiaSpeech?: {
+      getModelStatus: () => string;
+      downloadModel: (modelId: string) => void;
+      transcribeWav: (audioBase64: string, modelId: string, language: string, requestId: string) => void;
+    };
+    __ecclesiaSpeechModelResult?: (payload: string) => void;
+    __ecclesiaSpeechResult?: (payload: string) => void;
+  }
+}
+
+const androidModelIds: Record<string, string> = {
+  'whisper-tiny-q5': 'whisper-tiny',
+  'whisper-base-en': 'whisper-base',
+  'whisper-small-multi': 'whisper-small',
+  'whisper-tiny': 'whisper-tiny',
+  'whisper-base': 'whisper-base',
+  'whisper-small': 'whisper-small',
+};
+const androidModelWaiters = new Map<string, (result: { ok: boolean; error?: string }) => void>();
+const androidTranscriptionWaiters = new Map<string, (result: { ok: boolean; transcript?: string; error?: string }) => void>();
+let androidRequestCounter = 0;
+
+if (typeof window !== 'undefined') {
+  window.__ecclesiaSpeechModelResult = (raw) => {
+    try {
+      const result = JSON.parse(raw) as { modelId: string; ok: boolean; error?: string };
+      const resolve = androidModelWaiters.get(result.modelId);
+      if (resolve) { androidModelWaiters.delete(result.modelId); resolve({ ok: result.ok, error: result.error }); }
+    } catch { /* ignore malformed native callback */ }
+  };
+  window.__ecclesiaSpeechResult = (raw) => {
+    try {
+      const result = JSON.parse(raw) as { requestId: string; ok: boolean; transcript?: string; error?: string };
+      const resolve = androidTranscriptionWaiters.get(result.requestId);
+      if (resolve) { androidTranscriptionWaiters.delete(result.requestId); resolve(result); }
+    } catch { /* ignore malformed native callback */ }
+  };
+}
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  }
+  return btoa(binary);
+}
+
+export function getAndroidSpeechModelStatus(): (Record<string, boolean> & { engineReady?: boolean }) | null {
+  if (!window.EcclesiaSpeech) return null;
+  try { return JSON.parse(window.EcclesiaSpeech.getModelStatus()); }
+  catch { return null; }
+}
+
+export async function downloadAndroidSpeechModel(optionId: string): Promise<{ ok: boolean; error?: string }> {
+  const bridge = window.EcclesiaSpeech;
+  const modelId = androidModelIds[optionId];
+  if (!bridge || !modelId) return { ok: false, error: 'Android speech model download is unavailable.' };
+  return new Promise((resolve) => {
+    androidModelWaiters.set(modelId, resolve);
+    bridge.downloadModel(modelId);
+  });
+}
+
+async function ensureAndroidModel(modelId: string): Promise<void> {
+  const bridge = window.EcclesiaSpeech;
+  if (!bridge) throw new Error('Android offline speech bridge is unavailable.');
+  let status: Record<string, boolean> & { engineReady?: boolean };
+  try { status = JSON.parse(bridge.getModelStatus()); }
+  catch { throw new Error('Could not read Android speech model status.'); }
+  if (!status.engineReady) throw new Error('The offline Whisper engine is not available in this Android build.');
+  if (status[modelId]) return;
+  const result = await new Promise<{ ok: boolean; error?: string }>((resolve) => {
+    androidModelWaiters.set(modelId, resolve);
+    bridge.downloadModel(modelId);
+  });
+  if (!result.ok) throw new Error(result.error || 'Could not download the offline speech model.');
+}
+
+async function transcribeAndroidWav(wav: Uint8Array, modelId: string, language: SpeechLanguage): Promise<string> {
+  const bridge = window.EcclesiaSpeech;
+  if (!bridge) throw new Error('Android offline speech bridge is unavailable.');
+  const requestId = `${Date.now()}-${++androidRequestCounter}`;
+  const result = await new Promise<{ ok: boolean; transcript?: string; error?: string }>((resolve) => {
+    androidTranscriptionWaiters.set(requestId, resolve);
+    bridge.transcribeWav(toBase64(wav), modelId, language, requestId);
+  });
+  if (!result.ok) throw new Error(result.error || 'Offline transcription failed.');
+  return result.transcript || '';
+}
+
 export interface SpeechSessionHandle {
   stop: () => void;
   engineUsed: 'web_speech_api' | 'local_whisper_cpp' | 'local_audio_recorder';
 }
 
 export function isWebSpeechSupported(): boolean {
-  return typeof window !== 'undefined' && Boolean((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
+  return typeof window !== 'undefined' && Boolean(window.EcclesiaSpeech || (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
 }
 
 export function isDesktopWhisperAvailable(): boolean {
@@ -202,14 +296,79 @@ export async function startDesktopWhisperCapture(opts: {
 
 export function startLiveDictation(opts: {
   language: SpeechLanguage;
+  modelId?: string;
   onTranscript: (text: string, isFinal: boolean) => void;
   onError: (msg: string) => void;
   onEnd: () => void;
 }): SpeechSessionHandle | null {
+  if (window.EcclesiaSpeech) {
+    const nativeModelId = androidModelIds[opts.modelId || 'whisper-tiny-q5'] || 'whisper-tiny';
+    let stopped = false;
+    let recorder: MediaRecorder | null = null;
+    let stream: MediaStream | null = null;
+    const chunks: Blob[] = [];
+
+    const stopTracks = () => stream?.getTracks().forEach((track) => track.stop());
+    const beginCapture = async () => {
+      try {
+        if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+          throw new Error('This Android WebView does not support microphone recording.');
+        }
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        await ensureAndroidModel(nativeModelId);
+        const mimeTypes = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'];
+        const selectedMime = mimeTypes.find((mime) =>
+          typeof MediaRecorder.isTypeSupported !== 'function' || MediaRecorder.isTypeSupported(mime)
+        );
+        recorder = selectedMime
+          ? new MediaRecorder(stream, { mimeType: selectedMime })
+          : new MediaRecorder(stream);
+        recorder.ondataavailable = (event) => {
+          if (event.data && event.data.size > 0) chunks.push(event.data);
+        };
+        recorder.onerror = (event: Event) => {
+          const detail = (event as any)?.error?.message;
+          stopTracks();
+          opts.onError(detail || 'Android microphone recording failed.');
+          opts.onEnd();
+        };
+        recorder.onstop = async () => {
+          stopTracks();
+          try {
+            const recorded = new Blob(chunks, { type: recorder?.mimeType || 'audio/webm' });
+            const wav = await convertAudioBlobToWav16k(recorded);
+            const transcript = await transcribeAndroidWav(wav, nativeModelId, opts.language);
+            if (transcript.trim()) opts.onTranscript(transcript.trim(), true);
+            else opts.onError('No recognizable speech was detected. Please try again.');
+          } catch (error) {
+            opts.onError(error instanceof Error ? error.message : 'Could not process the recorded audio.');
+          } finally {
+            opts.onEnd();
+          }
+        };
+        recorder.start(250);
+        if (stopped && recorder.state === 'recording') recorder.stop();
+      } catch (error) {
+        stopTracks();
+        opts.onError(error instanceof Error ? error.message : 'Could not start offline dictation.');
+        opts.onEnd();
+      }
+    };
+
+    void beginCapture();
+    return {
+      stop: () => {
+        stopped = true;
+        if (recorder?.state === 'recording') recorder.stop();
+      },
+      engineUsed: 'local_whisper_cpp',
+    };
+  }
+
   const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
   if (!SpeechRec) {
     opts.onError(
-      'Browser live speech recognition is unavailable here. Use the Windows Desktop Whisper.cpp offline engine or Android companion dictation.'
+      'Browser speech recognition is unavailable. Use the Android app or Windows Desktop offline speech feature.'
     );
     return null;
   }
@@ -217,37 +376,27 @@ export function startLiveDictation(opts: {
   const rec = new SpeechRec();
   rec.continuous = true;
   rec.interimResults = true;
-  // Fall back to en-GH if ak-TW is not supported natively by browser speech engine
   rec.lang = opts.language === 'ak-TW' ? 'ak-GH' : opts.language;
 
   rec.onresult = (event: any) => {
     let finalChunk = '';
     let interimChunk = '';
     for (let i = event.resultIndex; i < event.results.length; i++) {
-      const res = event.results[i];
-      if (res.isFinal) finalChunk += res[0].transcript + ' ';
-      else interimChunk += res[0].transcript;
+      const result = event.results[i];
+      if (result.isFinal) finalChunk += result[0].transcript + ' ';
+      else interimChunk += result[0].transcript;
     }
     if (finalChunk) opts.onTranscript(finalChunk, true);
     else if (interimChunk) opts.onTranscript(interimChunk, false);
   };
-
-  rec.onerror = (ev: any) => {
-    opts.onError(ev?.error === 'not-allowed' ? 'Microphone permission denied.' : `Speech engine notice: ${ev?.error || 'unavailable'}`);
+  rec.onerror = (event: any) => {
+    opts.onError(event?.error === 'not-allowed' ? 'Microphone permission denied.' : `Speech engine notice: ${event?.error || 'unavailable'}`);
   };
-
-  rec.onend = () => {
-    opts.onEnd();
-  };
-
+  rec.onend = opts.onEnd;
   rec.start();
   return {
     stop: () => {
-      try {
-        rec.stop();
-      } catch {
-        // ignore
-      }
+      try { rec.stop(); } catch { /* ignore */ }
     },
     engineUsed: 'web_speech_api',
   };

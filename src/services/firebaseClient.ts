@@ -78,7 +78,7 @@ export async function registerFcmServiceWorker(): Promise<ServiceWorkerRegistrat
     return null;
   }
   try {
-    return await navigator.serviceWorker.register('/firebase-messaging-sw.js', { scope: '/' });
+    return await navigator.serviceWorker.register('./firebase-messaging-sw.js', { scope: './' });
   } catch {
     return null;
   }
@@ -87,7 +87,7 @@ export async function registerFcmServiceWorker(): Promise<ServiceWorkerRegistrat
 export async function syncServiceWorkerActiveChurch(churchId: string | null): Promise<void> {
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
   try {
-    const reg = await navigator.serviceWorker.getRegistration('/firebase-messaging-sw.js');
+    const reg = await navigator.serviceWorker.getRegistration('./');
     const target = reg?.active || reg?.waiting || reg?.installing || navigator.serviceWorker.controller;
     target?.postMessage({
       type: 'SET_ACTIVE_CHURCH',
