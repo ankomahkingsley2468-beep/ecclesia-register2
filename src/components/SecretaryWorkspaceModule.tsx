@@ -227,6 +227,10 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
         setDictatingTarget(null);
         setCapturePhase('idle');
         setInterimText('');
+        if (isAndroidNative) {
+          const status = getAndroidSpeechModelStatus();
+          if (status) setAndroidModelStatus(status);
+        }
       },
     });
   };
