@@ -415,7 +415,7 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface
         fun request(requestId: String, path: String, method: String, headersJson: String, body: String) {
             if (!requestId.matches(Regex("[0-9]{1,12}"))) return
-            if (!path.startsWith("/api/") || path.contains("..") || path.contains("\\\\") || path.contains("#") || path.contains("\\n")) {
+            if (!path.startsWith("/api/") || path.contains("..") || path.contains("\\") || path.contains("#") || path.contains('\n')) {
                 deliverApiResponse(requestId.toLong(), 400, "{\"error\":\"Invalid API path.\"}")
                 return
             }
