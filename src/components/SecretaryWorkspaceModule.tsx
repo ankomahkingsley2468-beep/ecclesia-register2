@@ -9,6 +9,8 @@ import {
   startDesktopWhisperCapture,
   startLiveDictation,
   WHISPER_MODEL_OPTIONS,
+  getAndroidSpeechModelStatus,
+  downloadAndroidSpeechModel,
   type SpeechLanguage,
   type SpeechSessionHandle,
 } from '../services/speechEngine';
@@ -35,6 +37,7 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
   onApproveMinute,
 }) => {
   const isDesktop = isDesktopWhisperAvailable();
+  const isAndroidNative = typeof window !== 'undefined' && Boolean(window.EcclesiaSpeech);
   const [tab, setTab] = useState<'notepad' | 'minutes' | 'models'>('notepad');
   const [search, setSearch] = useState('');
   const [selectedFolder, setSelectedFolder] = useState('All');
@@ -61,6 +64,7 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
   const [desktopModels, setDesktopModels] = useState<WhisperModelInfo[]>([]);
   const [desktopModelsDir, setDesktopModelsDir] = useState('');
   const [desktopBinaryReady, setDesktopBinaryReady] = useState(false);
+  const [androidModelStatus, setAndroidModelStatus] = useState<Record<string, boolean> & { engineReady?: boolean }>({});
   const [downloadingModelId, setDownloadingModelId] = useState<string | null>(null);
   const [downloadPercent, setDownloadPercent] = useState<number>(0);
   const [installedModels, setInstalledModels] = useState<string[]>(() => {
@@ -106,6 +110,12 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
       unsubscribe();
     };
   }, [isDesktop, refreshDesktopModels]);
+
+  useEffect(() => {
+    if (!isAndroidNative) return;
+    const status = getAndroidSpeechModelStatus();
+    if (status) setAndroidModelStatus(status);
+  }, [isAndroidNative]);
 
   useEffect(() => () => sessionRef.current?.stop(), []);
 
@@ -199,6 +209,7 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
     setCapturePhase('recording');
     sessionRef.current = startLiveDictation({
       language: speechLang,
+      modelId: selectedModelId,
       onTranscript: (text, isFinal) => {
         if (isFinal) {
           setInterimText('');
@@ -243,9 +254,27 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
     setSpeechNotice('');
     setFeedback('');
     const bridge = typeof window !== 'undefined' ? window.ecclesiaDesktop : undefined;
+    if (isAndroidNative) {
+      setDownloadingModelId(id);
+      try {
+        const result = await downloadAndroidSpeechModel(id);
+        if (!result.ok) setSpeechNotice(result.error || `Failed to download ${id}.`);
+        else {
+          setSelectedModelId(id);
+          setFeedback(`Downloaded and SHA-256 verified Android Whisper model "${id}".`);
+        }
+      } catch (err: any) {
+        setSpeechNotice(err?.message || 'Unexpected Android model download error.');
+      } finally {
+        setDownloadingModelId(null);
+        const status = getAndroidSpeechModelStatus();
+        if (status) setAndroidModelStatus(status);
+      }
+      return;
+    }
     if (!bridge?.isElectron) {
       setSpeechNotice(
-        'Real GGUF/GGML model downloads run in the installed Windows Desktop application (or Android app). Browser preview cannot store 32–190 MB native whisper.cpp model weights.'
+        'Native Whisper model downloads are available in the installed Android or Windows Desktop app. Browser preview does not include the native offline engine.'
       );
       return;
     }
@@ -642,7 +671,7 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
               <div>
                 <h3 className="text-base font-bold">WhisperFlow Local Speech-to-Text Engine & Offline Models</h3>
                 <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
-                  Powered by native <code className="font-mono">whisper.cpp</code> on Windows Desktop. Model weights download directly into your application-data directory and run 100% offline with zero external API keys.
+                  Powered by native <code className="font-mono">whisper.cpp</code> on Android and Windows Desktop. Verified model weights are stored locally and run offline after download.
                 </p>
                 <p className="text-xs text-amber-700 dark:text-amber-400 mt-1">
                   Language Note: Akan/Twi transcription uses experimental multilingual fallback and should be reviewed carefully.
@@ -654,9 +683,9 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
                 )}
               </div>
             </div>
-            {isDesktop && (
+            {(isDesktop || isAndroidNative) && (
               <span className={`px-2.5 py-1 rounded-full text-[11px] font-semibold ${desktopBinaryReady ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300'}`}>
-                {desktopBinaryReady ? 'whisper-cli Engine Ready' : 'whisper-cli Binary Missing'}
+                {isAndroidNative ? (androidModelStatus.engineReady ? 'Android Whisper Engine Ready' : 'Android Whisper Engine Unavailable') : (desktopBinaryReady ? 'whisper-cli Engine Ready' : 'whisper-cli Binary Missing')}
               </span>
             )}
           </div>
@@ -664,7 +693,12 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
             {WHISPER_MODEL_OPTIONS.map((m) => {
               const liveDesktop = desktopModels.find((d) => d.id === m.id);
-              const installed = isDesktop ? Boolean(liveDesktop?.installed) : installedModels.includes(m.id);
+              const androidId = ({ 'whisper-tiny-q5': 'whisper-tiny', 'whisper-base-en': 'whisper-base', 'whisper-small-multi': 'whisper-small' } as Record<string, string>)[m.id];
+              const installed = isDesktop
+                ? Boolean(liveDesktop?.installed)
+                : isAndroidNative
+                ? Boolean(androidModelStatus[androidId])
+                : installedModels.includes(m.id);
               const verified = Boolean(liveDesktop?.verified);
               const isDownloadingThis = downloadingModelId === m.id;
               return (
@@ -674,7 +708,7 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
                     {verified && <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />}
                   </div>
                   <div className="text-slate-500 tabular-nums">
-                    {liveDesktop?.sizeLabel || m.sizeLabel} · {m.ramEstimate} · CPU-ready
+                    {liveDesktop?.sizeLabel || (isAndroidNative ? ({ 'whisper-tiny-q5': '75 MB', 'whisper-base-en': '142 MB', 'whisper-small-multi': '466 MB' } as Record<string, string>)[m.id] : m.sizeLabel)} · {m.ramEstimate} · CPU-ready
                   </div>
                   <div className="text-slate-600 dark:text-slate-300">{m.languages}</div>
                   <p className="text-slate-500">{m.notes}</p>
