@@ -21,7 +21,6 @@ android {
         versionName = "1.0.0"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
         externalNativeBuild { cmake { cppFlags += listOf("-std=c++17") } }
-        externalNativeBuild { cmake { cppFlags += listOf("-std=c++17") } }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         val apiBaseUrl = (
