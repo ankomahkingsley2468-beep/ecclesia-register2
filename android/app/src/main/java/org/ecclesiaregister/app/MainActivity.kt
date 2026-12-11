@@ -438,9 +438,12 @@ class MainActivity : ComponentActivity() {
                     val headerJson = JSONObject(headersJson.ifBlank { "{}" })
                     val builder = Request.Builder().url(apiUrl + path)
                     val keys = headerJson.keys()
+                    val allowedHeaders = setOf("authorization", "content-type", "accept", "x-requested-with")
                     while (keys.hasNext()) {
                         val key = keys.next()
-                        builder.header(key, headerJson.optString(key))
+                        if (key.lowercase() in allowedHeaders) {
+                            builder.header(key, headerJson.optString(key))
+                        }
                     }
                     val requestBody = if (verb == "GET" || verb == "HEAD") null else {
                         val contentType = headerJson.optString("Content-Type", "application/json")
