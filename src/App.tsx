@@ -368,6 +368,13 @@ export default function App() {
     sessionBootstrapRef.current = true;
 
     const params = new URLSearchParams(window.location.search);
+    const nativeSession = getNativeSession();
+    if (nativeSession?.token && nativeSession.user) {
+      setAuthToken(nativeSession.token);
+      setCurrentUser(nativeSession.user);
+      loadWorkspace(nativeSession.user);
+      return;
+    }
     if (params.get('autostart') === '1') {
       apiRequest<{ token: string; user: UserAccount; church: Church | null }>('/api/auth/demo-role', {
         method: 'POST',
