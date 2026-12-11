@@ -97,6 +97,22 @@ function toBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
+export function getAndroidSpeechModelStatus(): (Record<string, boolean> & { engineReady?: boolean }) | null {
+  if (!window.EcclesiaSpeech) return null;
+  try { return JSON.parse(window.EcclesiaSpeech.getModelStatus()); }
+  catch { return null; }
+}
+
+export async function downloadAndroidSpeechModel(optionId: string): Promise<{ ok: boolean; error?: string }> {
+  const bridge = window.EcclesiaSpeech;
+  const modelId = androidModelIds[optionId];
+  if (!bridge || !modelId) return { ok: false, error: 'Android speech model download is unavailable.' };
+  return new Promise((resolve) => {
+    androidModelWaiters.set(modelId, resolve);
+    bridge.downloadModel(modelId);
+  });
+}
+
 async function ensureAndroidModel(modelId: string): Promise<void> {
   const bridge = window.EcclesiaSpeech;
   if (!bridge) throw new Error('Android offline speech bridge is unavailable.');
