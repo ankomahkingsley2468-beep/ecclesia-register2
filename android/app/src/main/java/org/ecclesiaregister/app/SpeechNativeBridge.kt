@@ -1,6 +1,15 @@
 package org.ecclesiaregister.app
 
 import android.app.Activity
+import android.Manifest
+import android.content.pm.PackageManager
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import java.io.ByteArrayOutputStream
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import android.util.Base64
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
@@ -50,6 +59,162 @@ class SpeechNativeBridge(
             "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b"
         )
     )
+
+    private data class RecordingSession(
+        val requestId: String,
+        val modelId: String,
+        val language: String,
+        val recorder: AudioRecord,
+        @Volatile var stopRequested: Boolean = false,
+        val pcm: ByteArrayOutputStream = ByteArrayOutputStream()
+    )
+
+    private val recordingLock = Any()
+    private var activeRecording: RecordingSession? = null
+    private val sampleRate = 16_000
+    private val maxRecordingBytes = sampleRate * 2 * 300 // five minutes, mono PCM16
+
+    @JavascriptInterface
+    fun startRecording(requestId: String, modelId: String, language: String) {
+        if (!requestId.matches(Regex("[A-Za-z0-9_-]{1,80}"))) {
+            notifyCaptureState(requestId, false, "Invalid recording request.")
+            return
+        }
+        synchronized(recordingLock) {
+            if (activeRecording != null) {
+                notifyCaptureState(requestId, false, "A recording is already active.")
+                return
+            }
+        }
+        if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            notifyCaptureState(requestId, false, "Android microphone permission is not granted.")
+            return
+        }
+        val spec = models[modelId]
+        if (spec == null || !isVerifiedModel(File(modelDir, "$modelId.bin"), spec)) {
+            notifyCaptureState(requestId, false, "The selected Whisper model is not downloaded and verified.")
+            return
+        }
+        if (!nativeReady) {
+            notifyCaptureState(requestId, false, "The native Whisper engine could not be loaded.")
+            return
+        }
+
+        Thread {
+            var audioRecord: AudioRecord? = null
+            try {
+                val minBuffer = AudioRecord.getMinBufferSize(
+                    sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
+                )
+                if (minBuffer <= 0) throw IllegalStateException("Android could not configure 16 kHz microphone audio (code $minBuffer).")
+                val bufferSize = maxOf(minBuffer * 2, 4096)
+                val sources = listOf(MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC)
+                for (source in sources) {
+                    val candidate = AudioRecord(
+                        source, sampleRate, AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT, bufferSize
+                    )
+                    if (candidate.state == AudioRecord.STATE_INITIALIZED) {
+                        audioRecord = candidate
+                        break
+                    }
+                    candidate.release()
+                }
+                val recorder = audioRecord ?: throw IllegalStateException("Android AudioRecord could not initialize the microphone.")
+                val session = RecordingSession(requestId, modelId, language, recorder)
+                synchronized(recordingLock) {
+                    if (activeRecording != null) throw IllegalStateException("Another recording started first.")
+                    activeRecording = session
+                }
+                recorder.startRecording()
+                if (recorder.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                    throw IllegalStateException("Android microphone did not enter recording state.")
+                }
+                notifyCaptureState(requestId, true, null)
+                val buffer = ByteArray(8192)
+                while (!session.stopRequested) {
+                    val count = recorder.read(buffer, 0, buffer.size, AudioRecord.READ_BLOCKING)
+                    if (count > 0) {
+                        synchronized(session.pcm) {
+                            if (session.pcm.size() + count > maxRecordingBytes) {
+                                session.stopRequested = true
+                                throw IllegalStateException("Recording reached the five-minute limit. Stop and transcribe this section.")
+                            }
+                            session.pcm.write(buffer, 0, count)
+                        }
+                    } else if (count < 0 && count != AudioRecord.ERROR_INVALID_OPERATION) {
+                        throw IllegalStateException("Android microphone read failed (code $count).")
+                    }
+                }
+                recorder.stop()
+                val pcmBytes = synchronized(session.pcm) { session.pcm.toByteArray() }
+                if (pcmBytes.isEmpty()) throw IllegalStateException("No audio samples were captured.")
+                val wav = File(activity.cacheDir, "native-speech-$requestId.wav")
+                try {
+                    writePcmWav(wav, pcmBytes)
+                    val transcript = nativeTranscribe(
+                        File(modelDir, "$modelId.bin").absolutePath, wav.absolutePath, language, 2
+                    )
+                    if (transcript.startsWith("ERROR:")) throw IllegalStateException(transcript.removePrefix("ERROR:").trim())
+                    notifyTranscript(requestId, true, transcript, null)
+                } finally {
+                    wav.delete()
+                }
+            } catch (error: Exception) {
+                notifyTranscript(requestId, false, null, error.message ?: "Native recording or transcription failed.")
+            } finally {
+                try { audioRecord?.let { if (it.recordingState == AudioRecord.RECORDSTATE_RECORDING) it.stop(); it.release() } } catch (_: Exception) {}
+                synchronized(recordingLock) { if (activeRecording?.requestId == requestId) activeRecording = null }
+            }
+        }.start()
+    }
+
+    @JavascriptInterface
+    fun stopRecording(requestId: String) {
+        val session = synchronized(recordingLock) { activeRecording }
+        if (session == null || session.requestId != requestId) {
+            notifyTranscript(requestId, false, null, "There is no active recording to stop.")
+            return
+        }
+        session.stopRequested = true
+        try { session.recorder.stop() } catch (_: Exception) {}
+    }
+
+    fun stopActiveRecording() {
+        val session = synchronized(recordingLock) { activeRecording }
+        if (session != null) {
+            session.stopRequested = true
+            try { session.recorder.stop() } catch (_: Exception) {}
+        }
+    }
+
+    private fun writePcmWav(file: File, pcm: ByteArray) {
+        val dataLength = pcm.size
+        FileOutputStream(file).use { out ->
+            val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
+            header.put("RIFF".toByteArray(Charsets.US_ASCII))
+            header.putInt(36 + dataLength)
+            header.put("WAVE".toByteArray(Charsets.US_ASCII))
+            header.put("fmt ".toByteArray(Charsets.US_ASCII))
+            header.putInt(16)
+            header.putShort(1)
+            header.putShort(1)
+            header.putInt(sampleRate)
+            header.putInt(sampleRate * 2)
+            header.putShort(2)
+            header.putShort(16)
+            header.put("data".toByteArray(Charsets.US_ASCII))
+            header.putInt(dataLength)
+            out.write(header.array())
+            out.write(pcm)
+        }
+    }
+
+    private fun notifyCaptureState(requestId: String, ok: Boolean, error: String?) {
+        val payload = JSONObject().put("requestId", requestId).put("ok", ok)
+        if (error != null) payload.put("error", error)
+        notifyJs("window.__ecclesiaSpeechCaptureState", payload)
+    }
 
     private val activeDownloads = ConcurrentHashMap.newKeySet<String>()
     private val nativeReady = try {
