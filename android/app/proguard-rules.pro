@@ -20,3 +20,6 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
+
+# Preserve the JNI entry point used by the native Whisper.cpp bridge.
+-keep class org.ecclesiaregister.app.SpeechNativeBridge { *; }

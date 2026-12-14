@@ -1,6 +1,28 @@
 name: Windows EXE Installer Release Build
 
 on:
+  push:
+    branches: [main, 'integration/android-whisper-reconcile-20261211']
+    paths:
+      - 'windows/**'
+      - 'backend/**'
+      - 'src/**'
+      - 'database/**'
+      - 'scripts/**'
+      - 'package.json'
+      - 'bun.lock'
+      - '.github/workflows/windows-release.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'windows/**'
+      - 'backend/**'
+      - 'src/**'
+      - 'database/**'
+      - 'scripts/**'
+      - 'package.json'
+      - 'bun.lock'
+      - '.github/workflows/windows-release.yml'
   release:
     types: [published]
   workflow_dispatch:
@@ -13,15 +35,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: 'npm'
-      - name: Install root dependencies
-        run: npm ci
-      - name: Run full test suite and typecheck
-        run: |
-          npm run lint
-          npm test
-      - name: Build Windows frontend & embedded backend bundle
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Install root dependencies from bun.lock
+        run: bun install
+      - name: Type-check
+        run: npm run lint
+      - name: Build Windows frontend & embedded backend bundle (required by desktop integration tests)
         run: npm run build:windows-bundle
+      - name: Run full test suite
+        run: npm test
       - name: Fetch Whisper.cpp x64 engine binaries
         shell: pwsh
         run: |
@@ -54,7 +78,7 @@ jobs:
             windows/dist-win/ChurchManagement-Setup-*.exe
             windows/dist-win/ChurchManagement-Setup-*.exe.sha256
       - name: Upload installer for manual builds
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name != 'release'
         uses: actions/upload-artifact@v4
         with:
           name: Ecclesia-Register-Windows-Installer

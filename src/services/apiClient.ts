@@ -1,3 +1,5 @@
+import { nativeApiFetch } from './nativeBridge';
+
 const TOKEN_STORAGE_KEY = 'ecclesia_auth_token';
 
 function readStoredToken(): string | null {
@@ -70,10 +72,14 @@ export async function apiRequest<T>(
     headers['Authorization'] = `Bearer ${authToken}`;
   }
 
-  const res = await fetch(resolveApiUrl(path), {
-    ...options,
-    headers,
-  });
+  const requestPath = path.startsWith('/') ? path : `/${path}`;
+  const nativeResponse = nativeApiFetch(requestPath, { ...options, headers });
+  const res = nativeResponse
+    ? await nativeResponse
+    : await fetch(resolveApiUrl(path), {
+        ...options,
+        headers,
+      });
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
