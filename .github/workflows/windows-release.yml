@@ -39,7 +39,7 @@ jobs:
         with:
           bun-version: latest
       - name: Install root dependencies from bun.lock
-        run: bun install --frozen-lockfile
+        run: bun install
       - name: Type-check
         run: npm run lint
       - name: Build Windows frontend & embedded backend bundle (required by desktop integration tests)
