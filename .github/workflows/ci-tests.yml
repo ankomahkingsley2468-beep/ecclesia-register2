@@ -19,7 +19,7 @@ jobs:
         run: bun install
       - name: Type-check
         run: bun run lint
+      - name: Build web application and Windows desktop test assets
+        run: bun run build:windows-bundle
       - name: Run tests
         run: bun run test
-      - name: Build web application
-        run: bun run build
