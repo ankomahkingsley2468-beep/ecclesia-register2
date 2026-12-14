@@ -759,6 +759,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        speechNativeBridge?.stopActiveRecording()
         webView?.apply {
             stopLoading()
             removeJavascriptInterface("EcclesiaNative")
