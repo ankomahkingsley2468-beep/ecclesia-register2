@@ -102,6 +102,7 @@ class SpeechNativeBridge(
 
         Thread {
             var audioRecord: AudioRecord? = null
+            var captureStarted = false
             try {
                 val minBuffer = AudioRecord.getMinBufferSize(
                     sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
@@ -131,6 +132,7 @@ class SpeechNativeBridge(
                     throw IllegalStateException("Android microphone did not enter recording state.")
                 }
                 notifyCaptureState(requestId, true, null)
+                captureStarted = true
                 val buffer = ByteArray(8192)
                 while (!session.stopRequested) {
                     val count = recorder.read(buffer, 0, buffer.size, AudioRecord.READ_BLOCKING)
@@ -161,7 +163,9 @@ class SpeechNativeBridge(
                     wav.delete()
                 }
             } catch (error: Exception) {
-                notifyTranscript(requestId, false, null, error.message ?: "Native recording or transcription failed.")
+                val message = error.message ?: "Native recording or transcription failed."
+                if (captureStarted) notifyTranscript(requestId, false, null, message)
+                else notifyCaptureState(requestId, false, message)
             } finally {
                 try { audioRecord?.let { if (it.recordingState == AudioRecord.RECORDSTATE_RECORDING) it.stop(); it.release() } } catch (_: Exception) {}
                 synchronized(recordingLock) { if (activeRecording?.requestId == requestId) activeRecording = null }
