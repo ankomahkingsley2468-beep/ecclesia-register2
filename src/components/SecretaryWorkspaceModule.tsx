@@ -155,7 +155,9 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
 
     if (dictatingTarget) {
       sessionRef.current?.stop();
-      if (!isDesktop) {
+      if (isAndroidNative) {
+        setCapturePhase('transcribing');
+      } else if (!isDesktop) {
         sessionRef.current = null;
         setDictatingTarget(null);
         setCapturePhase('idle');
@@ -210,6 +212,7 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
     sessionRef.current = startLiveDictation({
       language: speechLang,
       modelId: selectedModelId,
+      onStateChange: (phase) => setCapturePhase(phase),
       onTranscript: (text, isFinal) => {
         if (isFinal) {
           setInterimText('');
@@ -220,10 +223,12 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
       },
       onError: (msg) => {
         setSpeechNotice(msg);
+        sessionRef.current = null;
         setDictatingTarget(null);
         setCapturePhase('idle');
       },
       onEnd: () => {
+        sessionRef.current = null;
         setDictatingTarget(null);
         setCapturePhase('idle');
         setInterimText('');
