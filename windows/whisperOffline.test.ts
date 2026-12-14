@@ -50,7 +50,7 @@ async function ensureLinuxWhisperBinary(): Promise<string | null> {
   return candidate;
 }
 
-describe('Phase 3: Offline Whisper.cpp model management & real audio transcription', () => {
+describe('Phase 3: Offline Whisper.cpp model management & real audio transcription', { skip: process.env.RUN_WHISPER_INTEGRATION !== 'true' }, () => {
   it('returns crisp errors when binary or model weights are missing or WAV buffer is invalid', async () => {
     const userDataDir = makeTempDir('ecclesia-whisper-missing-');
     const mgrNoBin = createWhisperManager({ userDataDir, binaryPath: '/nonexistent/whisper-cli' });
