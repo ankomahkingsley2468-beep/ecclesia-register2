@@ -318,54 +318,54 @@ export function startLiveDictation(opts: {
     const nativeModelId = androidModelIds[opts.modelId || 'whisper-tiny-q5'] || 'whisper-tiny';
     const requestId = `native-${Date.now()}-${++androidRequestCounter}`;
     let stopped = false;
+    let startRequested = false;
+    let nativeStarted = false;
     let ended = false;
     const finish = () => { if (!ended) { ended = true; opts.onEnd(); } };
+
+    androidTranscriptionWaiters.set(requestId, (result) => {
+      if (result.ok && result.transcript?.trim()) opts.onTranscript(result.transcript.trim(), true);
+      else opts.onError(result.error || 'No recognizable speech was detected.');
+      finish();
+    });
+
     void (async () => {
       try {
         await ensureAndroidModel(nativeModelId);
-        if (stopped) { finish(); return; }
+        if (stopped) {
+          androidTranscriptionWaiters.delete(requestId);
+          finish();
+          return;
+        }
+        startRequested = true;
         const started = await new Promise<{ ok: boolean; error?: string }>((resolve) => {
           androidCaptureStateWaiters.set(requestId, resolve);
           bridge.startRecording(requestId, nativeModelId, opts.language);
         });
         if (!started.ok) throw new Error(started.error || 'Android native microphone could not start.');
+        nativeStarted = true;
         opts.onStateChange?.('recording');
+        if (stopped) {
+          opts.onStateChange?.('transcribing');
+          bridge.stopRecording(requestId);
+        }
       } catch (error) {
+        androidCaptureStateWaiters.delete(requestId);
+        androidTranscriptionWaiters.delete(requestId);
         opts.onError(error instanceof Error ? error.message : 'Could not start native offline dictation.');
         finish();
       }
     })();
+
     return {
       stop: () => {
         if (stopped || ended) return;
         stopped = true;
-        opts.onStateChange?.('transcribing');
-        if (!androidCaptureStateWaiters.has(requestId) && !ended) {
-          androidTranscriptionWaiters.set(requestId, (result) => {
-            if (result.ok && result.transcript?.trim()) opts.onTranscript(result.transcript.trim(), true);
-            else opts.onError(result.error || 'No recognizable speech was detected.');
-            finish();
-          });
+        if (nativeStarted) {
+          opts.onStateChange?.('transcribing');
           bridge.stopRecording(requestId);
-        } else {
-          const waitForStart = () => {
-            const pending = androidCaptureStateWaiters.get(requestId);
-            if (pending) {
-              const original = pending;
-              androidCaptureStateWaiters.set(requestId, (result) => {
-                original(result);
-                if (result.ok) {
-                  androidTranscriptionWaiters.set(requestId, (transcript) => {
-                    if (transcript.ok && transcript.transcript?.trim()) opts.onTranscript(transcript.transcript.trim(), true);
-                    else opts.onError(transcript.error || 'No recognizable speech was detected.');
-                    finish();
-                  });
-                  bridge.stopRecording(requestId);
-                }
-              });
-            }
-          };
-          waitForStart();
+        } else if (!startRequested) {
+          // Model verification/download is still running; startup will observe stopped and exit.
         }
       },
       engineUsed: 'local_whisper_cpp',
