@@ -148,7 +148,9 @@ class SpeechNativeBridge(
                         throw IllegalStateException("Android microphone read failed (code $count).")
                     }
                 }
-                recorder.stop()
+                try {
+                    if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) recorder.stop()
+                } catch (_: IllegalStateException) { /* stopRecording may already have stopped the recorder */ }
                 val pcmBytes = synchronized(session.pcm) { session.pcm.toByteArray() }
                 if (pcmBytes.isEmpty()) throw IllegalStateException("No audio samples were captured.")
                 val wav = File(activity.cacheDir, "native-speech-$requestId.wav")
