@@ -368,6 +368,9 @@ private fun readAndroidSession(context: Context): AndroidSessionState {
 
 class MainActivity : ComponentActivity() {
     private var webView: WebView? = null
+    private val speechNativeBridge: SpeechNativeBridge by lazy(LazyThreadSafetyMode.NONE) {
+        SpeechNativeBridge(this) { webView }
+    }
     private var pendingAnnouncementOpen = false
     private var pendingRouteQuery: String? = null
 
@@ -655,7 +658,7 @@ class MainActivity : ComponentActivity() {
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             settings.cacheMode = WebSettings.LOAD_DEFAULT
             addJavascriptInterface(EcclesiaJavascriptBridge(), "EcclesiaNative")
-            addJavascriptInterface(SpeechNativeBridge(this@MainActivity) { webView }, "EcclesiaSpeech")
+            addJavascriptInterface(speechNativeBridge, "EcclesiaSpeech")
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(
                     view: WebView?,
