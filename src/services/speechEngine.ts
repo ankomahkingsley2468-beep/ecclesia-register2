@@ -54,9 +54,12 @@ declare global {
       getModelStatus: () => string;
       downloadModel: (modelId: string) => void;
       transcribeWav: (audioBase64: string, modelId: string, language: string, requestId: string) => void;
+      startRecording: (requestId: string, modelId: string, language: string) => void;
+      stopRecording: (requestId: string) => void;
     };
     __ecclesiaSpeechModelResult?: (payload: string) => void;
     __ecclesiaSpeechResult?: (payload: string) => void;
+    __ecclesiaSpeechCaptureState?: (payload: string) => void;
   }
 }
 
@@ -70,6 +73,7 @@ const androidModelIds: Record<string, string> = {
 };
 const androidModelWaiters = new Map<string, (result: { ok: boolean; error?: string }) => void>();
 const androidTranscriptionWaiters = new Map<string, (result: { ok: boolean; transcript?: string; error?: string }) => void>();
+const androidCaptureStateWaiters = new Map<string, (result: { ok: boolean; error?: string }) => void>();
 let androidRequestCounter = 0;
 
 if (typeof window !== 'undefined') {
@@ -78,6 +82,13 @@ if (typeof window !== 'undefined') {
       const result = JSON.parse(raw) as { modelId: string; ok: boolean; error?: string };
       const resolve = androidModelWaiters.get(result.modelId);
       if (resolve) { androidModelWaiters.delete(result.modelId); resolve({ ok: result.ok, error: result.error }); }
+    } catch { /* ignore malformed native callback */ }
+  };
+  window.__ecclesiaSpeechCaptureState = (raw) => {
+    try {
+      const result = JSON.parse(raw) as { requestId: string; ok: boolean; error?: string };
+      const resolve = androidCaptureStateWaiters.get(result.requestId);
+      if (resolve) { androidCaptureStateWaiters.delete(result.requestId); resolve(result); }
     } catch { /* ignore malformed native callback */ }
   };
   window.__ecclesiaSpeechResult = (raw) => {
@@ -297,69 +308,65 @@ export async function startDesktopWhisperCapture(opts: {
 export function startLiveDictation(opts: {
   language: SpeechLanguage;
   modelId?: string;
+  onStateChange?: (state: 'recording' | 'transcribing') => void;
   onTranscript: (text: string, isFinal: boolean) => void;
   onError: (msg: string) => void;
   onEnd: () => void;
 }): SpeechSessionHandle | null {
   if (window.EcclesiaSpeech) {
+    const bridge = window.EcclesiaSpeech;
     const nativeModelId = androidModelIds[opts.modelId || 'whisper-tiny-q5'] || 'whisper-tiny';
+    const requestId = `native-${Date.now()}-${++androidRequestCounter}`;
     let stopped = false;
-    let recorder: MediaRecorder | null = null;
-    let stream: MediaStream | null = null;
-    const chunks: Blob[] = [];
-
-    const stopTracks = () => stream?.getTracks().forEach((track) => track.stop());
-    const beginCapture = async () => {
+    let ended = false;
+    const finish = () => { if (!ended) { ended = true; opts.onEnd(); } };
+    void (async () => {
       try {
-        if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-          throw new Error('This Android WebView does not support microphone recording.');
-        }
-        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         await ensureAndroidModel(nativeModelId);
-        const mimeTypes = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'];
-        const selectedMime = mimeTypes.find((mime) =>
-          typeof MediaRecorder.isTypeSupported !== 'function' || MediaRecorder.isTypeSupported(mime)
-        );
-        recorder = selectedMime
-          ? new MediaRecorder(stream, { mimeType: selectedMime })
-          : new MediaRecorder(stream);
-        recorder.ondataavailable = (event) => {
-          if (event.data && event.data.size > 0) chunks.push(event.data);
-        };
-        recorder.onerror = (event: Event) => {
-          const detail = (event as any)?.error?.message;
-          stopTracks();
-          opts.onError(detail || 'Android microphone recording failed.');
-          opts.onEnd();
-        };
-        recorder.onstop = async () => {
-          stopTracks();
-          try {
-            const recorded = new Blob(chunks, { type: recorder?.mimeType || 'audio/webm' });
-            const wav = await convertAudioBlobToWav16k(recorded);
-            const transcript = await transcribeAndroidWav(wav, nativeModelId, opts.language);
-            if (transcript.trim()) opts.onTranscript(transcript.trim(), true);
-            else opts.onError('No recognizable speech was detected. Please try again.');
-          } catch (error) {
-            opts.onError(error instanceof Error ? error.message : 'Could not process the recorded audio.');
-          } finally {
-            opts.onEnd();
-          }
-        };
-        recorder.start(250);
-        if (stopped && recorder.state === 'recording') recorder.stop();
+        if (stopped) { finish(); return; }
+        const started = await new Promise<{ ok: boolean; error?: string }>((resolve) => {
+          androidCaptureStateWaiters.set(requestId, resolve);
+          bridge.startRecording(requestId, nativeModelId, opts.language);
+        });
+        if (!started.ok) throw new Error(started.error || 'Android native microphone could not start.');
+        opts.onStateChange?.('recording');
       } catch (error) {
-        stopTracks();
-        opts.onError(error instanceof Error ? error.message : 'Could not start offline dictation.');
-        opts.onEnd();
+        opts.onError(error instanceof Error ? error.message : 'Could not start native offline dictation.');
+        finish();
       }
-    };
-
-    void beginCapture();
+    })();
     return {
       stop: () => {
+        if (stopped || ended) return;
         stopped = true;
-        if (recorder?.state === 'recording') recorder.stop();
+        opts.onStateChange?.('transcribing');
+        if (!androidCaptureStateWaiters.has(requestId) && !ended) {
+          androidTranscriptionWaiters.set(requestId, (result) => {
+            if (result.ok && result.transcript?.trim()) opts.onTranscript(result.transcript.trim(), true);
+            else opts.onError(result.error || 'No recognizable speech was detected.');
+            finish();
+          });
+          bridge.stopRecording(requestId);
+        } else {
+          const waitForStart = () => {
+            const pending = androidCaptureStateWaiters.get(requestId);
+            if (pending) {
+              const original = pending;
+              androidCaptureStateWaiters.set(requestId, (result) => {
+                original(result);
+                if (result.ok) {
+                  androidTranscriptionWaiters.set(requestId, (transcript) => {
+                    if (transcript.ok && transcript.transcript?.trim()) opts.onTranscript(transcript.transcript.trim(), true);
+                    else opts.onError(transcript.error || 'No recognizable speech was detected.');
+                    finish();
+                  });
+                  bridge.stopRecording(requestId);
+                }
+              });
+            }
+          };
+          waitForStart();
+        }
       },
       engineUsed: 'local_whisper_cpp',
     };
