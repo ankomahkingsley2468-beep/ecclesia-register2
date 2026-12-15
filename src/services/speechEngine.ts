@@ -53,6 +53,7 @@ declare global {
     EcclesiaSpeech?: {
       getModelStatus: () => string;
       downloadModel: (modelId: string) => void;
+      redownloadModel?: (modelId: string) => void;
       transcribeWav: (audioBase64: string, modelId: string, language: string, requestId: string) => void;
       startRecording: (requestId: string, modelId: string, language: string) => void;
       stopRecording: (requestId: string) => void;
@@ -130,7 +131,7 @@ export function getAndroidSpeechModelStatus(): (Record<string, boolean> & { engi
   catch { return null; }
 }
 
-export async function downloadAndroidSpeechModel(optionId: string, onProgress?: (percent: number) => void): Promise<{ ok: boolean; error?: string }> {
+export async function downloadAndroidSpeechModel(optionId: string, onProgress?: (percent: number) => void, force = false): Promise<{ ok: boolean; error?: string }> {
   const bridge = window.EcclesiaSpeech;
   const modelId = androidModelIds[optionId];
   if (!bridge || !modelId) return { ok: false, error: 'Android speech model download is unavailable.' };
@@ -147,8 +148,12 @@ export async function downloadAndroidSpeechModel(optionId: string, onProgress?: 
     const timeout = setTimeout(() => finish({ ok: false, error: 'Model download timed out. Check your connection and try again.' }), 30 * 60 * 1000);
     androidModelWaiters.set(modelId, finish);
     if (onProgress) androidModelProgressWaiters.set(modelId, onProgress);
-    try { bridge.downloadModel(modelId); }
-    catch (error) { finish({ ok: false, error: error instanceof Error ? error.message : 'Could not start model download.' }); }
+    try {
+      if (force && bridge.redownloadModel) bridge.redownloadModel(modelId);
+      else bridge.downloadModel(modelId);
+    } catch (error) {
+      finish({ ok: false, error: error instanceof Error ? error.message : 'Could not start model download.' });
+    }
   });
 }
 
