@@ -457,7 +457,7 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
               </div>
             </div>
 
-            {interimText && <div className="text-xs italic text-amber-700 dark:text-amber-400">Listening: {interimText}</div>}
+            {dictatingTarget === 'note' && interimText && <div aria-live="polite" className="rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50/70 dark:bg-amber-950/20 p-3 text-xs text-amber-800 dark:text-amber-300"><strong>Live transcript:</strong> {interimText}</div>}
 
             <textarea
               rows={11}
@@ -608,6 +608,7 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
                     : 'Dictate Discussions'}
                 </button>
               </div>
+              {dictatingTarget === 'minute_discussions' && interimText && <div aria-live="polite" className="rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50/70 dark:bg-amber-950/20 p-3 text-xs text-amber-800 dark:text-amber-300"><strong>Live transcript:</strong> {interimText}</div>}
               <textarea rows={3} value={activeMinute.discussions || ''} onChange={(e) => setActiveMinute({ ...activeMinute, discussions: e.target.value })} placeholder="Key discussions..." className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 p-2.5" />
             </div>
             <textarea rows={2} value={activeMinute.decisions || ''} onChange={(e) => setActiveMinute({ ...activeMinute, decisions: e.target.value })} placeholder="Decisions & Resolutions..." className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 p-2.5" />
