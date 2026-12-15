@@ -763,8 +763,9 @@ export default function App() {
     await loadWorkspace(currentUser);
   };
 
-  const handleSaveNote = async (note: Partial<SecretaryNote>) => {
-    if (!workspace.church || !currentUser) return;
+  const handleSaveNote = async (note: Partial<SecretaryNote>): Promise<SecretaryNote | void> => {
+    if (!workspace.church || !currentUser) throw new Error('Your church workspace is not ready. Please try again.');
+    if (!note.title?.trim()) throw new Error('Enter a note title before saving.');
     const now = new Date().toISOString();
     const id = note.id || `note_${crypto.randomUUID()}`;
     const baseVersion = note.id ? note.version || 1 : undefined;
@@ -773,11 +774,11 @@ export default function App() {
       churchId: workspace.church.id,
       authorUserId: currentUser.id,
       folder: note.folder || 'General',
-      title: note.title || 'Untitled Note',
+      title: note.title.trim(),
       content: note.content || '',
       pinned: Boolean(note.pinned),
       linkedMeetingId: note.linkedMeetingId || '',
-      history: [{ timestamp: now, summary: 'Saved' }],
+      history: [...(note.history || []), { timestamp: now, summary: 'Saved' }],
       version: (note.version || 0) + 1,
       createdAt: note.createdAt || now,
       updatedAt: now,
@@ -785,18 +786,56 @@ export default function App() {
       ...(baseVersion !== undefined ? { baseVersion } : {}),
     };
 
+    const nextNotes = workspace.secretaryNotes.some((n) => n.id === id)
+      ? workspace.secretaryNotes.map((n) => (n.id === id ? fullNote : n))
+      : [fullNote, ...workspace.secretaryNotes];
+    const nextWorkspace = { ...workspace, secretaryNotes: nextNotes };
+
+    // Persist locally first so the note is safe even if the network is slow or unavailable.
+    setWorkspace(nextWorkspace);
+    await saveWorkspaceCache(`${currentUser.id}_${currentUser.churchId || 'platform'}`, nextWorkspace);
+
+    const queueItem = {
+      id: `sq_${crypto.randomUUID()}`,
+      churchId: workspace.church.id,
+      entityType: 'secretary_note' as const,
+      entityId: id,
+      operation: 'upsert' as const,
+      payload: fullNote,
+      version: fullNote.version,
+      queuedAt: now,
+      status: 'pending' as const,
+    };
+
     if (isOffline) {
-      const nextNotes = workspace.secretaryNotes.some((n) => n.id === id)
-        ? workspace.secretaryNotes.map((n) => (n.id === id ? fullNote : n))
-        : [fullNote, ...workspace.secretaryNotes];
-      await persistOfflineState(
-        { ...workspace, secretaryNotes: nextNotes },
-        { id: `sq_${crypto.randomUUID()}`, churchId: workspace.church.id, entityType: 'secretary_note', entityId: id, operation: 'upsert', payload: fullNote, version: fullNote.version, queuedAt: now, status: 'pending' }
-      );
-      return;
+      await enqueueSyncMutation(queueItem);
+      await refreshQueueState(currentUser.churchId);
+      return fullNote;
     }
-    await apiRequest('/api/secretary/notes', { method: 'POST', body: JSON.stringify(fullNote) });
-    await loadWorkspace(currentUser);
+
+    try {
+      await apiRequest('/api/secretary/notes', { method: 'POST', body: JSON.stringify(fullNote) });
+      const syncedNote = { ...fullNote, syncStatus: 'synced' as const };
+      setWorkspace((current) => ({
+        ...current,
+        secretaryNotes: current.secretaryNotes.map((item) => item.id === id ? syncedNote : item),
+      }));
+      await saveWorkspaceCache(`${currentUser.id}_${currentUser.churchId || 'platform'}`, {
+        ...nextWorkspace,
+        secretaryNotes: nextWorkspace.secretaryNotes.map((item) => item.id === id ? syncedNote : item),
+      });
+      return syncedNote;
+    } catch {
+      // Keep the locally saved note and queue it for retry instead of losing the user's work.
+      const pendingNote = { ...fullNote, syncStatus: 'pending' as const };
+      await enqueueSyncMutation({ ...queueItem, payload: pendingNote });
+      await refreshQueueState(currentUser.churchId);
+      setWorkspace((current) => ({
+        ...current,
+        secretaryNotes: current.secretaryNotes.map((item) => item.id === id ? pendingNote : item),
+      }));
+      return pendingNote;
+    }
   };
 
   const handleCreateAnnouncement = async (data: Partial<Announcement>) => {
