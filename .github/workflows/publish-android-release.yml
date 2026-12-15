@@ -1,0 +1,48 @@
+name: Publish Android APK to GitHub Release
+
+on:
+  workflow_run:
+    workflows: ["Android APK Release Build"]
+    types: [completed]
+    branches: ["repair/all-reported-issues-20261215"]
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish-apk:
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download APK from the successful Android build
+        uses: actions/download-artifact@v4
+        with:
+          name: Ecclesia-Register-Android-APK
+          path: release
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          run-id: ${{ github.event.workflow_run.id }}
+
+      - name: Verify APK exists
+        shell: bash
+        run: |
+          set -euo pipefail
+          find release -maxdepth 3 -type f -name '*.apk' -print
+          test -n "$(find release -maxdepth 3 -type f -name '*.apk' -print -quit)"
+
+      - name: Publish public APK release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ecclesia-android-build-${{ github.event.workflow_run.run_number }}
+          name: Ecclesia Register Android APK (Build ${{ github.event.workflow_run.run_number }})
+          body: |
+            Automated Android APK release from the successful Ecclesia Register build.
+
+            Build commit: ${{ github.event.workflow_run.head_sha }}
+
+            Install the APK on your Android device. Keep this release tag to identify this exact build.
+          files: release/**/*.apk
+          draft: false
+          prerelease: false
+          fail_on_unmatched_files: true
