@@ -164,8 +164,9 @@ Biblica® Open Asante Twi Contemporary Bible™
 Copyright © 1996, 2020 by Biblica, Inc.
 Original work by Biblica, Inc. is available for free at www.biblica.com and open.bible.
 Source: https://ebible.org/find/details.php?id=twiasante
-This work is made available under the Creative Commons Attribution-ShareAlike 4.0 International License (CC BY-SA 4.0).
-The bundled source text is distributed unmodified. If a future revision adapts or changes the translation, the changes must be clearly identified, the Biblica trademark must be removed from the derivative, and the adapted text must remain available under CC BY-SA 4.0.
+This work is made available under the Creative Commons Attribution-ShareAlike 4.0 International License (CC BY-SA 4.0): https://creativecommons.org/licenses/by-sa/4.0/
+The source USFM structure is converted to a JSON book/chapter/verse format for offline app use. The scripture wording is not intentionally rewritten; USFM formatting, section headings, and footnote/cross-reference markup are omitted from the reader data.
+If a future revision adapts or changes the translation wording, the changes must be clearly identified, the Biblica trademark must be removed from the derivative, and the adapted text must remain available under CC BY-SA 4.0.
 """
     (OUT / "ATTRIBUTION.txt").write_text(attribution, encoding="utf-8")
     print("Offline Bible corpus preparation completed.", flush=True)
