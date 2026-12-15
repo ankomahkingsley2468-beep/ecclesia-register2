@@ -375,6 +375,78 @@ export const DEFAULT_BIBLE_TRANSLATIONS: BibleTranslation[] = [
   },
 ];
 
+
+export interface BibleCompletenessReport {
+  totalBooks: number;
+  presentBooks: number;
+  missingBooks: string[];
+  missingChapters: string[];
+  chaptersWithVerseGaps: string[];
+  duplicateBooks: string[];
+  isStructurallyComplete: boolean;
+}
+
+// Canonical Protestant 66-book structure. This checks book/chapter coverage and
+// verse-number continuity; it does not replace source-level verse-count/licensing verification.
+export const CANONICAL_BIBLE_CHAPTERS: ReadonlyArray<readonly [string, number]> = [
+  ['Genesis', 50], ['Exodus', 40], ['Leviticus', 27], ['Numbers', 36], ['Deuteronomy', 34],
+  ['Joshua', 24], ['Judges', 21], ['Ruth', 4], ['1 Samuel', 31], ['2 Samuel', 24],
+  ['1 Kings', 22], ['2 Kings', 25], ['1 Chronicles', 29], ['2 Chronicles', 36], ['Ezra', 10],
+  ['Nehemiah', 13], ['Esther', 10], ['Job', 42], ['Psalms', 150], ['Proverbs', 31],
+  ['Ecclesiastes', 12], ['Song of Solomon', 8], ['Isaiah', 66], ['Jeremiah', 52],
+  ['Lamentations', 5], ['Ezekiel', 48], ['Daniel', 12], ['Hosea', 14], ['Joel', 3],
+  ['Amos', 9], ['Obadiah', 1], ['Jonah', 4], ['Micah', 7], ['Nahum', 3],
+  ['Habakkuk', 3], ['Zephaniah', 3], ['Haggai', 2], ['Zechariah', 14], ['Malachi', 4],
+  ['Matthew', 28], ['Mark', 16], ['Luke', 24], ['John', 21], ['Acts', 28],
+  ['Romans', 16], ['1 Corinthians', 16], ['2 Corinthians', 13], ['Galatians', 6],
+  ['Ephesians', 6], ['Philippians', 4], ['Colossians', 4], ['1 Thessalonians', 5],
+  ['2 Thessalonians', 3], ['1 Timothy', 6], ['2 Timothy', 4], ['Titus', 3],
+  ['Philemon', 1], ['Hebrews', 13], ['James', 5], ['1 Peter', 5], ['2 Peter', 3],
+  ['1 John', 5], ['2 John', 1], ['3 John', 1], ['Jude', 1], ['Revelation', 22],
+];
+
+export function auditBibleCompleteness(translation: BibleTranslation): BibleCompletenessReport {
+  const byName = new Map<string, BibleBook[]>();
+  for (const book of translation.books) {
+    const key = book.name.trim().toLocaleLowerCase();
+    byName.set(key, [...(byName.get(key) || []), book]);
+  }
+  const missingBooks: string[] = [];
+  const missingChapters: string[] = [];
+  const chaptersWithVerseGaps: string[] = [];
+  for (const [name, chapterCount] of CANONICAL_BIBLE_CHAPTERS) {
+    const matches = byName.get(name.toLocaleLowerCase()) || [];
+    if (matches.length === 0) {
+      missingBooks.push(name);
+      continue;
+    }
+    const book = matches[0];
+    const chapterMap = new Map(book.chapters.map((chapter) => [chapter.chapter, chapter]));
+    for (let chapterNumber = 1; chapterNumber <= chapterCount; chapterNumber += 1) {
+      const chapter = chapterMap.get(chapterNumber);
+      if (!chapter) {
+        missingChapters.push(name + ' ' + chapterNumber);
+        continue;
+      }
+      const verseNumbers = [...new Set(chapter.verses.map((verse) => verse.verse))].sort((a, b) => a - b);
+      if (verseNumbers.length === 0 || verseNumbers.some((verse, index) => verse !== index + 1)) {
+        chaptersWithVerseGaps.push(name + ' ' + chapterNumber);
+      }
+    }
+  }
+  const duplicateBooks = [...byName.entries()].filter(([, books]) => books.length > 1).map(([, books]) => books[0].name);
+  const presentBooks = CANONICAL_BIBLE_CHAPTERS.length - missingBooks.length;
+  return {
+    totalBooks: CANONICAL_BIBLE_CHAPTERS.length,
+    presentBooks,
+    missingBooks,
+    missingChapters,
+    chaptersWithVerseGaps,
+    duplicateBooks,
+    isStructurallyComplete: missingBooks.length === 0 && missingChapters.length === 0 && chaptersWithVerseGaps.length === 0 && duplicateBooks.length === 0,
+  };
+}
+
 export function searchBibleVerses(
   translation: BibleTranslation,
   query: string

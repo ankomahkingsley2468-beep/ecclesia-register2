@@ -177,16 +177,20 @@ export const ChurchLogoModal: React.FC<ChurchLogoModalProps> = ({
   };
 
   const handleSave = async () => {
+    if (saving) return;
+    setError('');
     setSaving(true);
     try {
       let finalDataUrl = sourceImg;
       if (canvasRef.current && sourceImg) {
-        finalDataUrl = canvasRef.current.toDataURL('image/png', 0.9);
+        // A small optimized JPEG keeps the JSON settings request comfortably below
+        // server/body limits and reduces upload time on slower mobile connections.
+        finalDataUrl = canvasRef.current.toDataURL('image/jpeg', 0.82);
       }
       await onSave(finalDataUrl);
       onClose();
     } catch (err: any) {
-      setError(err?.message || 'Failed to save church logo.');
+      setError(err?.message || 'Failed to save church logo. Your existing logo has been kept; please retry.');
     } finally {
       setSaving(false);
     }

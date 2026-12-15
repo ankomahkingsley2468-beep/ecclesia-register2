@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { BookOpen, Bookmark, Copy, Search, SplitSquareHorizontal, Upload } from 'lucide-react';
-import { DEFAULT_BIBLE_TRANSLATIONS, searchBibleVerses, type BibleTranslation } from '../data/bibleData';
+import { auditBibleCompleteness, DEFAULT_BIBLE_TRANSLATIONS, searchBibleVerses, type BibleTranslation } from '../data/bibleData';
 import type { BibleBookmark, BibleNote } from '../types/church';
 
 interface OfflineBibleModuleProps {
@@ -49,6 +49,7 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
 
   const primaryTrans = translations.find((t) => t.id === translationId) || translations[0];
   const compareTrans = translations.find((t) => t.id === compareTranslationId) || translations[1] || translations[0];
+  const completeness = useMemo(() => auditBibleCompleteness(primaryTrans), [primaryTrans]);
 
   const visibleBooks = useMemo(
     () => primaryTrans.books.filter((b) => testamentFilter === 'All' || b.testament === testamentFilter),
@@ -96,8 +97,16 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
         <div>
           <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">Offline Holy Bible Library</h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            100% offline-ready · {primaryTrans.licenseNote}
+            {completeness.isStructurallyComplete
+              ? '66-book structure verified · '
+              : 'INCOMPLETE CONTENT · ' + completeness.presentBooks + '/66 books present · '}
+            {primaryTrans.licenseNote}
           </p>
+          {!completeness.isStructurallyComplete && (
+            <div role="status" className="mt-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+              This translation is not a complete Bible yet. Missing {completeness.missingBooks.length} books and {completeness.missingChapters.length} chapters; {completeness.chaptersWithVerseGaps.length} chapters have missing or non-contiguous verse numbering. Do not treat this edition as complete.
+            </div>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <button

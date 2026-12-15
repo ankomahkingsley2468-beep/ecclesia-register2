@@ -259,14 +259,15 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
     }));
   };
 
-  const handleInstallModel = async (id: string) => {
+  const handleInstallModel = async (id: string, forceAndroidRedownload = false) => {
     setSpeechNotice('');
     setFeedback('');
     const bridge = typeof window !== 'undefined' ? window.ecclesiaDesktop : undefined;
     if (isAndroidNative) {
       setDownloadingModelId(id);
+      setDownloadPercent(0);
       try {
-        const result = await downloadAndroidSpeechModel(id);
+        const result = await downloadAndroidSpeechModel(id, (percent) => setDownloadPercent(percent), forceAndroidRedownload);
         if (!result.ok) setSpeechNotice(result.error || `Failed to download ${id}.`);
         else {
           setSelectedModelId(id);
@@ -276,6 +277,7 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
         setSpeechNotice(err?.message || 'Unexpected Android model download error.');
       } finally {
         setDownloadingModelId(null);
+        setDownloadPercent(0);
         const status = getAndroidSpeechModelStatus();
         if (status) setAndroidModelStatus(status);
       }
@@ -693,7 +695,7 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
               </div>
             </div>
             {(isDesktop || isAndroidNative) && (
-              <span className={`px-2.5 py-1 rounded-full text-[11px] font-semibold ${desktopBinaryReady ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300'}`}>
+              <span className={`px-2.5 py-1 rounded-full text-[11px] font-semibold ${(isAndroidNative ? androidModelStatus.engineReady : desktopBinaryReady) ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300'}`}>
                 {isAndroidNative ? (androidModelStatus.engineReady ? 'Android Whisper Engine Ready' : 'Android Whisper Engine Unavailable') : (desktopBinaryReady ? 'whisper-cli Engine Ready' : 'whisper-cli Binary Missing')}
               </span>
             )}
@@ -717,7 +719,7 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
                     {verified && <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />}
                   </div>
                   <div className="text-slate-500 tabular-nums">
-                    {liveDesktop?.sizeLabel || (isAndroidNative ? ({ 'whisper-tiny-q5': '75 MB', 'whisper-base-en': '142 MB', 'whisper-small-multi': '466 MB' } as Record<string, string>)[m.id] : m.sizeLabel)} · {m.ramEstimate} · CPU-ready
+                    {liveDesktop?.sizeLabel || m.sizeLabel} · {m.ramEstimate} · CPU-ready
                   </div>
                   <div className="text-slate-600 dark:text-slate-300">{m.languages}</div>
                   <p className="text-slate-500">{m.notes}</p>
@@ -735,14 +737,18 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
                     <button type="button" onClick={() => setSelectedModelId(m.id)} className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 font-medium">
                       {selectedModelId === m.id ? 'Selected' : 'Select'}
                     </button>
-                    {!installed ? (
+                    {(!installed || isAndroidNative) ? (
                       <button
                         type="button"
                         disabled={Boolean(downloadingModelId)}
-                        onClick={() => handleInstallModel(m.id)}
+                        onClick={() => handleInstallModel(m.id, isAndroidNative && installed)}
                         className="px-3 py-1.5 rounded font-semibold bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 disabled:opacity-40"
                       >
-                        {isDownloadingThis ? `${downloadPercent}%` : `Download (${liveDesktop?.sizeLabel || m.sizeLabel})`}
+                        {isDownloadingThis
+                          ? `Downloading ${downloadPercent}%`
+                          : installed && isAndroidNative
+                          ? `Download again (${m.sizeLabel})`
+                          : `Download (${liveDesktop?.sizeLabel || m.sizeLabel})`}
                       </button>
                     ) : (
                       <>

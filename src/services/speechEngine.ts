@@ -19,26 +19,26 @@ export interface VoiceModelOption {
 export const WHISPER_MODEL_OPTIONS: VoiceModelOption[] = [
   {
     id: 'whisper-tiny-q5',
-    name: 'Whisper Tiny (Quantized Q5_1)',
-    sizeLabel: '32 MB',
+    name: 'Whisper Tiny (Multilingual)',
+    sizeLabel: '75 MB',
     ramEstimate: '~250 MB RAM',
     cpuCompatible: true,
-    languages: 'English (Fast)',
+    languages: 'Multilingual (English fast; other languages supported)',
     notes: 'Recommended for low-resource Windows laptops (8 GB RAM, integrated graphics) and budget Android phones.',
   },
   {
     id: 'whisper-base-en',
-    name: 'Whisper Base (English)',
-    sizeLabel: '148 MB',
+    name: 'Whisper Base (Multilingual)',
+    sizeLabel: '142 MiB',
     ramEstimate: '~450 MB RAM',
     cpuCompatible: true,
-    languages: 'English (Standard & Ghanaian Accent)',
+    languages: 'Multilingual (English recommended)',
     notes: 'Balanced speed and accuracy for church council minutes and sermon notes.',
   },
   {
     id: 'whisper-small-multi',
-    name: 'Whisper Small (Quantized Q5_1 Multilingual)',
-    sizeLabel: '190 MB',
+    name: 'Whisper Small (Multilingual)',
+    sizeLabel: '466 MiB',
     ramEstimate: '~850 MB RAM',
     cpuCompatible: true,
     languages: 'Multilingual (Experimental Akan/Twi phonetic fallback)',
@@ -53,12 +53,15 @@ declare global {
     EcclesiaSpeech?: {
       getModelStatus: () => string;
       downloadModel: (modelId: string) => void;
+      redownloadModel?: (modelId: string) => void;
       transcribeWav: (audioBase64: string, modelId: string, language: string, requestId: string) => void;
       startRecording: (requestId: string, modelId: string, language: string) => void;
       stopRecording: (requestId: string) => void;
     };
     __ecclesiaSpeechModelResult?: (payload: string) => void;
+    __ecclesiaSpeechModelProgress?: (payload: string) => void;
     __ecclesiaSpeechResult?: (payload: string) => void;
+    __ecclesiaSpeechPartial?: (payload: string) => void;
     __ecclesiaSpeechCaptureState?: (payload: string) => void;
   }
 }
@@ -72,7 +75,9 @@ const androidModelIds: Record<string, string> = {
   'whisper-small': 'whisper-small',
 };
 const androidModelWaiters = new Map<string, (result: { ok: boolean; error?: string }) => void>();
+const androidModelProgressWaiters = new Map<string, (percent: number) => void>();
 const androidTranscriptionWaiters = new Map<string, (result: { ok: boolean; transcript?: string; error?: string }) => void>();
+const androidPartialWaiters = new Map<string, (transcript: string) => void>();
 const androidCaptureStateWaiters = new Map<string, (result: { ok: boolean; error?: string }) => void>();
 let androidRequestCounter = 0;
 
@@ -84,11 +89,23 @@ if (typeof window !== 'undefined') {
       if (resolve) { androidModelWaiters.delete(result.modelId); resolve({ ok: result.ok, error: result.error }); }
     } catch { /* ignore malformed native callback */ }
   };
+  window.__ecclesiaSpeechModelProgress = (raw) => {
+    try {
+      const result = JSON.parse(raw) as { modelId: string; percent: number };
+      androidModelProgressWaiters.get(result.modelId)?.(Math.max(0, Math.min(100, result.percent)));
+    } catch { /* ignore malformed native callback */ }
+  };
   window.__ecclesiaSpeechCaptureState = (raw) => {
     try {
       const result = JSON.parse(raw) as { requestId: string; ok: boolean; error?: string };
       const resolve = androidCaptureStateWaiters.get(result.requestId);
       if (resolve) { androidCaptureStateWaiters.delete(result.requestId); resolve(result); }
+    } catch { /* ignore malformed native callback */ }
+  };
+  window.__ecclesiaSpeechPartial = (raw) => {
+    try {
+      const result = JSON.parse(raw) as { requestId: string; transcript?: string };
+      if (result.transcript) androidPartialWaiters.get(result.requestId)?.(result.transcript);
     } catch { /* ignore malformed native callback */ }
   };
   window.__ecclesiaSpeechResult = (raw) => {
@@ -114,13 +131,29 @@ export function getAndroidSpeechModelStatus(): (Record<string, boolean> & { engi
   catch { return null; }
 }
 
-export async function downloadAndroidSpeechModel(optionId: string): Promise<{ ok: boolean; error?: string }> {
+export async function downloadAndroidSpeechModel(optionId: string, onProgress?: (percent: number) => void, force = false): Promise<{ ok: boolean; error?: string }> {
   const bridge = window.EcclesiaSpeech;
   const modelId = androidModelIds[optionId];
   if (!bridge || !modelId) return { ok: false, error: 'Android speech model download is unavailable.' };
   return new Promise((resolve) => {
-    androidModelWaiters.set(modelId, resolve);
-    bridge.downloadModel(modelId);
+    let settled = false;
+    const finish = (result: { ok: boolean; error?: string }) => {
+      if (settled) return;
+      settled = true;
+      androidModelWaiters.delete(modelId);
+      androidModelProgressWaiters.delete(modelId);
+      clearTimeout(timeout);
+      resolve(result);
+    };
+    const timeout = setTimeout(() => finish({ ok: false, error: 'Model download timed out. Check your connection and try again.' }), 30 * 60 * 1000);
+    androidModelWaiters.set(modelId, finish);
+    if (onProgress) androidModelProgressWaiters.set(modelId, onProgress);
+    try {
+      if (force && bridge.redownloadModel) bridge.redownloadModel(modelId);
+      else bridge.downloadModel(modelId);
+    } catch (error) {
+      finish({ ok: false, error: error instanceof Error ? error.message : 'Could not start model download.' });
+    }
   });
 }
 
@@ -323,7 +356,9 @@ export function startLiveDictation(opts: {
     let ended = false;
     const finish = () => { if (!ended) { ended = true; opts.onEnd(); } };
 
+    androidPartialWaiters.set(requestId, (transcript) => opts.onTranscript(transcript, false));
     androidTranscriptionWaiters.set(requestId, (result) => {
+      androidPartialWaiters.delete(requestId);
       if (result.ok && result.transcript?.trim()) opts.onTranscript(result.transcript.trim(), true);
       else opts.onError(result.error || 'No recognizable speech was detected.');
       finish();
@@ -334,6 +369,7 @@ export function startLiveDictation(opts: {
         await ensureAndroidModel(nativeModelId);
         if (stopped) {
           androidTranscriptionWaiters.delete(requestId);
+          androidPartialWaiters.delete(requestId);
           finish();
           return;
         }
@@ -352,6 +388,7 @@ export function startLiveDictation(opts: {
       } catch (error) {
         androidCaptureStateWaiters.delete(requestId);
         androidTranscriptionWaiters.delete(requestId);
+        androidPartialWaiters.delete(requestId);
         opts.onError(error instanceof Error ? error.message : 'Could not start native offline dictation.');
         finish();
       }
