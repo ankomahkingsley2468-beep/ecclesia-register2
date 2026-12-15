@@ -66,11 +66,13 @@ def clean_verse(value: str) -> str:
     value = re.sub(r"\\fig\b.*?\\fig\*", " ", value, flags=re.S)
     value = HEADING.sub(" ", value)
     value = re.sub(r"\\w\s+([^|\\]+)\|[^\\]*\\w\*", r"\1", value)
-    value = re.sub(r"\\zaln-[se]\b[^\\]*", " ", value)
-    value = re.sub(r"\\k-[se]\b[^\\]*", " ", value)
-    value = re.sub(r"\\qt-[se]\b[^\\]*", " ", value)
+    value = re.sub(r"\\zaln-[se]\b", " ", value)
+    value = re.sub(r"\\k-[se]\b", " ", value)
+    value = re.sub(r"\\qt-[se]\b", " ", value)
+    # Remove character/style markers only; never consume the scripture text after them.
     value = re.sub(r"\\[a-zA-Z][a-zA-Z0-9-]*\*", " ", value)
-    value = re.sub(r"\\[a-zA-Z][a-zA-Z0-9-]*(?:\s+[^\\\n]*)?", " ", value)
+    value = re.sub(r"\\[a-zA-Z][a-zA-Z0-9-]*", " ", value)
+    value = re.sub(r"\\[+]", " ", value)
     value = value.replace("~", " ").replace("|", " ")
     value = SPACE.sub(" ", value).strip(" \t\r\n,;")
     return value
