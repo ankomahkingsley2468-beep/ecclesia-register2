@@ -127,7 +127,7 @@ export const AuthOnboardingView: React.FC<AuthOnboardingViewProps> = ({
         <header className="flex items-center justify-between gap-8 px-6 lg:px-10 py-4 border-b border-white/10 bg-slate-950/70 backdrop-blur-md">
           <div className="flex items-center gap-3">
             <span className="text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0 flex items-center gap-2">
-              <Sparkles className="w-5 h-5 text-amber-400" />
+              <img src="/ecclesia-unity-icon.svg" alt="" className="w-9 h-9 rounded-lg border border-amber-400/50" />
               Ecclesia Register
             </span>
             <span className="hidden sm:inline-block text-[11px] font-mono px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
