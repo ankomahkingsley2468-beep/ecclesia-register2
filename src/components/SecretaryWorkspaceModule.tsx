@@ -259,7 +259,7 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
     }));
   };
 
-  const handleInstallModel = async (id: string) => {
+  const handleInstallModel = async (id: string, forceAndroidRedownload = false) => {
     setSpeechNotice('');
     setFeedback('');
     const bridge = typeof window !== 'undefined' ? window.ecclesiaDesktop : undefined;
@@ -267,7 +267,7 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
       setDownloadingModelId(id);
       setDownloadPercent(0);
       try {
-        const result = await downloadAndroidSpeechModel(id, (percent) => setDownloadPercent(percent));
+        const result = await downloadAndroidSpeechModel(id, (percent) => setDownloadPercent(percent), forceAndroidRedownload);
         if (!result.ok) setSpeechNotice(result.error || `Failed to download ${id}.`);
         else {
           setSelectedModelId(id);
@@ -737,14 +737,18 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
                     <button type="button" onClick={() => setSelectedModelId(m.id)} className="px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 font-medium">
                       {selectedModelId === m.id ? 'Selected' : 'Select'}
                     </button>
-                    {!installed ? (
+                    {(!installed || isAndroidNative) ? (
                       <button
                         type="button"
                         disabled={Boolean(downloadingModelId)}
-                        onClick={() => handleInstallModel(m.id)}
+                        onClick={() => handleInstallModel(m.id, isAndroidNative && installed)}
                         className="px-3 py-1.5 rounded font-semibold bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 disabled:opacity-40"
                       >
-                        {isDownloadingThis ? `Downloading ${downloadPercent}%` : `Download (${liveDesktop?.sizeLabel || m.sizeLabel})`}
+                        {isDownloadingThis
+                          ? `Downloading ${downloadPercent}%`
+                          : installed && isAndroidNative
+                          ? `Download again (${m.sizeLabel})`
+                          : `Download (${liveDesktop?.sizeLabel || m.sizeLabel})`}
                       </button>
                     ) : (
                       <>
