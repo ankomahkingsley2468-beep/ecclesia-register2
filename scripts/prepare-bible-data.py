@@ -45,7 +45,7 @@ SOURCES = [
      "Public Domain"),
     ("BBE", "Bible in Basic English (BBE)", "English",
      "https://ebible.org/Scriptures/engBBE_usfm.zip",
-     "77b2af3416935a3c246a5569923af0a8038bb4644152c06e82c44a759247e375",
+     "ee705a2e796d3bb1f607b19dcda12df0217506c8f6e955b797e46358b1b4bb0c",
      "Public Domain"),
     ("TWI_ASANTE", "Biblica Open Asante Twi Contemporary Bible", "Akan / Asante Twi",
      "https://ebible.org/Scriptures/twiasante_usfm.zip",
