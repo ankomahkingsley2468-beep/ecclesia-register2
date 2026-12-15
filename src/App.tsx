@@ -807,35 +807,13 @@ export default function App() {
       status: 'pending' as const,
     };
 
-    if (isOffline) {
-      await enqueueSyncMutation(queueItem);
-      await refreshQueueState(currentUser.churchId);
-      return fullNote;
+    await enqueueSyncMutation(queueItem);
+    await refreshQueueState(currentUser.churchId);
+    if (!isOffline) {
+      // The durable local queue is the source of truth; sync runs in the background.
+      void syncNow().catch(() => {});
     }
-
-    try {
-      await apiRequest('/api/secretary/notes', { method: 'POST', body: JSON.stringify(fullNote) });
-      const syncedNote = { ...fullNote, syncStatus: 'synced' as const };
-      setWorkspace((current) => ({
-        ...current,
-        secretaryNotes: current.secretaryNotes.map((item) => item.id === id ? syncedNote : item),
-      }));
-      await saveWorkspaceCache(`${currentUser.id}_${currentUser.churchId || 'platform'}`, {
-        ...nextWorkspace,
-        secretaryNotes: nextWorkspace.secretaryNotes.map((item) => item.id === id ? syncedNote : item),
-      });
-      return syncedNote;
-    } catch {
-      // Keep the locally saved note and queue it for retry instead of losing the user's work.
-      const pendingNote = { ...fullNote, syncStatus: 'pending' as const };
-      await enqueueSyncMutation({ ...queueItem, payload: pendingNote });
-      await refreshQueueState(currentUser.churchId);
-      setWorkspace((current) => ({
-        ...current,
-        secretaryNotes: current.secretaryNotes.map((item) => item.id === id ? pendingNote : item),
-      }));
-      return pendingNote;
-    }
+    return fullNote;
   };
 
   const handleCreateAnnouncement = async (data: Partial<Announcement>) => {
@@ -1510,33 +1488,13 @@ export default function App() {
                       queuedAt: now,
                       status: 'pending' as const,
                     };
-                    if (isOffline) {
-                      await enqueueSyncMutation(queueItem);
-                      await refreshQueueState(currentUser.churchId);
-                      return fullMin;
+                    await enqueueSyncMutation(queueItem);
+                    await refreshQueueState(currentUser.churchId);
+                    if (!isOffline) {
+                      // Queue first, then let the normal sync worker upload without blocking the editor.
+                      void syncNow().catch(() => {});
                     }
-                    try {
-                      await apiRequest('/api/secretary/minutes', { method: 'POST', body: JSON.stringify(fullMin) });
-                      const syncedMinute = { ...fullMin, syncStatus: 'synced' as const };
-                      setWorkspace((current) => ({
-                        ...current,
-                        meetingMinutes: current.meetingMinutes.map((item) => item.id === id ? syncedMinute : item),
-                      }));
-                      await saveWorkspaceCache(`${currentUser.id}_${currentUser.churchId || 'platform'}`, {
-                        ...nextWorkspace,
-                        meetingMinutes: nextWorkspace.meetingMinutes.map((item) => item.id === id ? syncedMinute : item),
-                      });
-                      return syncedMinute;
-                    } catch {
-                      const pendingMinute = { ...fullMin, syncStatus: 'pending' as const };
-                      await enqueueSyncMutation({ ...queueItem, payload: pendingMinute });
-                      await refreshQueueState(currentUser.churchId);
-                      setWorkspace((current) => ({
-                        ...current,
-                        meetingMinutes: current.meetingMinutes.map((item) => item.id === id ? pendingMinute : item),
-                      }));
-                      return pendingMinute;
-                    }
+                    return fullMin;
                   }}
                   onApproveMinute={async (id) => {
                     await apiRequest(`/api/secretary/minutes/${id}/approve`, { method: 'PATCH' });
