@@ -133,6 +133,45 @@ class SpeechNativeBridge(
                 }
                 notifyCaptureState(requestId, true, null)
                 captureStarted = true
+
+                // Whisper is not a token-streaming recognizer. Process short microphone
+                // windows while recording so the UI can show incremental local results.
+                val partialWorker = Thread {
+                    var processedBytes = 0
+                    while (true) {
+                        try { Thread.sleep(1000) } catch (_: InterruptedException) { break }
+                        val snapshot = synchronized(session.pcm) { session.pcm.toByteArray() }
+                        val newBytes = snapshot.size - processedBytes
+                        val shouldFlush = session.stopRequested && newBytes >= sampleRate * 2 * 2
+                        if (newBytes >= sampleRate * 2 * 4 || shouldFlush) {
+                            val startByte = maxOf(0, processedBytes - sampleRate * 2) // one-second overlap
+                            val chunk = snapshot.copyOfRange(startByte, snapshot.size)
+                            if (chunk.size >= sampleRate * 2 * 2) {
+                                val partialWav = File(activity.cacheDir, "native-partial-$requestId-$processedBytes.wav")
+                                try {
+                                    writePcmWav(partialWav, chunk)
+                                    val partial = nativeTranscribe(
+                                        File(modelDir, "$modelId.bin").absolutePath,
+                                        partialWav.absolutePath,
+                                        language,
+                                        2
+                                    )
+                                    if (!partial.startsWith("ERROR:") && partial.isNotBlank()) {
+                                        notifyPartial(requestId, partial.trim())
+                                    }
+                                } catch (_: Exception) {
+                                    // A partial window must never interrupt the main recording.
+                                } finally {
+                                    partialWav.delete()
+                                }
+                            }
+                            processedBytes = snapshot.size
+                        }
+                        if (session.stopRequested) break
+                    }
+                }
+                partialWorker.start()
+
                 val buffer = ByteArray(8192)
                 while (!session.stopRequested) {
                     val count = recorder.read(buffer, 0, buffer.size, AudioRecord.READ_BLOCKING)
@@ -151,6 +190,7 @@ class SpeechNativeBridge(
                 try {
                     if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) recorder.stop()
                 } catch (_: IllegalStateException) { /* stopRecording may already have stopped the recorder */ }
+                partialWorker.join()
                 val pcmBytes = synchronized(session.pcm) { session.pcm.toByteArray() }
                 if (pcmBytes.isEmpty()) throw IllegalStateException("No audio samples were captured.")
                 val wav = File(activity.cacheDir, "native-speech-$requestId.wav")
@@ -216,6 +256,11 @@ class SpeechNativeBridge(
         }
     }
 
+    private fun notifyPartial(requestId: String, transcript: String) {
+        val payload = JSONObject().put("requestId", requestId).put("transcript", transcript)
+        notifyJs("window.__ecclesiaSpeechPartial", payload)
+    }
+
     private fun notifyCaptureState(requestId: String, ok: Boolean, error: String?) {
         val payload = JSONObject().put("requestId", requestId).put("ok", ok)
         if (error != null) payload.put("error", error)
@@ -240,6 +285,15 @@ class SpeechNativeBridge(
 
     @JavascriptInterface
     fun downloadModel(modelId: String) {
+        startModelDownload(modelId, force = false)
+    }
+
+    @JavascriptInterface
+    fun redownloadModel(modelId: String) {
+        startModelDownload(modelId, force = true)
+    }
+
+    private fun startModelDownload(modelId: String, force: Boolean) {
         val spec = models[modelId]
         if (spec == null) {
             notifyModel(modelId, false, "Unknown speech model.")
@@ -254,7 +308,7 @@ class SpeechNativeBridge(
             val target = File(modelDir, "$modelId.bin")
             val temp = File(modelDir, "$modelId.download")
             try {
-                if (isVerifiedModel(target, spec)) {
+                if (!force && isVerifiedModel(target, spec)) {
                     notifyModel(modelId, true, null)
                     return@Thread
                 }
@@ -271,6 +325,7 @@ class SpeechNativeBridge(
 
                     val digest = MessageDigest.getInstance("SHA-256")
                     var total = 0L
+                    var lastProgress = -1
                     body.byteStream().use { input ->
                         temp.outputStream().buffered().use { output ->
                             val buffer = ByteArray(1024 * 1024)
@@ -278,6 +333,11 @@ class SpeechNativeBridge(
                                 val count = input.read(buffer)
                                 if (count < 0) break
                                 total += count
+                                val percent = ((total * 100L) / spec.bytes).toInt().coerceIn(0, 100)
+                                if (percent != lastProgress) {
+                                    lastProgress = percent
+                                    notifyModelProgress(modelId, percent)
+                                }
                                 if (total > spec.bytes) {
                                     throw IllegalStateException("Downloaded model is larger than expected.")
                                 }
@@ -363,6 +423,11 @@ class SpeechNativeBridge(
             file.delete()
             false
         }
+    }
+
+    private fun notifyModelProgress(modelId: String, percent: Int) {
+        val payload = JSONObject().put("modelId", modelId).put("percent", percent)
+        notifyJs("window.__ecclesiaSpeechModelProgress", payload)
     }
 
     private fun notifyModel(modelId: String, ok: Boolean, error: String?) {
