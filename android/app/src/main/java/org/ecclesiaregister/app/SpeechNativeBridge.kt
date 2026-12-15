@@ -133,6 +133,45 @@ class SpeechNativeBridge(
                 }
                 notifyCaptureState(requestId, true, null)
                 captureStarted = true
+
+                // Whisper is not a token-streaming recognizer. Process short microphone
+                // windows while recording so the UI can show incremental local results.
+                val partialWorker = Thread {
+                    var processedBytes = 0
+                    while (true) {
+                        try { Thread.sleep(1500) } catch (_: InterruptedException) { break }
+                        val snapshot = synchronized(session.pcm) { session.pcm.toByteArray() }
+                        val newBytes = snapshot.size - processedBytes
+                        val shouldFlush = session.stopRequested && newBytes >= sampleRate * 2 * 2
+                        if (newBytes >= sampleRate * 2 * 6 || shouldFlush) {
+                            val startByte = maxOf(0, processedBytes - sampleRate * 2) // one-second overlap
+                            val chunk = snapshot.copyOfRange(startByte, snapshot.size)
+                            if (chunk.size >= sampleRate * 2 * 2) {
+                                val partialWav = File(activity.cacheDir, "native-partial-$requestId-$processedBytes.wav")
+                                try {
+                                    writePcmWav(partialWav, chunk)
+                                    val partial = nativeTranscribe(
+                                        File(modelDir, "$modelId.bin").absolutePath,
+                                        partialWav.absolutePath,
+                                        language,
+                                        2
+                                    )
+                                    if (!partial.startsWith("ERROR:") && partial.isNotBlank()) {
+                                        notifyPartial(requestId, partial.trim())
+                                    }
+                                } catch (_: Exception) {
+                                    // A partial window must never interrupt the main recording.
+                                } finally {
+                                    partialWav.delete()
+                                }
+                            }
+                            processedBytes = snapshot.size
+                        }
+                        if (session.stopRequested) break
+                    }
+                }
+                partialWorker.start()
+
                 val buffer = ByteArray(8192)
                 while (!session.stopRequested) {
                     val count = recorder.read(buffer, 0, buffer.size, AudioRecord.READ_BLOCKING)
@@ -151,6 +190,7 @@ class SpeechNativeBridge(
                 try {
                     if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) recorder.stop()
                 } catch (_: IllegalStateException) { /* stopRecording may already have stopped the recorder */ }
+                partialWorker.join()
                 val pcmBytes = synchronized(session.pcm) { session.pcm.toByteArray() }
                 if (pcmBytes.isEmpty()) throw IllegalStateException("No audio samples were captured.")
                 val wav = File(activity.cacheDir, "native-speech-$requestId.wav")
@@ -214,6 +254,11 @@ class SpeechNativeBridge(
             out.write(header.array())
             out.write(pcm)
         }
+    }
+
+    private fun notifyPartial(requestId: String, transcript: String) {
+        val payload = JSONObject().put("requestId", requestId).put("transcript", transcript)
+        notifyJs("window.__ecclesiaSpeechPartial", payload)
     }
 
     private fun notifyCaptureState(requestId: String, ok: Boolean, error: String?) {
