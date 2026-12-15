@@ -1463,7 +1463,7 @@ export function createApp(options: CreateAppOptions) {
       return;
     }
     const b = req.body || {};
-    const normalizedName = typeof b.name === 'string' ? b.name.trim().replace(/\\s+/g, ' ') : '';
+    const normalizedName = typeof b.name === 'string' ? b.name.trim().replace(/\s+/g, ' ') : '';
     if (!normalizedName || !['income', 'expense'].includes(b.kind)) {
       res.status(400).json({ error: 'Category name and valid kind (income/expense) are required.' });
       return;
@@ -1508,7 +1508,7 @@ export function createApp(options: CreateAppOptions) {
       res.status(400).json({ error: 'Category status must be active or archived.' });
       return;
     }
-    const nextName = typeof b.name === 'string' ? b.name.trim().replace(/\\s+/g, ' ') : existing.name;
+    const nextName = typeof b.name === 'string' ? b.name.trim().replace(/\s+/g, ' ') : existing.name;
     if (!nextName) {
       res.status(400).json({ error: 'Category name cannot be empty.' });
       return;
