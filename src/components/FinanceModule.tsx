@@ -54,6 +54,9 @@ export const FinanceModule: React.FC<FinanceModuleProps> = ({
   const [receiptTx, setReceiptTx] = useState<FinancialTransaction | null>(null);
   const [feedback, setFeedback] = useState('');
   const [error, setError] = useState('');
+  const [savingCategory, setSavingCategory] = useState(false);
+  const [sortBy, setSortBy] = useState<'date' | 'category' | 'method' | 'status' | 'amount'>('date');
+  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('desc');
 
   const summary = useMemo(() => calculateFinanceSummary(transactions), [transactions]);
   const activeCategoriesForKind = useMemo(
@@ -67,27 +70,55 @@ export const FinanceModule: React.FC<FinanceModuleProps> = ({
   }, [activeCategoriesForKind, txForm.categoryId]);
 
   const filteredTx = useMemo(() => {
-    return transactions.filter((t) => {
+    const rows = transactions.filter((t) => {
       if (kindFilter !== 'all' && t.kind !== kindFilter) return false;
       if (catFilter !== 'all' && t.categoryId !== catFilter) return false;
       return true;
     });
-  }, [transactions, kindFilter, catFilter]);
+    const direction = sortDirection === 'asc' ? 1 : -1;
+    return [...rows].sort((a, b) => {
+      let comparison = 0;
+      if (sortBy === 'date') comparison = a.date.localeCompare(b.date);
+      else if (sortBy === 'category') comparison = a.categoryName.localeCompare(b.categoryName);
+      else if (sortBy === 'method') comparison = (a.paymentMethod + ' ' + a.transactionReference).localeCompare(b.paymentMethod + ' ' + b.transactionReference);
+      else if (sortBy === 'status') comparison = a.paymentStatus.localeCompare(b.paymentStatus);
+      else comparison = a.amount - b.amount;
+      return comparison * direction || a.id.localeCompare(b.id);
+    });
+  }, [transactions, kindFilter, catFilter, sortBy, sortDirection]);
 
   const categoryTotals = useMemo(() => groupTransactionsByCategory(transactions, categories), [transactions, categories]);
   const financeAudit = useMemo(() => auditLogs.filter((a) => a.entityType.includes('transaction') || a.entityType.includes('category')), [auditLogs]);
 
   const handleSaveCategory = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!showCatModal) return;
+    if (!showCatModal || savingCategory) return;
+    const normalizedName = catForm.name.trim().replace(/\s+/g, ' ');
+    if (!normalizedName) {
+      setFeedback('');
+      setError('Enter a category name.');
+      return;
+    }
+    const duplicate = categories.some((category) =>
+      category.kind === showCatModal &&
+      category.name.trim().replace(/\s+/g, ' ').toLocaleLowerCase() === normalizedName.toLocaleLowerCase()
+    );
+    setFeedback('');
     setError('');
+    if (duplicate) {
+      setError('A category with this name already exists for this transaction type.');
+      return;
+    }
+    setSavingCategory(true);
     try {
-      await onCreateCategory({ kind: showCatModal, name: catForm.name, description: catForm.description, code: catForm.code });
-      setFeedback(`Added custom ${showCatModal} category "${catForm.name}".`);
+      await onCreateCategory({ kind: showCatModal, name: normalizedName, description: catForm.description.trim(), code: catForm.code.trim() });
+      setFeedback(`Added custom ${showCatModal} category "${normalizedName}".`);
       setCatForm({ name: '', description: '', code: '', status: 'active' });
       setShowCatModal(null);
     } catch (err: any) {
       setError(err?.message || 'Could not create category.');
+    } finally {
+      setSavingCategory(false);
     }
   };
 
@@ -322,14 +353,25 @@ export const FinanceModule: React.FC<FinanceModuleProps> = ({
 
           {/* Ledger Table */}
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
+            <table className="w-full min-w-[720px] text-left border-collapse text-xs">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
-                  <th className="py-3 px-4">Date</th>
-                  <th className="py-3 px-4">Category & Notes</th>
-                  <th className="py-3 px-4">Method / Ref</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4 text-right">Amount</th>
+                  {([
+                    ['date', 'Date'],
+                    ['category', 'Category & Notes'],
+                    ['method', 'Method / Ref'],
+                    ['status', 'Status'],
+                    ['amount', 'Amount'],
+                  ] as const).map(([key, label]) => (
+                    <th key={key} className={`py-3 px-4 ${key === 'amount' ? 'text-right' : ''}`}>
+                      <button type="button" onClick={() => {
+                        if (sortBy === key) setSortDirection((direction) => direction === 'asc' ? 'desc' : 'asc');
+                        else { setSortBy(key); setSortDirection(key === 'date' || key === 'amount' ? 'desc' : 'asc'); }
+                      }} className="inline-flex items-center gap-1 font-semibold hover:text-slate-900 dark:hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-500 rounded">
+                        {label}<span aria-hidden="true">{sortBy === key ? (sortDirection === 'asc' ? '↑' : '↓') : '↕'}</span>
+                      </button>
+                    </th>
+                  ))}
                   <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
               </thead>
@@ -455,9 +497,9 @@ export const FinanceModule: React.FC<FinanceModuleProps> = ({
             </div>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setShowCatModal(null)} className="px-4 py-2 rounded-lg border border-slate-300 text-xs">Cancel</button>
-              <button type="submit" className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-semibold">
+              <button type="submit" disabled={savingCategory} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed">
                 <Check className="w-3.5 h-3.5" />
-                Save Category
+                {savingCategory ? 'Saving Category…' : 'Save Category'}
               </button>
             </div>
           </form>
