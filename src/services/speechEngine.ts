@@ -64,6 +64,7 @@ declare global {
     __ecclesiaSpeechModelProgress?: (payload: string) => void;
     __ecclesiaSpeechResult?: (payload: string) => void;
     __ecclesiaSpeechPartial?: (payload: string) => void;
+    __ecclesiaSpeechPartialError?: (payload: string) => void;
     __ecclesiaSpeechCaptureState?: (payload: string) => void;
   }
 }
@@ -80,6 +81,7 @@ const androidModelWaiters = new Map<string, (result: { ok: boolean; error?: stri
 const androidModelProgressWaiters = new Map<string, (percent: number) => void>();
 const androidTranscriptionWaiters = new Map<string, (result: { ok: boolean; transcript?: string; error?: string }) => void>();
 const androidPartialWaiters = new Map<string, (transcript: string) => void>();
+const androidPartialErrorWaiters = new Map<string, (message: string) => void>();
 const androidCaptureStateWaiters = new Map<string, (result: { ok: boolean; error?: string }) => void>();
 let androidRequestCounter = 0;
 
@@ -108,6 +110,12 @@ if (typeof window !== 'undefined') {
     try {
       const result = JSON.parse(raw) as { requestId: string; transcript?: string };
       if (result.transcript) androidPartialWaiters.get(result.requestId)?.(result.transcript);
+    } catch { /* ignore malformed native callback */ }
+  };
+  window.__ecclesiaSpeechPartialError = (raw) => {
+    try {
+      const result = JSON.parse(raw) as { requestId: string; error?: string };
+      if (result.error) androidPartialErrorWaiters.get(result.requestId)?.(result.error);
     } catch { /* ignore malformed native callback */ }
   };
   window.__ecclesiaSpeechResult = (raw) => {
@@ -413,6 +421,7 @@ export function startLiveDictation(opts: {
   modelId?: string;
   onStateChange?: (state: 'recording' | 'paused' | 'transcribing') => void;
   onTranscript: (text: string, isFinal: boolean) => void;
+  onNotice?: (msg: string) => void;
   onError: (msg: string) => void;
   onEnd: () => void;
 }): SpeechSessionHandle | null {
@@ -431,8 +440,10 @@ export function startLiveDictation(opts: {
       cumulativePartial = mergeTranscriptWindows(cumulativePartial, transcript);
       opts.onTranscript(cumulativePartial, false);
     });
+    androidPartialErrorWaiters.set(requestId, (message) => opts.onNotice?.(message));
     androidTranscriptionWaiters.set(requestId, (result) => {
       androidPartialWaiters.delete(requestId);
+      androidPartialErrorWaiters.delete(requestId);
       if (result.ok && result.transcript?.trim()) {
         opts.onTranscript(result.transcript.trim(), true);
         if (result.error) opts.onError(result.error);
@@ -446,6 +457,7 @@ export function startLiveDictation(opts: {
         if (stopped) {
           androidTranscriptionWaiters.delete(requestId);
           androidPartialWaiters.delete(requestId);
+          androidPartialErrorWaiters.delete(requestId);
           finish();
           return;
         }
@@ -465,6 +477,7 @@ export function startLiveDictation(opts: {
         androidCaptureStateWaiters.delete(requestId);
         androidTranscriptionWaiters.delete(requestId);
         androidPartialWaiters.delete(requestId);
+        androidPartialErrorWaiters.delete(requestId);
         opts.onError(error instanceof Error ? error.message : 'Could not start native offline dictation.');
         finish();
       }
