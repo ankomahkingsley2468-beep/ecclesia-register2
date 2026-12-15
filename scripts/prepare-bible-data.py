@@ -33,7 +33,7 @@ BOOKS = {
 SOURCES = [
     ("KJV", "King James Version (English)", "English",
      "https://ebible.org/Scriptures/eng-kjv2006_usfm.zip",
-     "b6faa67117ccaba49df9e7df224a553f11758ae7c5d58f0f7979e2b73ac4480b",
+     "78f16ccdd16a03866285e103a0bb147480efaab6466d345e6de26a6cf0486d92",
      "Public Domain"),
     ("WEB", "World English Bible (WEB)", "English",
      "https://ebible.org/Scriptures/engwebp_usfm.zip",
