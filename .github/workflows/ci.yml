@@ -2,7 +2,7 @@ name: Ecclesia Register CI
 
 on:
   push:
-    branches: [main, master, 'fix/android-live-transcription-model-downloads-20261215']
+    branches: [main, master, 'fix/android-live-transcription-model-downloads-20261215', 'repair/all-reported-issues-20261215']
   pull_request:
   workflow_dispatch:
 
