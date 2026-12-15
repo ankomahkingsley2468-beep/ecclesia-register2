@@ -18,6 +18,8 @@ jobs:
         with:
           bun-version: latest
       - run: bun install
+      - name: Prepare complete offline Bible datasets
+        run: bun run prepare:bibles
       - run: bun run lint
       - name: Build web application and Windows desktop test assets
         run: bun run build:windows-bundle
