@@ -285,6 +285,15 @@ class SpeechNativeBridge(
 
     @JavascriptInterface
     fun downloadModel(modelId: String) {
+        startModelDownload(modelId, force = false)
+    }
+
+    @JavascriptInterface
+    fun redownloadModel(modelId: String) {
+        startModelDownload(modelId, force = true)
+    }
+
+    private fun startModelDownload(modelId: String, force: Boolean) {
         val spec = models[modelId]
         if (spec == null) {
             notifyModel(modelId, false, "Unknown speech model.")
@@ -299,7 +308,7 @@ class SpeechNativeBridge(
             val target = File(modelDir, "$modelId.bin")
             val temp = File(modelDir, "$modelId.download")
             try {
-                if (isVerifiedModel(target, spec)) {
+                if (!force && isVerifiedModel(target, spec)) {
                     notifyModel(modelId, true, null)
                     return@Thread
                 }
