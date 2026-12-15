@@ -316,6 +316,7 @@ class SpeechNativeBridge(
 
                     val digest = MessageDigest.getInstance("SHA-256")
                     var total = 0L
+                    var lastProgress = -1
                     body.byteStream().use { input ->
                         temp.outputStream().buffered().use { output ->
                             val buffer = ByteArray(1024 * 1024)
