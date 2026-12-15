@@ -1463,7 +1463,8 @@ export function createApp(options: CreateAppOptions) {
       return;
     }
     const b = req.body || {};
-    if (!b.name || !['income', 'expense'].includes(b.kind)) {
+    const normalizedName = typeof b.name === 'string' ? b.name.trim().replace(/\\s+/g, ' ') : '';
+    if (!normalizedName || !['income', 'expense'].includes(b.kind)) {
       res.status(400).json({ error: 'Category name and valid kind (income/expense) are required.' });
       return;
     }
@@ -1472,8 +1473,8 @@ export function createApp(options: CreateAppOptions) {
       return;
     }
     const dup = db
-      .prepare('SELECT id FROM financial_categories WHERE church_id = ? AND kind = ? AND LOWER(name) = LOWER(?)')
-      .get(churchId, b.kind, b.name.trim()) as any;
+      .prepare('SELECT id FROM financial_categories WHERE church_id = ? AND kind = ? AND LOWER(TRIM(name)) = LOWER(?) LIMIT 1')
+      .get(churchId, b.kind, normalizedName) as any;
     if (dup) {
       res.status(409).json({ error: 'A category with this name already exists.' });
       return;
@@ -1484,10 +1485,10 @@ export function createApp(options: CreateAppOptions) {
     db.prepare(`
       INSERT INTO financial_categories (id, church_id, kind, name, description, code, is_default, status, version, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, 0, ?, 1, ?, ?)
-    `).run(id, churchId, b.kind, b.name.trim(), b.description || '', b.code || '', status, now, now);
-    writeAuditLog(churchId, req.user!.id, req.user!.fullName, 'FINANCE_CATEGORY_CREATED', 'financial_category', id, null, { kind: b.kind, name: b.name.trim() });
+    `).run(id, churchId, b.kind, normalizedName, typeof b.description === 'string' ? b.description.trim() : '', typeof b.code === 'string' ? b.code.trim() : '', status, now, now);
+    writeAuditLog(churchId, req.user!.id, req.user!.fullName, 'FINANCE_CATEGORY_CREATED', 'financial_category', id, null, { kind: b.kind, name: normalizedName });
     res.status(201).json({
-      category: { id, churchId, kind: b.kind, name: b.name.trim(), description: b.description || '', code: b.code || '', isDefault: false, status, version: 1, createdAt: now, updatedAt: now, syncStatus: 'synced' },
+      category: { id, churchId, kind: b.kind, name: normalizedName, description: typeof b.description === 'string' ? b.description.trim() : '', code: typeof b.code === 'string' ? b.code.trim() : '', isDefault: false, status, version: 1, createdAt: now, updatedAt: now, syncStatus: 'synced' },
     });
   });
 
@@ -1507,9 +1508,22 @@ export function createApp(options: CreateAppOptions) {
       res.status(400).json({ error: 'Category status must be active or archived.' });
       return;
     }
+    const nextName = typeof b.name === 'string' ? b.name.trim().replace(/\\s+/g, ' ') : existing.name;
+    if (!nextName) {
+      res.status(400).json({ error: 'Category name cannot be empty.' });
+      return;
+    }
+    if (nextName.toLocaleLowerCase() !== String(existing.name).trim().toLocaleLowerCase()) {
+      const duplicate = db.prepare('SELECT id FROM financial_categories WHERE church_id = ? AND kind = ? AND LOWER(TRIM(name)) = LOWER(?) AND id != ? LIMIT 1')
+        .get(churchId, existing.kind, nextName, existing.id) as any;
+      if (duplicate) {
+        res.status(409).json({ error: 'A category with this name already exists.' });
+        return;
+      }
+    }
     const now = new Date().toISOString();
     db.prepare('UPDATE financial_categories SET name = ?, description = ?, code = ?, status = ?, version = version + 1, updated_at = ? WHERE id = ? AND church_id = ?')
-      .run(b.name ?? existing.name, b.description ?? existing.description, b.code ?? existing.code, b.status ?? existing.status, now, existing.id, churchId);
+      .run(nextName, typeof b.description === 'string' ? b.description.trim() : existing.description, typeof b.code === 'string' ? b.code.trim() : existing.code, b.status ?? existing.status, now, existing.id, churchId);
     writeAuditLog(churchId, req.user!.id, req.user!.fullName, 'FINANCE_CATEGORY_UPDATED', 'financial_category', existing.id, { name: existing.name, status: existing.status }, b);
     res.json({ ok: true });
   });
