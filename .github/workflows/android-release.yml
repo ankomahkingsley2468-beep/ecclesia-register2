@@ -14,6 +14,7 @@ on:
       - 'vite.config.ts'
       - '.github/workflows/android-release.yml'
       - '.github/workflows/windows-release.yml'
+      - '.github/workflows/publish-android-release.yml'
   pull_request:
     branches: [main, 'integration/android-whisper-reconcile-20261211', 'repair/all-reported-issues-20261215']
     paths:
