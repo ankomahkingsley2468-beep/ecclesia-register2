@@ -40,7 +40,6 @@ jobs:
           bun-version: latest
       - name: Install root dependencies from bun.lock
         run: bun install
-          bun run prepare:bibles
       - name: Type-check
         run: npm run lint
       - name: Build Windows frontend & embedded backend bundle (required by desktop integration tests)
