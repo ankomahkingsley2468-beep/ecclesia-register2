@@ -65,14 +65,21 @@ export async function saveWorkspaceCache(key: string, data: unknown): Promise<vo
       const tx = db.transaction(STORE_CACHE, 'readwrite');
       tx.objectStore(STORE_CACHE).put({ key, data, savedAt: new Date().toISOString() });
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
+      tx.onerror = () => reject(tx.error || new Error('IndexedDB transaction failed.'));
+      tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction was aborted.'));
     });
-  } catch {
-    // Fallback to localStorage if IndexedDB blocked
+    return;
+  } catch (indexedDbError) {
+    // Use localStorage only as an explicit fallback. Never report success if
+    // both storage mechanisms fail, because that would risk losing a note.
     try {
+      if (typeof localStorage === 'undefined') {
+        throw new Error('Local storage is unavailable.');
+      }
       localStorage.setItem(`ecclesia_cache_${key}`, JSON.stringify(data));
-    } catch {
-      // Ignore quota errors
+    } catch (fallbackError) {
+      const detail = fallbackError instanceof Error ? fallbackError.message : 'Storage quota or permission error.';
+      throw new Error(`Could not save data on this device. IndexedDB and local storage both failed: ${detail}`);
     }
   }
 }
