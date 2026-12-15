@@ -139,11 +139,11 @@ class SpeechNativeBridge(
                 val partialWorker = Thread {
                     var processedBytes = 0
                     while (true) {
-                        try { Thread.sleep(1500) } catch (_: InterruptedException) { break }
+                        try { Thread.sleep(1000) } catch (_: InterruptedException) { break }
                         val snapshot = synchronized(session.pcm) { session.pcm.toByteArray() }
                         val newBytes = snapshot.size - processedBytes
                         val shouldFlush = session.stopRequested && newBytes >= sampleRate * 2 * 2
-                        if (newBytes >= sampleRate * 2 * 6 || shouldFlush) {
+                        if (newBytes >= sampleRate * 2 * 4 || shouldFlush) {
                             val startByte = maxOf(0, processedBytes - sampleRate * 2) // one-second overlap
                             val chunk = snapshot.copyOfRange(startByte, snapshot.size)
                             if (chunk.size >= sampleRate * 2 * 2) {
