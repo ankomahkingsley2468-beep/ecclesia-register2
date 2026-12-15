@@ -60,6 +60,7 @@ declare global {
     __ecclesiaSpeechModelResult?: (payload: string) => void;
     __ecclesiaSpeechModelProgress?: (payload: string) => void;
     __ecclesiaSpeechResult?: (payload: string) => void;
+    __ecclesiaSpeechPartial?: (payload: string) => void;
     __ecclesiaSpeechCaptureState?: (payload: string) => void;
   }
 }
@@ -75,6 +76,7 @@ const androidModelIds: Record<string, string> = {
 const androidModelWaiters = new Map<string, (result: { ok: boolean; error?: string }) => void>();
 const androidModelProgressWaiters = new Map<string, (percent: number) => void>();
 const androidTranscriptionWaiters = new Map<string, (result: { ok: boolean; transcript?: string; error?: string }) => void>();
+const androidPartialWaiters = new Map<string, (transcript: string) => void>();
 const androidCaptureStateWaiters = new Map<string, (result: { ok: boolean; error?: string }) => void>();
 let androidRequestCounter = 0;
 
@@ -97,6 +99,12 @@ if (typeof window !== 'undefined') {
       const result = JSON.parse(raw) as { requestId: string; ok: boolean; error?: string };
       const resolve = androidCaptureStateWaiters.get(result.requestId);
       if (resolve) { androidCaptureStateWaiters.delete(result.requestId); resolve(result); }
+    } catch { /* ignore malformed native callback */ }
+  };
+  window.__ecclesiaSpeechPartial = (raw) => {
+    try {
+      const result = JSON.parse(raw) as { requestId: string; transcript?: string };
+      if (result.transcript) androidPartialWaiters.get(result.requestId)?.(result.transcript);
     } catch { /* ignore malformed native callback */ }
   };
   window.__ecclesiaSpeechResult = (raw) => {
@@ -343,7 +351,9 @@ export function startLiveDictation(opts: {
     let ended = false;
     const finish = () => { if (!ended) { ended = true; opts.onEnd(); } };
 
+    androidPartialWaiters.set(requestId, (transcript) => opts.onTranscript(transcript, false));
     androidTranscriptionWaiters.set(requestId, (result) => {
+      androidPartialWaiters.delete(requestId);
       if (result.ok && result.transcript?.trim()) opts.onTranscript(result.transcript.trim(), true);
       else opts.onError(result.error || 'No recognizable speech was detected.');
       finish();
@@ -354,6 +364,7 @@ export function startLiveDictation(opts: {
         await ensureAndroidModel(nativeModelId);
         if (stopped) {
           androidTranscriptionWaiters.delete(requestId);
+          androidPartialWaiters.delete(requestId);
           finish();
           return;
         }
@@ -372,6 +383,7 @@ export function startLiveDictation(opts: {
       } catch (error) {
         androidCaptureStateWaiters.delete(requestId);
         androidTranscriptionWaiters.delete(requestId);
+        androidPartialWaiters.delete(requestId);
         opts.onError(error instanceof Error ? error.message : 'Could not start native offline dictation.');
         finish();
       }
