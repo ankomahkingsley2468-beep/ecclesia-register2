@@ -22,7 +22,7 @@ interface SecretaryWorkspaceModuleProps {
   canApproveMinutes: boolean;
   onSaveNote: (note: Partial<SecretaryNote>) => Promise<SecretaryNote | void>;
   onDeleteNote: (id: string) => Promise<void>;
-  onSaveMinute: (minute: Partial<MeetingMinute>) => Promise<void>;
+  onSaveMinute: (minute: Partial<MeetingMinute>) => Promise<MeetingMinute | void>;
   onApproveMinute: (id: string) => Promise<void>;
 }
 
@@ -81,6 +81,7 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
   const [speechNotice, setSpeechNotice] = useState('');
   const [feedback, setFeedback] = useState('');
   const [savingNote, setSavingNote] = useState(false);
+  const [savingMinute, setSavingMinute] = useState(false);
   const sessionRef = useRef<SpeechSessionHandle | null>(null);
 
   const refreshDesktopModels = useCallback(async () => {
@@ -293,8 +294,27 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
 
   const handleSaveActiveMinute = async (e: React.FormEvent) => {
     e.preventDefault();
-    await onSaveMinute(activeMinute);
-    setFeedback(`Saved meeting minutes "${activeMinute.title}".`);
+    if (savingMinute) return;
+    if (!activeMinute.title?.trim()) {
+      setSpeechNotice('Enter a meeting title before saving.');
+      setFeedback('');
+      return;
+    }
+    setSavingMinute(true);
+    setSpeechNotice('');
+    setFeedback('Saving meeting minutes on this device…');
+    try {
+      const savedMinute = await onSaveMinute(activeMinute);
+      if (savedMinute) setActiveMinute(savedMinute);
+      setFeedback(savedMinute?.syncStatus === 'pending'
+        ? `Saved "${activeMinute.title}" on this device. Sync will retry when a connection is available.`
+        : `Saved meeting minutes "${activeMinute.title}".`);
+    } catch (error: any) {
+      setSpeechNotice(error?.message || 'The meeting minutes could not be saved. Please try again.');
+      setFeedback('');
+    } finally {
+      setSavingMinute(false);
+    }
   };
 
   const insertFormat = (prefix: string) => {
@@ -723,8 +743,8 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
                     Approve Minutes
                   </button>
                 )}
-                <button type="submit" className="px-4 py-2 rounded-lg bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 font-semibold">
-                  Save Minutes
+                <button type="submit" disabled={savingMinute} aria-busy={savingMinute} className="px-4 py-2 rounded-lg bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 font-semibold disabled:opacity-60 disabled:cursor-wait">
+                  {savingMinute ? 'Saving…' : 'Save Minutes'}
                 </button>
               </div>
             </div>
