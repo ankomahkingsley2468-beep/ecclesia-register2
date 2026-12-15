@@ -19,8 +19,8 @@ export interface VoiceModelOption {
 export const WHISPER_MODEL_OPTIONS: VoiceModelOption[] = [
   {
     id: 'whisper-tiny-q5',
-    name: 'Whisper Tiny (Quantized Q5_1)',
-    sizeLabel: '32 MB',
+    name: 'Whisper Tiny (Multilingual)',
+    sizeLabel: '75 MB',
     ramEstimate: '~250 MB RAM',
     cpuCompatible: true,
     languages: 'English (Fast)',
@@ -28,17 +28,17 @@ export const WHISPER_MODEL_OPTIONS: VoiceModelOption[] = [
   },
   {
     id: 'whisper-base-en',
-    name: 'Whisper Base (English)',
-    sizeLabel: '148 MB',
+    name: 'Whisper Base (Multilingual)',
+    sizeLabel: '142 MiB',
     ramEstimate: '~450 MB RAM',
     cpuCompatible: true,
-    languages: 'English (Standard & Ghanaian Accent)',
+    languages: 'Multilingual (English recommended)',
     notes: 'Balanced speed and accuracy for church council minutes and sermon notes.',
   },
   {
     id: 'whisper-small-multi',
-    name: 'Whisper Small (Quantized Q5_1 Multilingual)',
-    sizeLabel: '190 MB',
+    name: 'Whisper Small (Multilingual)',
+    sizeLabel: '466 MiB',
     ramEstimate: '~850 MB RAM',
     cpuCompatible: true,
     languages: 'Multilingual (Experimental Akan/Twi phonetic fallback)',
@@ -58,6 +58,7 @@ declare global {
       stopRecording: (requestId: string) => void;
     };
     __ecclesiaSpeechModelResult?: (payload: string) => void;
+    __ecclesiaSpeechModelProgress?: (payload: string) => void;
     __ecclesiaSpeechResult?: (payload: string) => void;
     __ecclesiaSpeechCaptureState?: (payload: string) => void;
   }
@@ -72,6 +73,7 @@ const androidModelIds: Record<string, string> = {
   'whisper-small': 'whisper-small',
 };
 const androidModelWaiters = new Map<string, (result: { ok: boolean; error?: string }) => void>();
+const androidModelProgressWaiters = new Map<string, (percent: number) => void>();
 const androidTranscriptionWaiters = new Map<string, (result: { ok: boolean; transcript?: string; error?: string }) => void>();
 const androidCaptureStateWaiters = new Map<string, (result: { ok: boolean; error?: string }) => void>();
 let androidRequestCounter = 0;
@@ -82,6 +84,12 @@ if (typeof window !== 'undefined') {
       const result = JSON.parse(raw) as { modelId: string; ok: boolean; error?: string };
       const resolve = androidModelWaiters.get(result.modelId);
       if (resolve) { androidModelWaiters.delete(result.modelId); resolve({ ok: result.ok, error: result.error }); }
+    } catch { /* ignore malformed native callback */ }
+  };
+  window.__ecclesiaSpeechModelProgress = (raw) => {
+    try {
+      const result = JSON.parse(raw) as { modelId: string; percent: number };
+      androidModelProgressWaiters.get(result.modelId)?.(Math.max(0, Math.min(100, result.percent)));
     } catch { /* ignore malformed native callback */ }
   };
   window.__ecclesiaSpeechCaptureState = (raw) => {
@@ -114,13 +122,25 @@ export function getAndroidSpeechModelStatus(): (Record<string, boolean> & { engi
   catch { return null; }
 }
 
-export async function downloadAndroidSpeechModel(optionId: string): Promise<{ ok: boolean; error?: string }> {
+export async function downloadAndroidSpeechModel(optionId: string, onProgress?: (percent: number) => void): Promise<{ ok: boolean; error?: string }> {
   const bridge = window.EcclesiaSpeech;
   const modelId = androidModelIds[optionId];
   if (!bridge || !modelId) return { ok: false, error: 'Android speech model download is unavailable.' };
   return new Promise((resolve) => {
-    androidModelWaiters.set(modelId, resolve);
-    bridge.downloadModel(modelId);
+    let settled = false;
+    const finish = (result: { ok: boolean; error?: string }) => {
+      if (settled) return;
+      settled = true;
+      androidModelWaiters.delete(modelId);
+      androidModelProgressWaiters.delete(modelId);
+      clearTimeout(timeout);
+      resolve(result);
+    };
+    const timeout = setTimeout(() => finish({ ok: false, error: 'Model download timed out. Check your connection and try again.' }), 30 * 60 * 1000);
+    androidModelWaiters.set(modelId, finish);
+    if (onProgress) androidModelProgressWaiters.set(modelId, onProgress);
+    try { bridge.downloadModel(modelId); }
+    catch (error) { finish({ ok: false, error: error instanceof Error ? error.message : 'Could not start model download.' }); }
   });
 }
 
