@@ -278,6 +278,11 @@ class SpeechNativeBridge(
                                 val count = input.read(buffer)
                                 if (count < 0) break
                                 total += count
+                                val percent = ((total * 100L) / spec.bytes).toInt().coerceIn(0, 100)
+                                if (percent != lastProgress) {
+                                    lastProgress = percent
+                                    notifyModelProgress(modelId, percent)
+                                }
                                 if (total > spec.bytes) {
                                     throw IllegalStateException("Downloaded model is larger than expected.")
                                 }
@@ -363,6 +368,11 @@ class SpeechNativeBridge(
             file.delete()
             false
         }
+    }
+
+    private fun notifyModelProgress(modelId: String, percent: Int) {
+        val payload = JSONObject().put("modelId", modelId).put("percent", percent)
+        notifyJs("window.__ecclesiaSpeechModelProgress", payload)
     }
 
     private fun notifyModel(modelId: String, ok: Boolean, error: String?) {
