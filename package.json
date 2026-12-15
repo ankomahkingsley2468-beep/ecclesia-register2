@@ -13,8 +13,8 @@
     "build:windows-bundle": "node scripts/build-windows-bundle.mjs",
     "test": "tsx --test src/utils/*.test.ts backend/*.test.ts windows/*.test.ts",
     "prepare:bibles": "python scripts/prepare-bible-data.py",
-    "predev": "bun run prepare:bibles",
-    "prebuild": "bun run prepare:bibles"
+    "predev": "python scripts/prepare-bible-data.py",
+    "prebuild": "python scripts/prepare-bible-data.py"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
