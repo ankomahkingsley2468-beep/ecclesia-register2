@@ -23,7 +23,7 @@ export const WHISPER_MODEL_OPTIONS: VoiceModelOption[] = [
     sizeLabel: '75 MB',
     ramEstimate: '~250 MB RAM',
     cpuCompatible: true,
-    languages: 'English (Fast)',
+    languages: 'Multilingual (English fast; other languages supported)',
     notes: 'Recommended for low-resource Windows laptops (8 GB RAM, integrated graphics) and budget Android phones.',
   },
   {
