@@ -195,7 +195,7 @@ class SpeechNativeBridge(
                         continue
                     }
                     val count = recorder.read(buffer, 0, buffer.size, AudioRecord.READ_BLOCKING)
-                    if (session.paused) continue
+                    // Preserve any final samples returned while a pause is being requested.
                     if (count > 0) {
                         var reachedLimit = false
                         synchronized(session.pcm) {
