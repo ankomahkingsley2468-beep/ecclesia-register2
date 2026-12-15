@@ -51,6 +51,7 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
     })).then((complete) => {
       if (cancelled) return;
       setBundledTranslations(complete);
+      setCompareTranslationId('TWI_ASANTE');
       setBibleBundleReady(true);
     }).catch((error) => {
       if (cancelled) return;
@@ -62,7 +63,7 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
 
   const [translationId, setTranslationId] = useState('KJV');
   const [compareMode, setCompareMode] = useState(true);
-  const [compareTranslationId, setCompareTranslationId] = useState('TWI_ASANTE');
+  const [compareTranslationId, setCompareTranslationId] = useState('TWI_PUBLIC_SAMPLE');
   const [testamentFilter, setTestamentFilter] = useState<'All' | 'Old Testament' | 'New Testament'>('All');
 
   const lastPos = (() => {
