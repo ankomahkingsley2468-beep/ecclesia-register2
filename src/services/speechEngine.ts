@@ -69,6 +69,11 @@ declare global {
   }
 }
 
+function mapAndroidWhisperLanguage(language: SpeechLanguage): string {
+  if (language === 'ak-TW') return 'auto'; // Whisper has no dedicated Akan language code.
+  return 'en'; // Whisper expects a language code, not a regional locale such as en-GH.
+}
+
 const androidModelIds: Record<string, string> = {
   'whisper-tiny-q5': 'whisper-tiny',
   'whisper-base-en': 'whisper-base',
@@ -464,7 +469,7 @@ export function startLiveDictation(opts: {
         startRequested = true;
         const started = await new Promise<{ ok: boolean; error?: string }>((resolve) => {
           androidCaptureStateWaiters.set(requestId, resolve);
-          bridge.startRecording(requestId, nativeModelId, opts.language);
+          bridge.startRecording(requestId, nativeModelId, mapAndroidWhisperLanguage(opts.language));
         });
         if (!started.ok) throw new Error(started.error || 'Android native microphone could not start.');
         nativeStarted = true;
