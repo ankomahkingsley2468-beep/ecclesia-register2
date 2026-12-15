@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { BookOpen, Bookmark, Copy, Search, SplitSquareHorizontal, Upload } from 'lucide-react';
 import { DEFAULT_BIBLE_TRANSLATIONS, searchBibleVerses, type BibleTranslation } from '../data/bibleData';
 import type { BibleBookmark, BibleNote } from '../types/church';
@@ -25,11 +25,44 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
       return [];
     }
   });
-  const translations = useMemo(() => [...DEFAULT_BIBLE_TRANSLATIONS, ...customTranslations], [customTranslations]);
+  const [bundledTranslations, setBundledTranslations] = useState<BibleTranslation[]>(DEFAULT_BIBLE_TRANSLATIONS);
+  const [bibleBundleReady, setBibleBundleReady] = useState(false);
+  const translations = useMemo(() => [...bundledTranslations, ...customTranslations], [bundledTranslations, customTranslations]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const files = [
+      ['kjv', 'KJV'],
+      ['web', 'WEB'],
+      ['asv', 'ASV'],
+      ['bbe', 'BBE'],
+      ['twi_asante', 'TWI_ASANTE'],
+    ] as const;
+    Promise.all(files.map(async ([file, expectedId]) => {
+      const response = await fetch(`${import.meta.env.BASE_URL}bibles/${file}.json`);
+      if (!response.ok) throw new Error(`Missing bundled Bible file: ${file}`);
+      const translation = await response.json() as BibleTranslation;
+      if (translation.id !== expectedId || translation.books.length !== 66 ||
+          translation.books.some((book) => book.chapters.length === 0 ||
+            book.chapters.some((chapter) => chapter.verses.length === 0))) {
+        throw new Error(`The bundled ${expectedId} Bible is incomplete or invalid.`);
+      }
+      return translation;
+    })).then((complete) => {
+      if (cancelled) return;
+      setBundledTranslations(complete);
+      setBibleBundleReady(true);
+    }).catch((error) => {
+      if (cancelled) return;
+      setBibleBundleReady(false);
+      setFeedback(`Complete offline Bible bundle could not be loaded. Starter passages remain available. ${error instanceof Error ? error.message : ''}`);
+    });
+    return () => { cancelled = true; };
+  }, []);
 
   const [translationId, setTranslationId] = useState('KJV');
   const [compareMode, setCompareMode] = useState(true);
-  const [compareTranslationId, setCompareTranslationId] = useState('TWI_PUBLIC_SAMPLE');
+  const [compareTranslationId, setCompareTranslationId] = useState('TWI_ASANTE');
   const [testamentFilter, setTestamentFilter] = useState<'All' | 'Old Testament' | 'New Testament'>('All');
 
   const lastPos = (() => {
@@ -96,7 +129,7 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
         <div>
           <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">Offline Holy Bible Library</h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            100% offline-ready · {primaryTrans.licenseNote}
+            {bibleBundleReady ? 'Complete offline library · 66 books per bundled translation' : 'Offline starter passages · full Bible bundle is not yet available'} · {primaryTrans.licenseNote}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs">
