@@ -140,6 +140,7 @@ class SpeechNativeBridge(
                 // windows while recording so the UI can show incremental local results.
                 val partialWorker = Thread {
                     var processedBytes = 0
+                    var partialFailureReported = false
                     while (true) {
                         if (session.paused) {
                             try { Thread.sleep(250) } catch (_: InterruptedException) { break }
@@ -165,9 +166,17 @@ class SpeechNativeBridge(
                                     )
                                     if (!partial.startsWith("ERROR:") && partial.isNotBlank()) {
                                         notifyPartial(requestId, partial.trim())
+                                    } else if (partial.startsWith("ERROR:") && !partialFailureReported) {
+                                        partialFailureReported = true
+                                        notifyPartialError(requestId, partial.removePrefix("ERROR:").trim())
                                     }
-                                } catch (_: Exception) {
-                                    // A partial window must never interrupt the main recording.
+                                } catch (error: Exception) {
+                                    // A partial window must never interrupt the main recording,
+                                    // but its failure should be visible to the secretary.
+                                    if (!partialFailureReported) {
+                                        partialFailureReported = true
+                                        notifyPartialError(requestId, error.message ?: "Live transcription window failed.")
+                                    }
                                 } finally {
                                     partialWav.delete()
                                 }
@@ -301,6 +310,11 @@ class SpeechNativeBridge(
     private fun notifyPartial(requestId: String, transcript: String) {
         val payload = JSONObject().put("requestId", requestId).put("transcript", transcript)
         notifyJs("window.__ecclesiaSpeechPartial", payload)
+    }
+
+    private fun notifyPartialError(requestId: String, error: String) {
+        val payload = JSONObject().put("requestId", requestId).put("error", error)
+        notifyJs("window.__ecclesiaSpeechPartialError", payload)
     }
 
     private fun notifyCaptureState(requestId: String, ok: Boolean, error: String?) {
