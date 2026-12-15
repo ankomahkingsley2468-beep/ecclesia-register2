@@ -338,6 +338,35 @@ export async function startDesktopWhisperCapture(opts: {
   };
 }
 
+function mergeTranscriptWindows(previous: string, next: string): string {
+  const left = previous.trim().split(/\s+/).filter(Boolean);
+  const right = next.trim().split(/\s+/).filter(Boolean);
+  if (left.length === 0) return right.join(' ');
+  if (right.length === 0) return left.join(' ');
+
+  const normalize = (word: string) =>
+    word.toLocaleLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+
+  // Android Whisper windows deliberately overlap. Remove the repeated tail/head
+  // so the secretary sees one growing transcript instead of a sequence of chunks.
+  const maxOverlap = Math.min(16, left.length, right.length);
+  let overlap = 0;
+  for (let size = maxOverlap; size >= 1; size--) {
+    let matches = true;
+    for (let i = 0; i < size; i++) {
+      if (normalize(left[left.length - size + i]) !== normalize(right[i])) {
+        matches = false;
+        break;
+      }
+    }
+    if (matches) {
+      overlap = size;
+      break;
+    }
+  }
+  return [...left, ...right.slice(overlap)].join(' ');
+}
+
 export function startLiveDictation(opts: {
   language: SpeechLanguage;
   modelId?: string;
@@ -354,9 +383,13 @@ export function startLiveDictation(opts: {
     let startRequested = false;
     let nativeStarted = false;
     let ended = false;
+    let cumulativePartial = '';
     const finish = () => { if (!ended) { ended = true; opts.onEnd(); } };
 
-    androidPartialWaiters.set(requestId, (transcript) => opts.onTranscript(transcript, false));
+    androidPartialWaiters.set(requestId, (transcript) => {
+      cumulativePartial = mergeTranscriptWindows(cumulativePartial, transcript);
+      opts.onTranscript(cumulativePartial, false);
+    });
     androidTranscriptionWaiters.set(requestId, (result) => {
       androidPartialWaiters.delete(requestId);
       if (result.ok && result.transcript?.trim()) opts.onTranscript(result.transcript.trim(), true);
