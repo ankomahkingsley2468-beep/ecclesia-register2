@@ -176,9 +176,9 @@ export const FinanceModule: React.FC<FinanceModuleProps> = ({
     columns: ['Date', 'Kind', 'Category', 'Amount', 'Method', 'Reference', 'Status', 'Officer'],
     rows: filteredTx.map((t) => [t.date, t.kind.toUpperCase(), t.categoryName, `${t.currency} ${t.amount.toFixed(2)}`, t.paymentMethod, t.transactionReference, t.paymentStatus, t.recordingOfficerName]),
     summaryLines: [
-      `Total Income: ${church.currency} ${summary.totalIncome.toFixed(2)}`,
-      `Total Expenditure: ${church.currency} ${summary.totalExpenditure.toFixed(2)}`,
-      `Net Balance: ${church.currency} ${summary.netBalance.toFixed(2)}`,
+      `Filtered Income: ${church.currency} ${filteredTx.filter((t) => t.kind === 'income').reduce((sum, t) => sum + t.amount, 0).toFixed(2)}`,
+      `Filtered Expenditure: ${church.currency} ${filteredTx.filter((t) => t.kind === 'expense').reduce((sum, t) => sum + t.amount, 0).toFixed(2)}`,
+      `Filtered Net Balance: ${church.currency} ${filteredTx.reduce((sum, t) => sum + (t.kind === 'income' ? t.amount : -t.amount), 0).toFixed(2)}`,
     ],
     fileNameBase: `${church.churchCode}-financial-statement`,
   });
