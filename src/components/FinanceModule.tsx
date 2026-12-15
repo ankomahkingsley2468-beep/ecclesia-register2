@@ -237,7 +237,7 @@ export const FinanceModule: React.FC<FinanceModuleProps> = ({
             <div className="text-xs space-y-2.5">
               <div>
                 <label htmlFor="fin-tx-category" className="block font-medium mb-1">Category *</label>
-                <select id="fin-tx-category" value={selectedCategoryId} onChange={(e) => setTxForm({ ...txForm, categoryId: e.target.value })} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2">
+                <select id="fin-tx-category" value={selectedCategoryId} onChange={(e) => setTxForm({ ...txForm, categoryId: e.target.value })} className="w-full min-h-10 cursor-pointer rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500">
                   {activeCategoriesForKind.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
               </div>
@@ -248,7 +248,7 @@ export const FinanceModule: React.FC<FinanceModuleProps> = ({
                 </div>
                 <div>
                   <label htmlFor="fin-tx-date" className="block font-medium mb-1">Date *</label>
-                  <input id="fin-tx-date" type="date" required value={txForm.date} onChange={(e) => setTxForm({ ...txForm, date: e.target.value })} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                  <input id="fin-tx-date" type="date" required value={txForm.date} onChange={(e) => setTxForm({ ...txForm, date: e.target.value })} className="w-full min-h-10 cursor-pointer rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500" />
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-2">
@@ -285,7 +285,7 @@ export const FinanceModule: React.FC<FinanceModuleProps> = ({
               </div>
               <div>
                 <label htmlFor="fin-tx-ref" className="block font-medium mb-1">Transaction Reference</label>
-                <input id="fin-tx-ref" value={txForm.transactionReference} onChange={(e) => setTxForm({ ...txForm, transactionReference: e.target.value })} placeholder="e.g. MTN-MM-774190 or Receipt #" className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                <input id="fin-tx-ref" type="text" autoComplete="off" value={txForm.transactionReference} onChange={(e) => setTxForm({ ...txForm, transactionReference: e.target.value })} placeholder="e.g. Mobile Money reference or receipt number" className="w-full min-h-10 cursor-text rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500" />
               </div>
               <div>
                 <label htmlFor="fin-tx-desc" className="block font-medium mb-1">Description / Notes</label>

@@ -1308,12 +1308,22 @@ export default function App() {
                   canEditTransactions={currentUser.role === 'CHURCH_ADMIN' || (currentUser.role === 'FINANCE_OFFICER' && currentUser.permissions.editTransactions)}
                   canManageCategories={currentUser.role === 'CHURCH_ADMIN' || (currentUser.role === 'FINANCE_OFFICER' && currentUser.permissions.manageCategories)}
                   onCreateCategory={async (data) => {
-                    await apiRequest('/api/finance/categories', { method: 'POST', body: JSON.stringify(data) });
-                    await loadWorkspace(currentUser);
+                    const result = await apiRequest<{ category: WorkspaceState['categories'][number] }>('/api/finance/categories', { method: 'POST', body: JSON.stringify(data) });
+                    setWorkspace((prev) => ({
+                      ...prev,
+                      categories: [...prev.categories.filter((category) => category.id !== result.category.id), result.category],
+                    }));
+                    // The category is already committed by the server. A refresh failure must not
+                    // turn a successful create into a misleading duplicate-category error.
+                    void loadWorkspace(currentUser).catch(() => undefined);
                   }}
                   onUpdateCategory={async (id, data) => {
                     await apiRequest(`/api/finance/categories/${id}`, { method: 'PATCH', body: JSON.stringify(data) });
-                    await loadWorkspace(currentUser);
+                    setWorkspace((prev) => ({
+                      ...prev,
+                      categories: prev.categories.map((category) => category.id === id ? { ...category, ...data } : category),
+                    }));
+                    void loadWorkspace(currentUser).catch(() => undefined);
                   }}
                   onRecordTransaction={handleRecordTransaction}
                   onCorrectTransaction={async (id, data) => {
@@ -1608,8 +1618,11 @@ export default function App() {
                   church={church}
                   releases={workspace.releases}
                   onSaveSettings={async (data) => {
-                    await apiRequest('/api/church/settings', { method: 'PUT', body: JSON.stringify(data) });
-                    await loadWorkspace(currentUser);
+                    const result = await apiRequest<{ church: Church }>('/api/church/settings', { method: 'PUT', body: JSON.stringify(data) });
+                    // The API response confirms persistence. Do not keep the logo editor spinning
+                    // while an unrelated full workspace refresh runs.
+                    setWorkspace((prev) => ({ ...prev, church: result.church }));
+                    void loadWorkspace(currentUser).catch(() => undefined);
                   }}
                   onOpenDownloadPage={() => setShowDownloadPage(true)}
                 />

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Cpu, Download, FileText, Mic, MicOff, Pin, Plus, Printer, Search, ShieldCheck, Trash2 } from 'lucide-react';
+import { Check, Cpu, Download, FileText, Mic, MicOff, Pause, Play, Pin, Plus, Printer, Search, ShieldCheck, Trash2 } from 'lucide-react';
 import type { Church, MeetingMinute, SecretaryNote } from '../types/church';
 import type { WhisperModelInfo } from '../types/electron';
 import { exportToDocx, exportToPdf } from '../utils/exportService';
@@ -75,7 +75,8 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
     }
   });
   const [dictatingTarget, setDictatingTarget] = useState<'note' | 'minute_discussions' | null>(null);
-  const [capturePhase, setCapturePhase] = useState<'idle' | 'recording' | 'transcribing'>('idle');
+  const [capturePhase, setCapturePhase] = useState<'idle' | 'recording' | 'paused' | 'transcribing'>('idle');
+  const [dictationPaused, setDictationPaused] = useState(false);
   const [interimText, setInterimText] = useState('');
   const [speechNotice, setSpeechNotice] = useState('');
   const [feedback, setFeedback] = useState('');
@@ -148,12 +149,29 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
     }
   };
 
+  const toggleDictationPause = () => {
+    const session = sessionRef.current;
+    if (!session || capturePhase === 'transcribing') return;
+    if (dictationPaused) {
+      if (!session.resume) return;
+      session.resume();
+      setDictationPaused(false);
+      setCapturePhase('recording');
+    } else {
+      if (!session.pause) return;
+      session.pause();
+      setDictationPaused(true);
+      setCapturePhase('paused');
+    }
+  };
+
   const toggleDictation = async (target: 'note' | 'minute_discussions') => {
     if (capturePhase === 'transcribing') {
       return;
     }
 
     if (dictatingTarget) {
+      setDictationPaused(false);
       sessionRef.current?.stop();
       if (isAndroidNative) {
         setCapturePhase('transcribing');
@@ -168,6 +186,7 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
 
     setSpeechNotice('');
     setFeedback('');
+    setDictationPaused(false);
 
     if (isDesktop) {
       setDictatingTarget(target);
@@ -176,9 +195,14 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
         modelId: selectedModelId,
         language: speechLang,
         onStateChange: (phase) => setCapturePhase(phase),
-        onTranscript: (text, notice) => {
-          appendDictatedText(target, text);
-          setFeedback('Transcribed locally offline via Whisper.cpp.');
+        onTranscript: (text, isFinal, notice) => {
+          if (isFinal) {
+            setInterimText('');
+            appendDictatedText(target, text);
+            setFeedback('Transcribed locally offline via Whisper.cpp.');
+          } else {
+            setInterimText(text);
+          }
           if (notice) setSpeechNotice(notice);
         },
         onError: (msg) => {
@@ -189,11 +213,13 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
           setDictatingTarget(null);
           setCapturePhase('idle');
           setInterimText('');
+          setDictationPaused(false);
         },
       });
       if (!handle) {
         setDictatingTarget(null);
         setCapturePhase('idle');
+        setDictationPaused(false);
       } else {
         sessionRef.current = handle;
       }
@@ -439,6 +465,12 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
                   <option value="en-US">English (International)</option>
                   <option value="ak-TW">Akan / Twi (Experimental)</option>
                 </select>
+                {dictatingTarget === 'note' && (isDesktop || isAndroidNative) && capturePhase !== 'transcribing' && (
+                  <button type="button" onClick={toggleDictationPause} className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 font-semibold">
+                    {dictationPaused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+                    {dictationPaused ? 'Resume' : 'Pause'}
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={capturePhase === 'transcribing'}
@@ -592,6 +624,12 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
             <div className="space-y-1">
               <div className="flex items-center justify-between">
                 <label className="font-medium">Discussions</label>
+                {dictatingTarget === 'minute_discussions' && (isDesktop || isAndroidNative) && capturePhase !== 'transcribing' && (
+                  <button type="button" onClick={toggleDictationPause} className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 font-semibold">
+                    {dictationPaused ? <Play className="w-3 h-3" /> : <Pause className="w-3 h-3" />}
+                    {dictationPaused ? 'Resume' : 'Pause'}
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={capturePhase === 'transcribing'}

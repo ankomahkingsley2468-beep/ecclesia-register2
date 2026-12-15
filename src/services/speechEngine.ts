@@ -57,13 +57,21 @@ declare global {
       transcribeWav: (audioBase64: string, modelId: string, language: string, requestId: string) => void;
       startRecording: (requestId: string, modelId: string, language: string) => void;
       stopRecording: (requestId: string) => void;
+      pauseRecording: (requestId: string) => void;
+      resumeRecording: (requestId: string) => void;
     };
     __ecclesiaSpeechModelResult?: (payload: string) => void;
     __ecclesiaSpeechModelProgress?: (payload: string) => void;
     __ecclesiaSpeechResult?: (payload: string) => void;
     __ecclesiaSpeechPartial?: (payload: string) => void;
+    __ecclesiaSpeechPartialError?: (payload: string) => void;
     __ecclesiaSpeechCaptureState?: (payload: string) => void;
   }
+}
+
+function mapAndroidWhisperLanguage(language: SpeechLanguage): string {
+  if (language === 'ak-TW') return 'auto'; // Whisper has no dedicated Akan language code.
+  return 'en'; // Whisper expects a language code, not a regional locale such as en-GH.
 }
 
 const androidModelIds: Record<string, string> = {
@@ -78,6 +86,7 @@ const androidModelWaiters = new Map<string, (result: { ok: boolean; error?: stri
 const androidModelProgressWaiters = new Map<string, (percent: number) => void>();
 const androidTranscriptionWaiters = new Map<string, (result: { ok: boolean; transcript?: string; error?: string }) => void>();
 const androidPartialWaiters = new Map<string, (transcript: string) => void>();
+const androidPartialErrorWaiters = new Map<string, (message: string) => void>();
 const androidCaptureStateWaiters = new Map<string, (result: { ok: boolean; error?: string }) => void>();
 let androidRequestCounter = 0;
 
@@ -106,6 +115,12 @@ if (typeof window !== 'undefined') {
     try {
       const result = JSON.parse(raw) as { requestId: string; transcript?: string };
       if (result.transcript) androidPartialWaiters.get(result.requestId)?.(result.transcript);
+    } catch { /* ignore malformed native callback */ }
+  };
+  window.__ecclesiaSpeechPartialError = (raw) => {
+    try {
+      const result = JSON.parse(raw) as { requestId: string; error?: string };
+      if (result.error) androidPartialErrorWaiters.get(result.requestId)?.(result.error);
     } catch { /* ignore malformed native callback */ }
   };
   window.__ecclesiaSpeechResult = (raw) => {
@@ -186,6 +201,8 @@ async function transcribeAndroidWav(wav: Uint8Array, modelId: string, language: 
 
 export interface SpeechSessionHandle {
   stop: () => void;
+  pause?: () => void;
+  resume?: () => void;
   engineUsed: 'web_speech_api' | 'local_whisper_cpp' | 'local_audio_recorder';
 }
 
@@ -214,8 +231,8 @@ export function formatMicrophoneError(err: any): string {
 export async function startDesktopWhisperCapture(opts: {
   modelId: string;
   language: SpeechLanguage;
-  onStateChange?: (state: 'recording' | 'transcribing') => void;
-  onTranscript: (text: string, notice?: string) => void;
+  onStateChange?: (state: 'recording' | 'paused' | 'transcribing') => void;
+  onTranscript: (text: string, isFinal: boolean, notice?: string) => void;
   onError: (msg: string) => void;
   onEnd: () => void;
 }): Promise<SpeechSessionHandle | null> {
@@ -274,11 +291,35 @@ export async function startDesktopWhisperCapture(opts: {
     ? 'audio/webm'
     : '';
   const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+  let lastPartialAt = 0;
+  let partialInFlight = false;
+  let partialPromise: Promise<void> = Promise.resolve();
 
   recorder.ondataavailable = (ev) => {
-    if (ev.data && ev.data.size > 0) {
-      chunks.push(ev.data);
-    }
+    if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+    // Whisper.cpp is not token-streaming. Re-transcribe the accumulated local
+    // recording every few seconds so the secretary sees progressive text.
+    if (recorder.state !== 'recording' || partialInFlight || Date.now() - lastPartialAt < 4000 || chunks.length === 0) return;
+    lastPartialAt = Date.now();
+    partialInFlight = true;
+    const snapshot = new Blob([...chunks], { type: recorder.mimeType || 'audio/webm' });
+    partialPromise = (async () => {
+      try {
+        const wavBytes = await convertAudioBlobToWav16k(snapshot);
+        const result = await bridge.transcribeLocalAudio({
+          audioBytes: wavBytes,
+          modelId: opts.modelId,
+          language: opts.language,
+        });
+        if (result.ok && result.transcript?.trim()) {
+          opts.onTranscript(result.transcript.trim(), false, result.experimentalLanguageNotice);
+        }
+      } catch {
+        // A partial pass is best-effort; the final full recording is still retained.
+      } finally {
+        partialInFlight = false;
+      }
+    })();
   };
 
   recorder.onerror = (ev: any) => {
@@ -290,6 +331,7 @@ export async function startDesktopWhisperCapture(opts: {
   recorder.onstop = async () => {
     stream.getTracks().forEach((t) => t.stop());
     try {
+      await partialPromise;
       const recordedBlob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
       if (recordedBlob.size === 0) {
         opts.onError('No microphone audio was captured. Speak closer to the microphone and retry.');
@@ -310,7 +352,7 @@ export async function startDesktopWhisperCapture(opts: {
       } else if (!res.transcript || !res.transcript.trim()) {
         opts.onError('No recognizable speech detected in the recording.');
       } else {
-        opts.onTranscript(res.transcript.trim(), res.experimentalLanguageNotice);
+        opts.onTranscript(res.transcript.trim(), true, res.experimentalLanguageNotice);
       }
     } catch (err: any) {
       opts.onError(err?.message || 'Failed to decode or transcribe recorded audio.');
@@ -319,7 +361,7 @@ export async function startDesktopWhisperCapture(opts: {
     }
   };
 
-  recorder.start(250);
+  recorder.start(1000);
   opts.onStateChange?.('recording');
 
   return {
@@ -332,6 +374,18 @@ export async function startDesktopWhisperCapture(opts: {
         }
       } catch {
         stream.getTracks().forEach((t) => t.stop());
+      }
+    },
+    pause: () => {
+      if (recorder.state === 'recording') {
+        recorder.pause();
+        opts.onStateChange?.('paused');
+      }
+    },
+    resume: () => {
+      if (recorder.state === 'paused') {
+        recorder.resume();
+        opts.onStateChange?.('recording');
       }
     },
     engineUsed: 'local_whisper_cpp',
@@ -370,8 +424,9 @@ function mergeTranscriptWindows(previous: string, next: string): string {
 export function startLiveDictation(opts: {
   language: SpeechLanguage;
   modelId?: string;
-  onStateChange?: (state: 'recording' | 'transcribing') => void;
+  onStateChange?: (state: 'recording' | 'paused' | 'transcribing') => void;
   onTranscript: (text: string, isFinal: boolean) => void;
+  onNotice?: (msg: string) => void;
   onError: (msg: string) => void;
   onEnd: () => void;
 }): SpeechSessionHandle | null {
@@ -390,10 +445,14 @@ export function startLiveDictation(opts: {
       cumulativePartial = mergeTranscriptWindows(cumulativePartial, transcript);
       opts.onTranscript(cumulativePartial, false);
     });
+    androidPartialErrorWaiters.set(requestId, (message) => opts.onNotice?.(message));
     androidTranscriptionWaiters.set(requestId, (result) => {
       androidPartialWaiters.delete(requestId);
-      if (result.ok && result.transcript?.trim()) opts.onTranscript(result.transcript.trim(), true);
-      else opts.onError(result.error || 'No recognizable speech was detected.');
+      androidPartialErrorWaiters.delete(requestId);
+      if (result.ok && result.transcript?.trim()) {
+        opts.onTranscript(result.transcript.trim(), true);
+        if (result.error) opts.onError(result.error);
+      } else opts.onError(result.error || 'No recognizable speech was detected.');
       finish();
     });
 
@@ -403,13 +462,14 @@ export function startLiveDictation(opts: {
         if (stopped) {
           androidTranscriptionWaiters.delete(requestId);
           androidPartialWaiters.delete(requestId);
+          androidPartialErrorWaiters.delete(requestId);
           finish();
           return;
         }
         startRequested = true;
         const started = await new Promise<{ ok: boolean; error?: string }>((resolve) => {
           androidCaptureStateWaiters.set(requestId, resolve);
-          bridge.startRecording(requestId, nativeModelId, opts.language);
+          bridge.startRecording(requestId, nativeModelId, mapAndroidWhisperLanguage(opts.language));
         });
         if (!started.ok) throw new Error(started.error || 'Android native microphone could not start.');
         nativeStarted = true;
@@ -422,6 +482,7 @@ export function startLiveDictation(opts: {
         androidCaptureStateWaiters.delete(requestId);
         androidTranscriptionWaiters.delete(requestId);
         androidPartialWaiters.delete(requestId);
+        androidPartialErrorWaiters.delete(requestId);
         opts.onError(error instanceof Error ? error.message : 'Could not start native offline dictation.');
         finish();
       }
@@ -437,6 +498,12 @@ export function startLiveDictation(opts: {
         } else if (!startRequested) {
           // Model verification/download is still running; startup will observe stopped and exit.
         }
+      },
+      pause: () => {
+        if (!stopped && nativeStarted) bridge.pauseRecording(requestId);
+      },
+      resume: () => {
+        if (!stopped && nativeStarted) bridge.resumeRecording(requestId);
       },
       engineUsed: 'local_whisper_cpp',
     };

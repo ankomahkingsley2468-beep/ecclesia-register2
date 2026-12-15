@@ -177,12 +177,35 @@ export const ChurchLogoModal: React.FC<ChurchLogoModalProps> = ({
   };
 
   const handleSave = async () => {
+    if (!sourceImg) {
+      setError('Choose or capture a logo before saving.');
+      return;
+    }
     setSaving(true);
+    setError('');
     try {
-      let finalDataUrl = sourceImg;
-      if (canvasRef.current && sourceImg) {
-        finalDataUrl = canvasRef.current.toDataURL('image/png', 0.9);
-      }
+      // Render the current source image at the final 256px size here instead of
+      // reading the preview canvas, whose image.onload callback may not have fired yet.
+      const img = new Image();
+      await new Promise<void>((resolve, reject) => {
+        img.onload = () => resolve();
+        img.onerror = () => reject(new Error('The selected logo image could not be decoded.'));
+        img.src = sourceImg;
+      });
+      const output = document.createElement('canvas');
+      output.width = 256;
+      output.height = 256;
+      const ctx = output.getContext('2d');
+      if (!ctx) throw new Error('Could not prepare the logo image for saving.');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, 256, 256);
+      ctx.save();
+      ctx.translate(128, 128);
+      ctx.rotate((rotation * Math.PI) / 180);
+      const scale = Math.max(256 / img.width, 256 / img.height) * zoom;
+      ctx.drawImage(img, -(img.width * scale) / 2, -(img.height * scale) / 2, img.width * scale, img.height * scale);
+      ctx.restore();
+      const finalDataUrl = output.toDataURL('image/png');
       await onSave(finalDataUrl);
       onClose();
     } catch (err: any) {
