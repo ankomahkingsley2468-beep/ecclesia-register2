@@ -41,7 +41,7 @@ SOURCES = [
      "Public Domain"),
     ("ASV", "American Standard Version (ASV)", "English",
      "https://ebible.org/Scriptures/eng-asv_usfm.zip",
-     "00b7b6c76cb1eb67b22ca51bd5ac13c2df526c13e1c38e78b862a7a2367f7071",
+     "61922caa2ecb1c052314dfcc2ec57e49fe95dc9e5564e92c17d4ac2ac2a10f63",
      "Public Domain"),
     ("BBE", "Bible in Basic English (BBE)", "English",
      "https://ebible.org/Scriptures/engBBE_usfm.zip",
