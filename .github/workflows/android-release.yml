@@ -6,6 +6,7 @@ on:
     paths:
       - 'android/**'
       - 'src/**'
+      - 'scripts/**'
       - 'public/**'
       - 'index.html'
       - 'package.json'
