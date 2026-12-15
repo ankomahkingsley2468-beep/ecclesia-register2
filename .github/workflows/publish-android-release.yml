@@ -35,6 +35,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ecclesia-android-build-${{ github.event.workflow_run.run_number }}
+          target_commitish: ${{ github.event.workflow_run.head_sha }}
           name: Ecclesia Register Android APK (Build ${{ github.event.workflow_run.run_number }})
           body: |
             Automated Android APK release from the successful Ecclesia Register build.
@@ -42,7 +43,7 @@ jobs:
             Build commit: ${{ github.event.workflow_run.head_sha }}
 
             Install the APK on your Android device. Keep this release tag to identify this exact build.
-          files: release/**/*.apk
+          files: release/*.apk
           draft: false
           prerelease: false
           fail_on_unmatched_files: true
