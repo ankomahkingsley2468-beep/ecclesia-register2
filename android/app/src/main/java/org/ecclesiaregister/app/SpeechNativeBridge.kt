@@ -66,6 +66,7 @@ class SpeechNativeBridge(
         val language: String,
         val recorder: AudioRecord,
         @Volatile var stopRequested: Boolean = false,
+        @Volatile var paused: Boolean = false,
         val pcm: ByteArrayOutputStream = ByteArrayOutputStream()
     )
 
@@ -103,6 +104,7 @@ class SpeechNativeBridge(
         Thread {
             var audioRecord: AudioRecord? = null
             var captureStarted = false
+            var limitReached = false
             try {
                 val minBuffer = AudioRecord.getMinBufferSize(
                     sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
@@ -139,7 +141,12 @@ class SpeechNativeBridge(
                 val partialWorker = Thread {
                     var processedBytes = 0
                     while (true) {
+                        if (session.paused) {
+                            try { Thread.sleep(250) } catch (_: InterruptedException) { break }
+                            continue
+                        }
                         try { Thread.sleep(1000) } catch (_: InterruptedException) { break }
+                        if (session.paused) continue
                         val snapshot = synchronized(session.pcm) { session.pcm.toByteArray() }
                         val newBytes = snapshot.size - processedBytes
                         val shouldFlush = session.stopRequested && newBytes >= sampleRate * 2 * 2
@@ -174,16 +181,30 @@ class SpeechNativeBridge(
 
                 val buffer = ByteArray(8192)
                 while (!session.stopRequested) {
+                    if (session.paused) {
+                        try { Thread.sleep(100) } catch (_: InterruptedException) { break }
+                        continue
+                    }
                     val count = recorder.read(buffer, 0, buffer.size, AudioRecord.READ_BLOCKING)
+                    if (session.paused) continue
                     if (count > 0) {
+                        var reachedLimit = false
                         synchronized(session.pcm) {
                             if (session.pcm.size() + count > maxRecordingBytes) {
+                                // Stop cleanly and transcribe the audio already captured instead
+                                // of throwing away the entire five-minute recording.
+                                limitReached = true
                                 session.stopRequested = true
-                                throw IllegalStateException("Recording reached the five-minute limit. Stop and transcribe this section.")
+                                reachedLimit = true
+                            } else {
+                                session.pcm.write(buffer, 0, count)
                             }
-                            session.pcm.write(buffer, 0, count)
                         }
-                    } else if (count < 0 && count != AudioRecord.ERROR_INVALID_OPERATION) {
+                        if (reachedLimit) {
+                            try { recorder.stop() } catch (_: Exception) {}
+                            break
+                        }
+                    } else if (count < 0 && count != AudioRecord.ERROR_INVALID_OPERATION && !session.paused) {
                         throw IllegalStateException("Android microphone read failed (code $count).")
                     }
                 }
@@ -200,7 +221,7 @@ class SpeechNativeBridge(
                         File(modelDir, "$modelId.bin").absolutePath, wav.absolutePath, language, 2
                     )
                     if (transcript.startsWith("ERROR:")) throw IllegalStateException(transcript.removePrefix("ERROR:").trim())
-                    notifyTranscript(requestId, true, transcript, null)
+                    notifyTranscript(requestId, true, transcript, if (limitReached) "Five-minute section limit reached. This section was transcribed; start a new section to continue." else null)
                 } finally {
                     wav.delete()
                 }
@@ -224,6 +245,27 @@ class SpeechNativeBridge(
         }
         session.stopRequested = true
         try { session.recorder.stop() } catch (_: Exception) {}
+    }
+
+    @JavascriptInterface
+    fun pauseRecording(requestId: String) {
+        val session = synchronized(recordingLock) { activeRecording }
+        if (session == null || session.requestId != requestId || session.stopRequested || session.paused) return
+        session.paused = true
+        try { session.recorder.stop() } catch (_: Exception) {}
+    }
+
+    @JavascriptInterface
+    fun resumeRecording(requestId: String) {
+        val session = synchronized(recordingLock) { activeRecording }
+        if (session == null || session.requestId != requestId || session.stopRequested || !session.paused) return
+        try {
+            session.recorder.startRecording()
+            session.paused = false
+        } catch (error: Exception) {
+            session.paused = false
+            notifyTranscript(requestId, false, null, error.message ?: "Could not resume microphone recording.")
+        }
     }
 
     fun stopActiveRecording() {
