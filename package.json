@@ -11,7 +11,7 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "build:windows-bundle": "node scripts/build-windows-bundle.mjs",
-    "test": "tsx --test src/utils/*.test.ts backend/*.test.ts windows/*.test.ts",
+    "test": "tsx --test src/utils/*.test.ts src/services/*.test.ts backend/*.test.ts windows/*.test.ts",
     "prepare:bibles": "python scripts/prepare-bible-data.py",
     "predev": "python scripts/prepare-bible-data.py",
     "prebuild": "python scripts/prepare-bible-data.py"
