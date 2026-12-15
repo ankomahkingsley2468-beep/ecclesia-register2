@@ -45,7 +45,6 @@ jobs:
           VITE_API_BASE_URL: ${{ vars.API_BASE_URL || 'https://ecclesia-register-api.onrender.com' }}
         run: |
           bun install
-          bun run prepare:bibles
           bun run build -- --base=./
           mkdir -p android/app/src/main/assets/www
           cp -a dist/. android/app/src/main/assets/www/
