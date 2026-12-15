@@ -20,7 +20,7 @@ interface SecretaryWorkspaceModuleProps {
   notes: SecretaryNote[];
   minutes: MeetingMinute[];
   canApproveMinutes: boolean;
-  onSaveNote: (note: Partial<SecretaryNote>) => Promise<void>;
+  onSaveNote: (note: Partial<SecretaryNote>) => Promise<SecretaryNote | void>;
   onDeleteNote: (id: string) => Promise<void>;
   onSaveMinute: (minute: Partial<MeetingMinute>) => Promise<void>;
   onApproveMinute: (id: string) => Promise<void>;
@@ -80,6 +80,7 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
   const [interimText, setInterimText] = useState('');
   const [speechNotice, setSpeechNotice] = useState('');
   const [feedback, setFeedback] = useState('');
+  const [savingNote, setSavingNote] = useState(false);
   const sessionRef = useRef<SpeechSessionHandle | null>(null);
 
   const refreshDesktopModels = useCallback(async () => {
@@ -267,9 +268,27 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
   };
 
   const handleSaveActiveNote = async () => {
-    if (!activeNote.title?.trim()) return;
-    await onSaveNote(activeNote);
-    setFeedback(`Saved note "${activeNote.title}" locally & synced.`);
+    if (savingNote) return;
+    if (!activeNote.title?.trim()) {
+      setSpeechNotice('Enter a note title before saving.');
+      setFeedback('');
+      return;
+    }
+    setSavingNote(true);
+    setSpeechNotice('');
+    setFeedback('Saving note on this device…');
+    try {
+      const savedNote = await onSaveNote(activeNote);
+      if (savedNote) setActiveNote(savedNote);
+      setFeedback(savedNote?.syncStatus === 'pending'
+        ? `Saved "${activeNote.title}" on this device. Sync will retry when a connection is available.`
+        : `Saved note "${activeNote.title}".`);
+    } catch (error: any) {
+      setSpeechNotice(error?.message || 'The note could not be saved. Please try again.');
+      setFeedback('');
+    } finally {
+      setSavingNote(false);
+    }
   };
 
   const handleSaveActiveMinute = async (e: React.FormEvent) => {
@@ -543,8 +562,8 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
                   </button>
                 )}
               </div>
-              <button type="button" onClick={handleSaveActiveNote} className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 font-semibold">
-                <Check className="w-3.5 h-3.5" /> Save Note
+              <button type="button" onClick={handleSaveActiveNote} disabled={savingNote} aria-busy={savingNote} className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 font-semibold disabled:opacity-60 disabled:cursor-wait">
+                <Check className="w-3.5 h-3.5" /> {savingNote ? 'Saving…' : 'Save Note'}
               </button>
             </div>
           </div>
