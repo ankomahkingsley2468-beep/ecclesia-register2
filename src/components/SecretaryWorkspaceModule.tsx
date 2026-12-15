@@ -41,6 +41,7 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
   const [tab, setTab] = useState<'notepad' | 'minutes' | 'models'>('notepad');
   const [search, setSearch] = useState('');
   const [selectedFolder, setSelectedFolder] = useState('All');
+  const noteContentRef = useRef<HTMLTextAreaElement | null>(null);
   const [activeNote, setActiveNote] = useState<Partial<SecretaryNote>>(
     notes[0] || { folder: 'General', title: '', content: '', pinned: false }
   );
@@ -318,10 +319,18 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
   };
 
   const insertFormat = (prefix: string) => {
-    setActiveNote((prev) => ({
-      ...prev,
-      content: `${prev.content || ''}${prev.content ? '\n' : ''}${prefix}`,
-    }));
+    const textarea = noteContentRef.current;
+    const current = activeNote.content || '';
+    const start = textarea?.selectionStart ?? current.length;
+    const end = textarea?.selectionEnd ?? current.length;
+    const nextContent = current.slice(0, start) + prefix + current.slice(end);
+    setActiveNote((prev) => ({ ...prev, content: nextContent }));
+    requestAnimationFrame(() => {
+      if (!textarea) return;
+      textarea.focus();
+      const cursor = start + prefix.length;
+      textarea.setSelectionRange(cursor, cursor);
+    });
   };
 
   const handleInstallModel = async (id: string, forceAndroidRedownload = false) => {
@@ -532,6 +541,7 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
 
             <textarea
               rows={11}
+              ref={noteContentRef}
               value={activeNote.content || ''}
               onChange={(e) => setActiveNote({ ...activeNote, content: e.target.value })}
               placeholder="Write or dictate meeting notes, sermon outlines, or administrative reminders..."
