@@ -763,8 +763,9 @@ export default function App() {
     await loadWorkspace(currentUser);
   };
 
-  const handleSaveNote = async (note: Partial<SecretaryNote>) => {
-    if (!workspace.church || !currentUser) return;
+  const handleSaveNote = async (note: Partial<SecretaryNote>): Promise<SecretaryNote | void> => {
+    if (!workspace.church || !currentUser) throw new Error('Your church workspace is not ready. Please try again.');
+    if (!note.title?.trim()) throw new Error('Enter a note title before saving.');
     const now = new Date().toISOString();
     const id = note.id || `note_${crypto.randomUUID()}`;
     const baseVersion = note.id ? note.version || 1 : undefined;
@@ -773,11 +774,11 @@ export default function App() {
       churchId: workspace.church.id,
       authorUserId: currentUser.id,
       folder: note.folder || 'General',
-      title: note.title || 'Untitled Note',
+      title: note.title.trim(),
       content: note.content || '',
       pinned: Boolean(note.pinned),
       linkedMeetingId: note.linkedMeetingId || '',
-      history: [{ timestamp: now, summary: 'Saved' }],
+      history: [...(note.history || []), { timestamp: now, summary: 'Saved' }],
       version: (note.version || 0) + 1,
       createdAt: note.createdAt || now,
       updatedAt: now,
@@ -785,18 +786,34 @@ export default function App() {
       ...(baseVersion !== undefined ? { baseVersion } : {}),
     };
 
-    if (isOffline) {
-      const nextNotes = workspace.secretaryNotes.some((n) => n.id === id)
-        ? workspace.secretaryNotes.map((n) => (n.id === id ? fullNote : n))
-        : [fullNote, ...workspace.secretaryNotes];
-      await persistOfflineState(
-        { ...workspace, secretaryNotes: nextNotes },
-        { id: `sq_${crypto.randomUUID()}`, churchId: workspace.church.id, entityType: 'secretary_note', entityId: id, operation: 'upsert', payload: fullNote, version: fullNote.version, queuedAt: now, status: 'pending' }
-      );
-      return;
+    const nextNotes = workspace.secretaryNotes.some((n) => n.id === id)
+      ? workspace.secretaryNotes.map((n) => (n.id === id ? fullNote : n))
+      : [fullNote, ...workspace.secretaryNotes];
+    const nextWorkspace = { ...workspace, secretaryNotes: nextNotes };
+
+    // Persist locally first so the note is safe even if the network is slow or unavailable.
+    setWorkspace(nextWorkspace);
+    await saveWorkspaceCache(`${currentUser.id}_${currentUser.churchId || 'platform'}`, nextWorkspace);
+
+    const queueItem = {
+      id: `sq_${crypto.randomUUID()}`,
+      churchId: workspace.church.id,
+      entityType: 'secretary_note' as const,
+      entityId: id,
+      operation: 'upsert' as const,
+      payload: fullNote,
+      version: fullNote.version,
+      queuedAt: now,
+      status: 'pending' as const,
+    };
+
+    await enqueueSyncMutation(queueItem);
+    await refreshQueueState(currentUser.churchId);
+    if (!isOffline) {
+      // The durable local queue is the source of truth; sync runs in the background.
+      void syncNow().catch(() => {});
     }
-    await apiRequest('/api/secretary/notes', { method: 'POST', body: JSON.stringify(fullNote) });
-    await loadWorkspace(currentUser);
+    return fullNote;
   };
 
   const handleCreateAnnouncement = async (data: Partial<Announcement>) => {
@@ -1425,52 +1442,59 @@ export default function App() {
                     await loadWorkspace(currentUser);
                   }}
                   onSaveMinute={async (min) => {
-                    if (isOffline && workspace.church) {
-                      const now = new Date().toISOString();
-                      const id = min.id || `min_${crypto.randomUUID()}`;
-                      const baseVersion = min.id ? min.version || 1 : undefined;
-                      const fullMin: MeetingMinute & { baseVersion?: number } = {
-                        id,
-                        churchId: workspace.church.id,
-                        title: min.title || 'Church Meeting',
-                        date: min.date || now.slice(0, 10),
-                        venue: min.venue || workspace.church.location,
-                        chairperson: min.chairperson || workspace.church.pastorName,
-                        secretaryName: min.secretaryName || currentUser.fullName,
-                        attendees: min.attendees || [],
-                        agenda: min.agenda || '',
-                        discussions: min.discussions || '',
-                        decisions: min.decisions || '',
-                        actionPoints: min.actionPoints || [],
-                        approvalStatus: min.approvalStatus || 'draft',
-                        approvedBy: min.approvedBy,
-                        version: (min.version || 0) + 1,
-                        createdAt: min.createdAt || now,
-                        updatedAt: now,
-                        syncStatus: 'pending',
-                        ...(baseVersion !== undefined ? { baseVersion } : {}),
-                      };
-                      const nextMins = workspace.meetingMinutes.some((m) => m.id === id)
-                        ? workspace.meetingMinutes.map((m) => (m.id === id ? fullMin : m))
-                        : [fullMin, ...workspace.meetingMinutes];
-                      await persistOfflineState(
-                        { ...workspace, meetingMinutes: nextMins },
-                        {
-                          id: `sq_${crypto.randomUUID()}`,
-                          churchId: workspace.church.id,
-                          entityType: 'meeting_minute',
-                          entityId: id,
-                          operation: min.id ? 'update' : 'upsert',
-                          payload: fullMin,
-                          version: fullMin.version,
-                          queuedAt: now,
-                          status: 'pending',
-                        }
-                      );
-                      return;
+                    if (!workspace.church || !currentUser) throw new Error('Your church workspace is not ready. Please try again.');
+                    if (!min.title?.trim()) throw new Error('Enter a meeting title before saving.');
+                    const now = new Date().toISOString();
+                    const id = min.id || `min_${crypto.randomUUID()}`;
+                    const baseVersion = min.id ? min.version || 1 : undefined;
+                    const fullMin: MeetingMinute & { baseVersion?: number } = {
+                      id,
+                      churchId: workspace.church.id,
+                      title: min.title.trim(),
+                      date: min.date || now.slice(0, 10),
+                      venue: min.venue || workspace.church.location,
+                      chairperson: min.chairperson || workspace.church.pastorName,
+                      secretaryName: min.secretaryName || currentUser.fullName,
+                      attendees: min.attendees || [],
+                      agenda: min.agenda || '',
+                      discussions: min.discussions || '',
+                      decisions: min.decisions || '',
+                      actionPoints: min.actionPoints || [],
+                      approvalStatus: min.approvalStatus || 'draft',
+                      approvedBy: min.approvedBy,
+                      version: (min.version || 0) + 1,
+                      createdAt: min.createdAt || now,
+                      updatedAt: now,
+                      syncStatus: 'pending',
+                      ...(baseVersion !== undefined ? { baseVersion } : {}),
+                    };
+                    const nextMins = workspace.meetingMinutes.some((m) => m.id === id)
+                      ? workspace.meetingMinutes.map((m) => (m.id === id ? fullMin : m))
+                      : [fullMin, ...workspace.meetingMinutes];
+                    const nextWorkspace = { ...workspace, meetingMinutes: nextMins };
+
+                    // Commit to the local cache first; cloud sync must never block a local save.
+                    setWorkspace(nextWorkspace);
+                    await saveWorkspaceCache(`${currentUser.id}_${currentUser.churchId || 'platform'}`, nextWorkspace);
+
+                    const queueItem = {
+                      id: `sq_${crypto.randomUUID()}`,
+                      churchId: workspace.church.id,
+                      entityType: 'meeting_minute' as const,
+                      entityId: id,
+                      operation: 'upsert' as const,
+                      payload: fullMin,
+                      version: fullMin.version,
+                      queuedAt: now,
+                      status: 'pending' as const,
+                    };
+                    await enqueueSyncMutation(queueItem);
+                    await refreshQueueState(currentUser.churchId);
+                    if (!isOffline) {
+                      // Queue first, then let the normal sync worker upload without blocking the editor.
+                      void syncNow().catch(() => {});
                     }
-                    await apiRequest('/api/secretary/minutes', { method: 'POST', body: JSON.stringify(min) });
-                    await loadWorkspace(currentUser);
+                    return fullMin;
                   }}
                   onApproveMinute={async (id) => {
                     await apiRequest(`/api/secretary/minutes/${id}/approve`, { method: 'PATCH' });

@@ -20,9 +20,9 @@ interface SecretaryWorkspaceModuleProps {
   notes: SecretaryNote[];
   minutes: MeetingMinute[];
   canApproveMinutes: boolean;
-  onSaveNote: (note: Partial<SecretaryNote>) => Promise<void>;
+  onSaveNote: (note: Partial<SecretaryNote>) => Promise<SecretaryNote | void>;
   onDeleteNote: (id: string) => Promise<void>;
-  onSaveMinute: (minute: Partial<MeetingMinute>) => Promise<void>;
+  onSaveMinute: (minute: Partial<MeetingMinute>) => Promise<MeetingMinute | void>;
   onApproveMinute: (id: string) => Promise<void>;
 }
 
@@ -41,6 +41,7 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
   const [tab, setTab] = useState<'notepad' | 'minutes' | 'models'>('notepad');
   const [search, setSearch] = useState('');
   const [selectedFolder, setSelectedFolder] = useState('All');
+  const noteContentRef = useRef<HTMLTextAreaElement | null>(null);
   const [activeNote, setActiveNote] = useState<Partial<SecretaryNote>>(
     notes[0] || { folder: 'General', title: '', content: '', pinned: false }
   );
@@ -80,6 +81,8 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
   const [interimText, setInterimText] = useState('');
   const [speechNotice, setSpeechNotice] = useState('');
   const [feedback, setFeedback] = useState('');
+  const [savingNote, setSavingNote] = useState(false);
+  const [savingMinute, setSavingMinute] = useState(false);
   const sessionRef = useRef<SpeechSessionHandle | null>(null);
 
   const refreshDesktopModels = useCallback(async () => {
@@ -267,22 +270,67 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
   };
 
   const handleSaveActiveNote = async () => {
-    if (!activeNote.title?.trim()) return;
-    await onSaveNote(activeNote);
-    setFeedback(`Saved note "${activeNote.title}" locally & synced.`);
+    if (savingNote) return;
+    if (!activeNote.title?.trim()) {
+      setSpeechNotice('Enter a note title before saving.');
+      setFeedback('');
+      return;
+    }
+    setSavingNote(true);
+    setSpeechNotice('');
+    setFeedback('Saving note on this device…');
+    try {
+      const savedNote = await onSaveNote(activeNote);
+      if (savedNote) setActiveNote(savedNote);
+      setFeedback(savedNote?.syncStatus === 'pending'
+        ? `Saved "${activeNote.title}" on this device. Sync will retry when a connection is available.`
+        : `Saved note "${activeNote.title}".`);
+    } catch (error: any) {
+      setSpeechNotice(error?.message || 'The note could not be saved. Please try again.');
+      setFeedback('');
+    } finally {
+      setSavingNote(false);
+    }
   };
 
   const handleSaveActiveMinute = async (e: React.FormEvent) => {
     e.preventDefault();
-    await onSaveMinute(activeMinute);
-    setFeedback(`Saved meeting minutes "${activeMinute.title}".`);
+    if (savingMinute) return;
+    if (!activeMinute.title?.trim()) {
+      setSpeechNotice('Enter a meeting title before saving.');
+      setFeedback('');
+      return;
+    }
+    setSavingMinute(true);
+    setSpeechNotice('');
+    setFeedback('Saving meeting minutes on this device…');
+    try {
+      const savedMinute = await onSaveMinute(activeMinute);
+      if (savedMinute) setActiveMinute(savedMinute);
+      setFeedback(savedMinute?.syncStatus === 'pending'
+        ? `Saved "${activeMinute.title}" on this device. Sync will retry when a connection is available.`
+        : `Saved meeting minutes "${activeMinute.title}".`);
+    } catch (error: any) {
+      setSpeechNotice(error?.message || 'The meeting minutes could not be saved. Please try again.');
+      setFeedback('');
+    } finally {
+      setSavingMinute(false);
+    }
   };
 
   const insertFormat = (prefix: string) => {
-    setActiveNote((prev) => ({
-      ...prev,
-      content: `${prev.content || ''}${prev.content ? '\n' : ''}${prefix}`,
-    }));
+    const textarea = noteContentRef.current;
+    const current = activeNote.content || '';
+    const start = textarea?.selectionStart ?? current.length;
+    const end = textarea?.selectionEnd ?? current.length;
+    const nextContent = current.slice(0, start) + prefix + current.slice(end);
+    setActiveNote((prev) => ({ ...prev, content: nextContent }));
+    requestAnimationFrame(() => {
+      if (!textarea) return;
+      textarea.focus();
+      const cursor = start + prefix.length;
+      textarea.setSelectionRange(cursor, cursor);
+    });
   };
 
   const handleInstallModel = async (id: string, forceAndroidRedownload = false) => {
@@ -493,6 +541,7 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
 
             <textarea
               rows={11}
+              ref={noteContentRef}
               value={activeNote.content || ''}
               onChange={(e) => setActiveNote({ ...activeNote, content: e.target.value })}
               placeholder="Write or dictate meeting notes, sermon outlines, or administrative reminders..."
@@ -543,8 +592,8 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
                   </button>
                 )}
               </div>
-              <button type="button" onClick={handleSaveActiveNote} className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 font-semibold">
-                <Check className="w-3.5 h-3.5" /> Save Note
+              <button type="button" onClick={handleSaveActiveNote} disabled={savingNote} aria-busy={savingNote} className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 font-semibold disabled:opacity-60 disabled:cursor-wait">
+                <Check className="w-3.5 h-3.5" /> {savingNote ? 'Saving…' : 'Save Note'}
               </button>
             </div>
           </div>
@@ -704,8 +753,8 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
                     Approve Minutes
                   </button>
                 )}
-                <button type="submit" className="px-4 py-2 rounded-lg bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 font-semibold">
-                  Save Minutes
+                <button type="submit" disabled={savingMinute} aria-busy={savingMinute} className="px-4 py-2 rounded-lg bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 font-semibold disabled:opacity-60 disabled:cursor-wait">
+                  {savingMinute ? 'Saving…' : 'Save Minutes'}
                 </button>
               </div>
             </div>

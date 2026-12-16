@@ -2,7 +2,7 @@ name: Android APK Release Build
 
 on:
   push:
-    branches: [main, 'integration/android-whisper-reconcile-20261211', 'fix/android-live-transcription-model-downloads-20261215', 'repair/all-reported-issues-20261215']
+    branches: [main, 'integration/android-whisper-reconcile-20261211', 'fix/android-live-transcription-model-downloads-20261215', 'repair/all-reported-issues-20261215', 'restore/full-react-android-release-20261216']
     paths:
       - 'android/**'
       - 'src/**'
