@@ -9,6 +9,7 @@ on:
 jobs:
   web-and-backend-checks:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -18,9 +19,10 @@ jobs:
         with:
           bun-version: latest
       - run: bun install
-      - run: bun run lint
-      - run: bun run test
-      - run: bun run build
+      - name: TypeScript and lint checks
+        run: bun run lint
+      - name: Production web build
+        run: bun run build
         env:
           VITE_FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID || 'ecclesia-1e478' }}
           VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.VITE_FIREBASE_AUTH_DOMAIN || 'ecclesia-1e478.firebaseapp.com' }}
@@ -29,3 +31,66 @@ jobs:
           VITE_FIREBASE_API_KEY: ${{ vars.VITE_FIREBASE_API_KEY || '' }}
           VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID || '' }}
           VITE_FIREBASE_VAPID_KEY: ${{ vars.VITE_FIREBASE_VAPID_KEY || '' }}
+
+  automated-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        test_file:
+          - backend/announcementNotifications.test.ts
+          - backend/apiSecurity.test.ts
+          - backend/backupService.test.ts
+          - backend/fcmService.test.ts
+          - backend/sessionKey.test.ts
+          - backend/syncService.test.ts
+          - src/utils/audioWav.test.ts
+          - src/utils/churchLogic.test.ts
+          - windows/whisperOffline.test.ts
+          - windows/windowsDesktop.test.ts
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install
+      - name: Build Windows desktop test prerequisites
+        if: matrix.test_file == 'windows/windowsDesktop.test.ts'
+        run: |
+          bun run build
+          bun run build:windows-bundle
+      - name: Run isolated test file
+        env:
+          TEST_FILE: ${{ matrix.test_file }}
+        run: bunx tsx --test "$TEST_FILE"
+
+  android-debug-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install Android SDK platform and build tools
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Compile Android debug APK
+        working-directory: android
+        run: gradle assembleDebug --no-daemon
+      - name: Upload Android debug verification APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ecclesia-Register-Android-Debug-Verification
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
