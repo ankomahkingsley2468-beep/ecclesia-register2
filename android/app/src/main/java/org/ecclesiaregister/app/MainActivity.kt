@@ -519,6 +519,13 @@ class MainActivity : ComponentActivity() {
                 refreshLocalCache(session.activeChurchId)
             }
 
+            LaunchedEffect(syncStatusText) {
+                if (syncStatusText.startsWith("Sync completed successfully")) {
+                    session = readAndroidSession(applicationContext)
+                    refreshLocalCache(session.activeChurchId)
+                }
+            }
+
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     if (session.sessionToken.isBlank() || session.activeChurchId.isBlank()) {
