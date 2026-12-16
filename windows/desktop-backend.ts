@@ -553,6 +553,8 @@ export async function startDesktopBackend(options: DesktopBackendOptions): Promi
       stopped = true;
       await new Promise<void>((resolve) => {
         server.close(() => resolve());
+        // Node fetch may leave keep-alive sockets open; force-close them during app shutdown.
+        server.closeAllConnections();
       });
       try {
         db.close();
