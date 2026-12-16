@@ -33,6 +33,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -169,8 +170,14 @@ class SyncWorker(appContext: Context, params: WorkerParameters) : CoroutineWorke
         val sessionToken = prefs.getString(ChurchMessagingService.KEY_SESSION_TOKEN, "") ?: ""
         val activeChurchId = prefs.getString(ChurchMessagingService.KEY_ACTIVE_CHURCH_ID, "") ?: ""
         val baseUrl = ChurchMessagingService.resolveApiBaseUrl(applicationContext)
-        if (sessionToken.isBlank() || activeChurchId.isBlank() || !ChurchMessagingService.isValidBackendUrl(baseUrl)) {
-            return Result.success()
+        if (sessionToken.isBlank()) {
+            return Result.failure(workDataOf("sync_message" to "Sync failed: please sign in again."))
+        }
+        if (activeChurchId.isBlank()) {
+            return Result.failure(workDataOf("sync_message" to "Sync failed: no active church is selected."))
+        }
+        if (!ChurchMessagingService.isValidBackendUrl(baseUrl)) {
+            return Result.failure(workDataOf("sync_message" to "Sync failed: the church server address is not configured."))
         }
 
         val db = EcclesiaLocalDatabase.getInstance(applicationContext)
@@ -211,17 +218,25 @@ class SyncWorker(appContext: Context, params: WorkerParameters) : CoroutineWorke
                     .post(pushBody.toRequestBody("application/json".toMediaType()))
                     .build()
                 client.newCall(pushReq).execute().use { resp ->
+                    val responseText = resp.body?.string() ?: "{}"
                     if (resp.code == 401 || resp.code == 403) {
-                        return Result.failure()
+                        return Result.failure(workDataOf("sync_message" to "Sync failed: your session has expired. Sign in again."))
                     }
-                    if (resp.isSuccessful) {
-                        val pushJson = JSONObject(resp.body?.string() ?: "{}")
-                        val resultsArr = pushJson.optJSONArray("results") ?: JSONArray()
-                        for (i in 0 until resultsArr.length()) {
-                            val r = resultsArr.getJSONObject(i)
-                            if (r.optString("status") == "synced") {
-                                dao.markSynced(r.optString("id"))
-                            }
+                    if (!resp.isSuccessful) {
+                        throw IOException("The server rejected the upload (HTTP ${resp.code}).")
+                    }
+                    val pushJson = JSONObject(responseText)
+                    val resultsArr = pushJson.optJSONArray("results")
+                        ?: throw IOException("The server returned no upload results.")
+                    if (resultsArr.length() != pending.size) {
+                        throw IOException("The server did not confirm every queued change.")
+                    }
+                    for (i in 0 until resultsArr.length()) {
+                        val r = resultsArr.getJSONObject(i)
+                        if (r.optString("status") == "synced") {
+                            dao.markSynced(r.optString("id"))
+                        } else {
+                            throw IOException(r.optString("message").ifBlank { "A queued change was not accepted by the server." })
                         }
                     }
                 }
@@ -243,7 +258,6 @@ class SyncWorker(appContext: Context, params: WorkerParameters) : CoroutineWorke
                 if (churchName.isNotBlank()) {
                     prefs.edit()
                         .putString(ChurchMessagingService.KEY_ACTIVE_CHURCH_NAME, churchName)
-                        .putString(ChurchMessagingService.KEY_LAST_SYNC_AT, ChurchMessagingService.isoUtcTimestamp())
                         .apply()
                 }
 
@@ -321,10 +335,20 @@ class SyncWorker(appContext: Context, params: WorkerParameters) : CoroutineWorke
                     }
                 }
             }
-            Result.success()
-        } catch (_: Exception) {
-            // Preserve offline state and retry automatically once network returns
-            Result.retry()
+            val completedAt = ChurchMessagingService.isoUtcTimestamp()
+            prefs.edit()
+                .putString(ChurchMessagingService.KEY_LAST_SYNC_AT, completedAt)
+                .apply()
+            Result.success(workDataOf("sync_message" to "Sync completed successfully at ${completedAt.take(19)} UTC."))
+        } catch (ex: Exception) {
+            // Preserve queued/offline data. Retry transient failures; surface a clear error after retries.
+            val message = ex.message?.take(180)?.let { "Sync not completed: $it" }
+                ?: "Sync not completed. Your offline data has been kept; try again when connected."
+            if (runAttemptCount >= 4) {
+                Result.failure(workDataOf("sync_message" to message))
+            } else {
+                Result.retry()
+            }
         }
     }
 }
@@ -356,6 +380,7 @@ private fun readAndroidSession(context: Context): AndroidSessionState {
 
 class MainActivity : ComponentActivity() {
     private val selectedAnnouncementId = mutableStateOf<String?>(null)
+    private val syncStatus = mutableStateOf("No completed sync recorded yet.")
 
     private val requestPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -413,6 +438,20 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         handleNotificationIntent(intent)
 
+        WorkManager.getInstance(applicationContext)
+            .getWorkInfosForUniqueWorkLiveData("ecclesia_sync_now")
+            .observe(this) { infos ->
+                val info = infos.firstOrNull() ?: return@observe
+                syncStatus.value = when (info.state) {
+                    WorkInfo.State.ENQUEUED -> "Sync waiting for a network connection..."
+                    WorkInfo.State.RUNNING -> "Synchronizing with the church server..."
+                    WorkInfo.State.SUCCEEDED -> info.outputData.getString("sync_message") ?: "Sync completed."
+                    WorkInfo.State.FAILED -> info.outputData.getString("sync_message") ?: "Sync failed. Your local data has been kept."
+                    WorkInfo.State.CANCELLED -> "Sync was cancelled."
+                    WorkInfo.State.BLOCKED -> "Sync is waiting for another task."
+                }
+            }
+
         ChurchMessagingService.ensureChannel(applicationContext)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
@@ -443,6 +482,7 @@ class MainActivity : ComponentActivity() {
             val scope = rememberCoroutineScope()
             var session by remember { mutableStateOf(readAndroidSession(applicationContext)) }
             val firebaseReady = remember { FirebaseApp.getApps(applicationContext).isNotEmpty() }
+            val syncStatusText by syncStatus
 
             var cachedAnnouncements by remember { mutableStateOf<List<AnnouncementEntity>>(emptyList()) }
             var cachedMembers by remember { mutableStateOf<List<MemberEntity>>(emptyList()) }
@@ -597,18 +637,21 @@ class MainActivity : ComponentActivity() {
                                 style = MaterialTheme.typography.titleLarge
                             )
                             Text(
-                                "${session.userName} (${session.userRole}) · ${if (firebaseReady) "FCM Ready" else "Sync Fallback"} · Queue: $pendingQueueCount",
+                                "${session.userName} (${session.userRole}) · Push notifications: ${if (firebaseReady) "Ready" else "Unavailable"} · Queue: $pendingQueueCount",
                                 style = MaterialTheme.typography.bodySmall
                             )
                             if (session.lastSyncAt.isNotBlank()) {
-                                Text("Last synced: ${session.lastSyncAt.take(19)}", style = MaterialTheme.typography.labelSmall)
+                                Text("Last successful sync: ${session.lastSyncAt.take(19)} UTC", style = MaterialTheme.typography.labelSmall)
+                            } else {
+                                Text("Last successful sync: not recorded", style = MaterialTheme.typography.labelSmall)
                             }
+                            Text(syncStatusText, style = MaterialTheme.typography.bodySmall)
 
                             Spacer(Modifier.height(8.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(onClick = {
+                                    syncStatus.value = "Sync requested. Waiting for the server result..."
                                     enqueueImmediateSync(applicationContext)
-                                    statusBanner = "Synchronization queued with church server."
                                     scope.launch { refreshLocalCache(session.activeChurchId) }
                                 }) {
                                     Text("Sync Now")
