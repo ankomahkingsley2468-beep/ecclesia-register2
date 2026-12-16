@@ -58,6 +58,11 @@ jobs:
         with:
           bun-version: latest
       - run: bun install
+      - name: Build Windows desktop test prerequisites
+        if: matrix.test_file == 'windows/windowsDesktop.test.ts'
+        run: |
+          bun run build
+          bun run build:windows-bundle
       - name: Run isolated test file
         env:
           TEST_FILE: ${{ matrix.test_file }}
