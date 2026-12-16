@@ -7,6 +7,8 @@ on:
       - 'android/**'
       - '.github/workflows/android-release.yml'
       - '.github/workflows/windows-release.yml'
+  release:
+    types: [published]
   workflow_dispatch:
 
 jobs:
@@ -48,7 +50,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # Remove all whitespace that may be introduced when copying the Base64 text on mobile.
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > android/app/release-keystore.jks
           test -s android/app/release-keystore.jks
           keytool -list -keystore android/app/release-keystore.jks -storepass "$ANDROID_KEYSTORE_PASSWORD" >/dev/null
@@ -82,10 +83,15 @@ jobs:
         run: |
           rm -f android/app/google-services.json android/app/release-keystore.jks
 
-      - name: Upload APK download
+      - name: Upload APK download artifact
         uses: actions/upload-artifact@v4
         with:
           name: Ecclesia-Register-Android-APK
           path: android/Ecclesia-Register-*.apk
           if-no-files-found: error
 
+      - name: Attach APK to published GitHub Release
+        if: ${{ github.event_name == 'release' }}
+        uses: softprops/action-gh-release@v2
+        with:
+          files: android/Ecclesia-Register-release.apk
