@@ -1,7 +1,21 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Bookmark, CheckCircle2, Copy, Search, SlidersHorizontal, SplitSquareHorizontal, Upload, Volume2, Square } from 'lucide-react';
 import { DEFAULT_BIBLE_TRANSLATIONS, searchBibleVerses, type BibleTranslation } from '../data/bibleData';
 import type { BibleBookmark, BibleNote } from '../types/church';
+
+type NeuralModelApi = {
+  status: () => string;
+  install: (allowMobileData: boolean) => void;
+  pause: () => void;
+  delete: () => void;
+};
+
+type NeuralModelStateEvent = {
+  state?: string;
+  downloadedBytes?: number;
+  totalBytes?: number;
+  message?: string;
+};
 
 interface OfflineBibleModuleProps {
   userId: string;
@@ -96,7 +110,56 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
   const [narratingVerse, setNarratingVerse] = useState<number | null>(null);
   const [isNarrationPaused, setIsNarrationPaused] = useState(false);
   const [narrationRate, setNarrationRate] = useState(1);
+  const [neuralModelInstalled, setNeuralModelInstalled] = useState(false);
+  const [neuralModelBusy, setNeuralModelBusy] = useState(false);
+  const [neuralModelProgress, setNeuralModelProgress] = useState({ downloadedBytes: 0, totalBytes: 7988384 });
+  const [allowMobileModelData, setAllowMobileModelData] = useState(false);
+  const neuralWorkerRef = useRef<Worker | null>(null);
+  const neuralAudioContextRef = useRef<AudioContext | null>(null);
+  const neuralAudioSourceRef = useRef<AudioBufferSourceNode | null>(null);
+  const narrationEngineRef = useRef<'neural' | 'system' | null>(null);
 
+  useEffect(() => {
+    const api = (window as Window & { EcclesiaNeuralModel?: NeuralModelApi }).EcclesiaNeuralModel;
+    if (!api) return;
+    try {
+      const status = JSON.parse(api.status()) as { installed?: boolean };
+      setNeuralModelInstalled(status.installed === true);
+    } catch {
+      setNeuralModelInstalled(false);
+    }
+    const handleModelState = (event: Event) => {
+      const detail = (event as CustomEvent<NeuralModelStateEvent>).detail;
+      if (!detail) return;
+      if (typeof detail.downloadedBytes === 'number' && typeof detail.totalBytes === 'number') {
+        setNeuralModelProgress({ downloadedBytes: detail.downloadedBytes, totalBytes: detail.totalBytes });
+      }
+      if (detail.state === 'installing' || detail.state === 'progress') setNeuralModelBusy(true);
+      if (detail.state === 'installed') {
+        setNeuralModelBusy(false);
+        setNeuralModelInstalled(true);
+        setFeedback('Offline English neural narrator installed and checksum verified.');
+      } else if (detail.state === 'deleted') {
+        setNeuralModelBusy(false);
+        setNeuralModelInstalled(false);
+        setFeedback('Offline neural narrator model removed from this device.');
+      } else if (detail.state === 'paused') {
+        setNeuralModelBusy(false);
+        setFeedback('Narrator model download paused. You can resume by selecting Download again.');
+      } else if (detail.state === 'error') {
+        setNeuralModelBusy(false);
+        setFeedback(detail.message || 'Narrator model installation failed.');
+      }
+    };
+    window.addEventListener('ecclesia-neural-model-state', handleModelState);
+    return () => window.removeEventListener('ecclesia-neural-model-state', handleModelState);
+  }, []);
+
+  useEffect(() => () => {
+    neuralAudioSourceRef.current?.stop();
+    neuralWorkerRef.current?.terminate();
+    void neuralAudioContextRef.current?.close();
+  }, []);
 
   useEffect(() => {
     try {
@@ -194,6 +257,17 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
   }, [activeChapter, isNarrationPaused, narrationRate]);
 
   const stopChapterNarration = () => {
+    neuralWorkerRef.current?.postMessage({ type: 'stop' });
+    neuralWorkerRef.current?.terminate();
+    neuralWorkerRef.current = null;
+    if (neuralAudioSourceRef.current) {
+      neuralAudioSourceRef.current.onended = null;
+      try { neuralAudioSourceRef.current.stop(); } catch { /* already stopped */ }
+      neuralAudioSourceRef.current = null;
+    }
+    void neuralAudioContextRef.current?.close();
+    neuralAudioContextRef.current = null;
+    narrationEngineRef.current = null;
     const nativeTts = (window as Window & { EcclesiaTts?: { stop: () => void } }).EcclesiaTts;
     nativeTts?.stop();
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
@@ -204,13 +278,89 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
 
   const listenToChapter = () => {
     stopChapterNarration();
+    const neuralApi = (window as Window & { EcclesiaNeuralModel?: NeuralModelApi }).EcclesiaNeuralModel;
+    if (neuralModelInstalled && neuralApi && typeof Worker !== 'undefined' && typeof AudioContext !== 'undefined') {
+      try {
+        const worker = new Worker(new URL('../workers/tinyVoca.worker.ts', import.meta.url), { type: 'module' });
+        const audioContext = new AudioContext();
+        neuralWorkerRef.current = worker;
+        neuralAudioContextRef.current = audioContext;
+        narrationEngineRef.current = 'neural';
+        setIsNarrating(true);
+        setIsNarrationPaused(false);
+        setNarratingVerse(null);
+        setFeedback('Loading the offline English neural narrator…');
+        worker.onmessage = (event: MessageEvent) => {
+          const message = event.data as { type?: string; voices?: string[]; verseIndex?: number; sampleRate?: number; samples?: ArrayBuffer; message?: string };
+          if (message.type === 'ready') {
+            worker.postMessage({
+              type: 'play',
+              verses: activeChapter.verses.map((verse) => verse.text),
+              voice: 'M2',
+              speed: narrationRate,
+            });
+            return;
+          }
+          if (message.type === 'verse-audio' && message.samples && typeof message.sampleRate === 'number') {
+            const samples = new Float32Array(message.samples);
+            if (samples.length === 0) {
+              worker.postMessage({ type: 'next' });
+              return;
+            }
+            const context = neuralAudioContextRef.current;
+            if (!context) return;
+            const audioBuffer = context.createBuffer(1, samples.length, message.sampleRate);
+            audioBuffer.copyToChannel(samples, 0);
+            const source = context.createBufferSource();
+            source.buffer = audioBuffer;
+            source.connect(context.destination);
+            source.onended = () => {
+              if (neuralAudioSourceRef.current === source) neuralAudioSourceRef.current = null;
+              if (neuralWorkerRef.current === worker) worker.postMessage({ type: 'next' });
+            };
+            neuralAudioSourceRef.current = source;
+            setNarratingVerse((message.verseIndex ?? 0) + 1);
+            void context.resume().then(() => source.start());
+            return;
+          }
+          if (message.type === 'complete') {
+            setIsNarrating(false);
+            setIsNarrationPaused(false);
+            setNarratingVerse(null);
+            setFeedback('Finished reading this chapter with the offline neural narrator.');
+            return;
+          }
+          if (message.type === 'error') {
+            worker.terminate();
+            if (neuralWorkerRef.current === worker) neuralWorkerRef.current = null;
+            narrationEngineRef.current = null;
+            setIsNarrating(false);
+            setNarratingVerse(null);
+            setFeedback(`Neural narration failed: ${message.message || 'unknown error'}. The device voice remains available.`);
+          }
+        };
+        worker.onerror = () => {
+          worker.terminate();
+          if (neuralWorkerRef.current === worker) neuralWorkerRef.current = null;
+          narrationEngineRef.current = null;
+          setIsNarrating(false);
+          setNarratingVerse(null);
+          setFeedback('The offline neural narrator could not start. Use the device voice instead.');
+        };
+        worker.postMessage({ type: 'load', modelUrl: '/models/tiny-voca-js.gguf' });
+        return;
+      } catch {
+        setFeedback('This device could not start the neural narrator. Falling back to the installed device voice.');
+      }
+    }
     const nativeTts = (window as Window & { EcclesiaTts?: { speak: (text: string, utteranceId: string, rate: number) => void } }).EcclesiaTts;
     if (nativeTts) {
       setIsNarrating(true);
       setIsNarrationPaused(false);
       setNarratingVerse(1);
       nativeTts.speak(activeChapter.verses[0]?.text || '', '0', narrationRate);
-      setFeedback('Using the voice installed on this device. Neural AI narration is not enabled yet.');
+      narrationEngineRef.current = 'system';
+      setFeedback('Using the voice installed on this device. The neural narrator is optional and English-only.');
       return;
     }
     if ('speechSynthesis' in window) {
@@ -229,6 +379,11 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
 
   const pauseChapterNarration = () => {
     setIsNarrationPaused(true);
+    if (narrationEngineRef.current === 'neural' && neuralAudioContextRef.current) {
+      void neuralAudioContextRef.current.suspend();
+      setIsNarrating(false);
+      return;
+    }
     if ('speechSynthesis' in window) window.speechSynthesis.pause();
     const nativeTts = (window as Window & { EcclesiaTts?: { stop: () => void } }).EcclesiaTts;
     nativeTts?.stop();
@@ -236,6 +391,12 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
   };
 
   const resumeChapterNarration = () => {
+    if (narrationEngineRef.current === 'neural' && neuralAudioContextRef.current) {
+      void neuralAudioContextRef.current.resume();
+      setIsNarrationPaused(false);
+      setIsNarrating(true);
+      return;
+    }
     if ('speechSynthesis' in window && window.speechSynthesis.paused) {
       window.speechSynthesis.resume();
       setIsNarrationPaused(false);
@@ -315,6 +476,45 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
           {feedback}
         </div>
       )}
+
+      <section className="rounded-xl border border-cyan-200 dark:border-cyan-900 bg-white dark:bg-slate-900 p-4 space-y-3 text-xs" aria-label="Offline neural narrator model">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100">Offline English Neural Narrator</h3>
+            <p className="text-slate-500 dark:text-slate-400">Optional 7.99 MB model · two English voices · downloaded once for offline use. Twi continues to use the available device voice.</p>
+          </div>
+          <span className={neuralModelInstalled ? 'text-emerald-700 dark:text-emerald-300 font-semibold' : 'text-slate-500'}>
+            {neuralModelInstalled ? 'Installed · offline ready' : 'Not installed'}
+          </span>
+        </div>
+        {neuralModelBusy && (
+          <div className="space-y-1">
+            <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+              <div className="h-full bg-cyan-600" style={{ width: `${Math.min(100, neuralModelProgress.downloadedBytes / Math.max(1, neuralModelProgress.totalBytes) * 100)}%` }} />
+            </div>
+            <p className="text-slate-500">{(neuralModelProgress.downloadedBytes / 1048576).toFixed(1)} / {(neuralModelProgress.totalBytes / 1048576).toFixed(1)} MB</p>
+          </div>
+        )}
+        <div className="flex flex-wrap items-center gap-3">
+          {neuralModelInstalled ? (
+            <button type="button" onClick={() => (window as Window & { EcclesiaNeuralModel?: NeuralModelApi }).EcclesiaNeuralModel?.delete()} className="rounded-lg border border-rose-300 px-3 py-2 font-semibold text-rose-700 dark:text-rose-300">Remove narrator model</button>
+          ) : neuralModelBusy ? (
+            <button type="button" onClick={() => (window as Window & { EcclesiaNeuralModel?: NeuralModelApi }).EcclesiaNeuralModel?.pause()} className="rounded-lg border border-amber-300 px-3 py-2 font-semibold text-amber-700 dark:text-amber-300">Pause download</button>
+          ) : (
+            <button type="button" onClick={() => {
+              const api = (window as Window & { EcclesiaNeuralModel?: NeuralModelApi }).EcclesiaNeuralModel;
+              if (api) api.install(allowMobileModelData);
+              else setFeedback('Neural model downloads are available in the Android app. Device voice remains available here.');
+            }} className="rounded-lg border border-cyan-500 px-3 py-2 font-semibold text-cyan-800 dark:text-cyan-200">Download narrator (Wi-Fi)</button>
+          )}
+          {!neuralModelInstalled && (
+            <label className="inline-flex items-center gap-2 text-slate-600 dark:text-slate-300">
+              <input type="checkbox" checked={allowMobileModelData} onChange={(event) => setAllowMobileModelData(event.target.checked)} />
+              Allow mobile-data download
+            </label>
+          )}
+        </div>
+      </section>
 
       {/* Navigation & Reader Controls */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 text-xs">
