@@ -421,6 +421,8 @@ export const MemberPortalModule: React.FC<MemberPortalModuleProps> = ({
 
       {tab === 'bible' && (
         <OfflineBibleModule
+          userId={currentUser.id}
+          churchId={church.id}
           bookmarks={bibleBookmarks}
           notes={bibleNotes}
           onSaveBookmark={onSaveBibleBookmark}
