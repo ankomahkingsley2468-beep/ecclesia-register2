@@ -261,3 +261,31 @@ This is a published digest, not yet an Ecclesia-verified download. Do not add it
 - Confirm the neural feature remains optional and the existing system-TTS fallback works when model files are absent or corrupt.
 
 **Step 2 status:** candidate selected for controlled prototyping, but validation is not complete. No neural model has been installed into Ecclesia, no neural playback is enabled, and no physical-device performance result is claimed. Proceed with the prototype only after the package/licence gate is satisfied.
+
+
+## Step 2 validation update — JavaScript prototype route review — 17 December 2026
+
+### New upstream implementation evidence
+
+A review of the publisher's public `n4ze3m/tiny-voca` and `n4ze3m/dizione` source repositories identifies a potentially better fit for Ecclesia's existing WebView than adding the Python phonemizer or routing this model through Sherpa:
+
+- The publisher maintains an experimental plain-JavaScript implementation. Its README describes a standalone GGUF model file, a JavaScript phonemizer port, no npm packages, no ONNX Runtime, no WebAssembly and no Pyodide. It is designed to run in a browser.
+- The publisher's README says its JavaScript test suite compares its phonemizer against Python dizione and reports 0 differences across 13,973 test vectors. This is an upstream-reported result, not a test run by Ecclesia.
+- The JavaScript implementation is sentence-based, not streaming. It has a sentence-splitting/queueing helper. This aligns with bounded sequential playback, but the complete chapter-audio handling must be adapted and tested rather than copying the sample's whole-output buffer strategy.
+- The publisher reports approximately 25 MB resident model data and 21 MB phonemizer data after load. Its Node benchmark reports peak memory of 238 MB on an Apple M5; that is not an Android benchmark and must not be used as a target-device estimate.
+- The Python `dizione` project is marked Apache-2.0 and its README says the built data includes CMUdict and Wikipedia Homograph Data licence files. It requires Python and NumPy, so it is not the preferred in-app route if the JavaScript port proves suitable.
+
+### Updated technical direction
+
+For the controlled prototype, evaluate the publisher's plain-JavaScript/GGUF route first, inside an isolated WebView test harness and a worker where supported. Do not use Sherpa's `OfflineTts` API for tiny-voca. Keep the existing Android system TTS as fallback and do not alter the Whisper bridge.
+
+### Remaining hard gates
+
+1. Pin the exact tiny-voca and JavaScript source revisions used by the prototype; do not depend on a moving `main` branch at runtime.
+2. Obtain the exact official model bundle and all embedded/companion notices. The official model card identifies separate CMUdict and homograph-data notices, and a third-party mirror describes them as Carnegie Mellon University's notice and Apache-2.0 respectively. This is useful corroboration but does not replace direct inspection and hashing of the exact official files.
+3. Confirm whether the publisher's packed GGUF includes all phonemizer data and notices; if it does not, package the required data and notices separately.
+4. Review the JavaScript source and all included data provenance before copying any upstream files into Ecclesia. Preserve required notices and attribution.
+5. Build an isolated browser/WebView harness and run upstream vector tests plus Ecclesia-specific Bible text cases. Then benchmark on the target Android phone for startup, latency, CPU, peak memory, heat, battery and long-chapter stability.
+6. Keep the feature optional and preserve the current system-TTS fallback for missing, failed or removed model data.
+
+**Decision:** the plain-JavaScript route is now the preferred prototype architecture to investigate, not a production approval. No model bundle has been downloaded into Ecclesia, no neural playback is integrated, and Step 2 remains IN PROGRESS pending immutable source/model pinning, exact notice inspection, prototype tests and target-device measurements.
