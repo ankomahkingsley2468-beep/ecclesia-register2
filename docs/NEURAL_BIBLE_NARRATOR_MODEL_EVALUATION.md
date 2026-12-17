@@ -318,3 +318,60 @@ tiny-voca is English-only, with two fixed American English voices; its publisher
 ### Step 2 decision
 
 **Status remains IN PROGRESS.** The upstream source revisions are pinned for review and the main code licences are confirmed, but the exact phonemizer notices, model bundle hash, local GGUF integrity check, JavaScript runtime test and target-device audio/performance validation remain outstanding. Do not mark Step 2 complete or proceed to model-specific production installation until these gates pass.
+
+
+## Step 2 evidence update — official notices and pinned JavaScript model — 17 December 2026
+
+### 1. Official phonemizer licence notices inspected
+
+The two files named by the tiny-voca model card have now been opened and their full notice text reviewed in the official Hugging Face repository:
+
+- `phonemizer/LICENSE.cmudict`: Carnegie Mellon University copyright notice. It permits source and binary redistribution, subject to retaining the copyright/conditions/disclaimer and reproducing those notices in binary distributions.
+- `phonemizer/LICENSE.homograph-data`: Apache License 2.0, including the standard redistribution and attribution requirements.
+- The tiny-voca and dizione source repositories each carry a separate Apache-2.0 root licence.
+
+The two phonemizer notices are not interchangeable with the model's root Apache licence. Any future redistribution of the packed GGUF or extracted phonemizer data must preserve both notices in the app's third-party notices/documentation. The notices have been inspected, but they have not yet been committed into Ecclesia because the model itself is not being shipped at this stage.
+
+### 2. Exact JavaScript GGUF package identity
+
+The official Hugging Face file page exposes the following Git-LFS/Xet metadata for `gguf/tiny-voca-js.gguf`:
+
+- Immutable model repository commit: `1e73262226dbf4ef02e9df277e81aaa1db5ce16c`.
+- File size: 7,988,384 bytes.
+- Published SHA-256: `8436ad1c9b57c3533c925588a1b3563f906079a89c081ac0bec9f31ad6e28653`.
+
+This provides an exact, immutable package identity and an official expected digest. It is not yet an independently verified local download. A new CI audit script now downloads this exact revision and rejects the package unless its SHA-256 matches. The resulting CI run must pass before the package-integrity gate is marked complete.
+
+### 3. JavaScript prototype code review and smoke test
+
+The pinned upstream JavaScript source was reviewed at `n4ze3m/tiny-voca@8ecb8f250ef9a7fea00a885662b80053e9de81ed`. The implementation:
+- reads the packed GGUF and its embedded phonemizer files;
+- supports the two fixed voices F2 and M2;
+- phonemizes and synthesizes one utterance at a time;
+- includes sentence splitting and WAV encoding helpers;
+- is explicitly non-streaming at the model-call level, so Ecclesia must use a bounded sentence/verse queue rather than synthesize an entire chapter into one in-memory buffer.
+
+A reproducible audit script has been added at `scripts/test-tiny-voca-prototype.sh`. It pins the source and model revisions, downloads and checks the model digest, retrieves both exact licence notices, runs both voices on a multi-sentence Bible-style sample, and checks that each output is valid 24 kHz mono PCM16 WAV. A dedicated feature-branch CI job runs this audit and preserves the test evidence as an artifact.
+
+**Status:** source code review and test harness creation are complete. Runtime execution is awaiting the new CI job result. This host/CI smoke test will establish that the pinned prototype can generate audio; it is not a subjective listening-quality test or Android performance test.
+
+### 4. Android device quality and performance
+
+This gate cannot be truthfully completed by a source review or cloud CI build. It requires installing the isolated prototype on a representative physical Android phone and measuring:
+- first-audio latency and real-time factor;
+- peak app memory and CPU use;
+- heat and battery drain during continuous reading;
+- intelligibility/pronunciation for Bible names, places, numbers and verse references;
+- interruption, resume and low-memory behaviour;
+- fallback to the existing Android system TTS when the model is absent or fails.
+
+No physical-device measurements are claimed. The existing system-TTS bridge remains the active fallback, and neural playback remains disabled.
+
+### Updated Step 2 gate
+
+- Official notice text inspection: **COMPLETE**.
+- Exact model revision, size and expected SHA-256 recorded: **COMPLETE**.
+- Independent model download/checksum and two-voice JavaScript smoke test: **CI VALIDATION PENDING**.
+- Physical Android listening and performance test: **DEVICE VALIDATION PENDING**.
+
+Step 2 remains **IN PROGRESS** until both pending validations pass. Do not enable neural playback, add the model to the production catalogue, merge to `main`, or publish a release APK based only on this audit.
