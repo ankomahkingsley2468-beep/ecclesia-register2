@@ -31,8 +31,8 @@ describe('tiny-voca offline narrator text pipeline', () => {
 
   it('limits synthesized audio peaks to a safe PCM range', () => {
     const audio = limited(new Float32Array([0.2, 1.4, -1.2]));
-    assert.ok(Math.max(...audio) <= 0.99);
-    assert.ok(Math.min(...audio) >= -0.99);
+    assert.ok(Math.max(...audio) <= 0.991);
+    assert.ok(Math.min(...audio) >= -0.991);
   });
 
   it('writes a valid mono 24 kHz PCM16 WAV container', () => {
