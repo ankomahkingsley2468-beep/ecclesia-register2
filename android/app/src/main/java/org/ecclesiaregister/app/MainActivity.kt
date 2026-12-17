@@ -374,6 +374,9 @@ class MainActivity : ComponentActivity() {
     private val bibleTtsBridge: BibleTtsNativeBridge by lazy(LazyThreadSafetyMode.NONE) {
         BibleTtsNativeBridge(this) { webView }
     }
+    private val bibleNeuralModelBridge: BibleNeuralModelBridge by lazy(LazyThreadSafetyMode.NONE) {
+        BibleNeuralModelBridge(this) { webView }
+    }
     private var pendingAnnouncementOpen = false
     private var pendingRouteQuery: String? = null
 
@@ -648,6 +651,7 @@ class MainActivity : ComponentActivity() {
 
         val assetLoader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .addPathHandler("/models/", BibleNeuralModelPathHandler(this))
             .build()
 
         webView = WebView(this).apply {
@@ -663,6 +667,7 @@ class MainActivity : ComponentActivity() {
             addJavascriptInterface(EcclesiaJavascriptBridge(), "EcclesiaNative")
             addJavascriptInterface(speechNativeBridge, "EcclesiaSpeech")
             addJavascriptInterface(bibleTtsBridge, "EcclesiaTts")
+            addJavascriptInterface(bibleNeuralModelBridge, "EcclesiaNeuralModel")
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(
                     view: WebView?,
@@ -768,11 +773,13 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         speechNativeBridge?.stopActiveRecording()
         bibleTtsBridge?.shutdown()
+        bibleNeuralModelBridge?.shutdown()
         webView?.apply {
             stopLoading()
             removeJavascriptInterface("EcclesiaNative")
             removeJavascriptInterface("EcclesiaSpeech")
             removeJavascriptInterface("EcclesiaTts")
+            removeJavascriptInterface("EcclesiaNeuralModel")
             destroy()
         }
         webView = null
