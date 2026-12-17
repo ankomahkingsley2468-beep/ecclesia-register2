@@ -627,7 +627,7 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
               <button type="button" onClick={markChapterComplete} disabled={isChapterComplete} className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold ${isChapterComplete ? 'border-emerald-600 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200' : 'border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200'}`} aria-label="Mark this chapter complete">
                 <CheckCircle2 className="w-4 h-4" /> {isChapterComplete ? 'Completed' : 'Complete'}
               </button>
-              {(isNarrating || isNarrationPaused) && (
+              {narratingVerse !== null && (isNarrating || isNarrationPaused) && (
                 <>
                   <button type="button" onClick={() => skipNarrationVerse(-1)} className="rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-2 text-xs" aria-label="Previous verse">Previous verse</button>
                   <button type="button" onClick={() => skipNarrationVerse(1)} className="rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-2 text-xs" aria-label="Next verse">Next verse</button>
