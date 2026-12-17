@@ -13,6 +13,16 @@ android {
     namespace = "org.ecclesiaregister.app"
     compileSdk = 35
 
+    // Produce smaller device-specific APKs instead of shipping all native ABIs to every user.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64")
+            isUniversalApk = false
+        }
+    }
+
     defaultConfig {
         applicationId = "org.ecclesiaregister.app"
         minSdk = 24
