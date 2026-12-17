@@ -114,6 +114,7 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
   const [neuralModelBusy, setNeuralModelBusy] = useState(false);
   const [neuralModelProgress, setNeuralModelProgress] = useState({ downloadedBytes: 0, totalBytes: 7988384 });
   const [allowMobileModelData, setAllowMobileModelData] = useState(false);
+  const [neuralVoice, setNeuralVoice] = useState<'F2' | 'M2'>('M2');
   const neuralWorkerRef = useRef<Worker | null>(null);
   const neuralAudioContextRef = useRef<AudioContext | null>(null);
   const neuralAudioSourceRef = useRef<AudioBufferSourceNode | null>(null);
@@ -296,7 +297,7 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
             worker.postMessage({
               type: 'play',
               verses: activeChapter.verses.map((verse) => verse.text),
-              voice: 'M2',
+              voice: neuralVoice,
               speed: narrationRate,
             });
             return;
@@ -506,6 +507,15 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
               if (api) api.install(allowMobileModelData);
               else setFeedback('Neural model downloads are available in the Android app. Device voice remains available here.');
             }} className="rounded-lg border border-cyan-500 px-3 py-2 font-semibold text-cyan-800 dark:text-cyan-200">Download narrator (Wi-Fi)</button>
+          )}
+          {neuralModelInstalled && (
+            <label className="inline-flex items-center gap-2 text-slate-600 dark:text-slate-300">
+              English voice
+              <select value={neuralVoice} onChange={(event) => setNeuralVoice(event.target.value as 'F2' | 'M2')} className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1">
+                <option value="F2">F2 · Female</option>
+                <option value="M2">M2 · Male</option>
+              </select>
+            </label>
           )}
           {!neuralModelInstalled && (
             <label className="inline-flex items-center gap-2 text-slate-600 dark:text-slate-300">
