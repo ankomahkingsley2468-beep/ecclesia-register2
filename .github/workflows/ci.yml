@@ -79,8 +79,12 @@ jobs:
           bash scripts/build-sherpa-onnx-android-aar.sh build/third_party/sherpa-onnx-v1.13.8.aar
           AAR="build/third_party/sherpa-onnx-v1.13.8.aar"
           test -s "$AAR"
-          unzip -Z1 "$AAR" > aar-contents.txt
-          grep -q 'com/k2fsa/sherpa/onnx/OfflineTts.class' aar-contents.txt
+          mkdir -p aar-inspection
+          unzip -q "$AAR" -d aar-inspection
+          test -s aar-inspection/classes.jar
+          jar tf aar-inspection/classes.jar > aar-classes.txt
+          grep -q 'com/k2fsa/sherpa/onnx/OfflineTts.class' aar-classes.txt
           for abi in arm64-v8a armeabi-v7a x86_64; do
-            grep -q "jni/$abi/" aar-contents.txt || grep -q "lib/$abi/" aar-contents.txt
+            test -d "aar-inspection/jni/$abi" || test -d "aar-inspection/lib/$abi"
+            find "aar-inspection/jni/$abi" "aar-inspection/lib/$abi" -name '*.so' -print -quit 2>/dev/null | grep -q .
           done
