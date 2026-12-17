@@ -89,9 +89,8 @@ jobs:
             test -d "aar-inspection/jni/$abi" || test -d "aar-inspection/lib/$abi"
             find "aar-inspection/jni/$abi" "aar-inspection/lib/$abi" -name '*.so' -print -quit 2>/dev/null | grep -q .
           done
-          # Detect duplicate native-library basenames inside the AAR and guard
-          # against colliding with Ecclesia's existing Whisper JNI library.
-          find aar-inspection/jni aar-inspection/lib -type f -name '*.so' -printf '%f\n' 2>/dev/null | sort > aar-native-libraries.txt
+          # Same native-library names across different ABI folders are expected.
+          # Guard specifically against a collision with Ecclesia's Whisper JNI library.
+          find aar-inspection/jni aar-inspection/lib -type f -name '*.so' -printf '%f\n' 2>/dev/null | sort -u > aar-native-libraries.txt
           test -s aar-native-libraries.txt
-          test -z "$(uniq -d aar-native-libraries.txt)"
           ! grep -qx 'libwhisper_jni.so' aar-native-libraries.txt
