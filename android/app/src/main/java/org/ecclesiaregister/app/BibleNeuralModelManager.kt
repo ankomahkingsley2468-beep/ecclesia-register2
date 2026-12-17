@@ -83,6 +83,16 @@ class BibleNeuralModelManager(context: Context) {
         }
 
         var offset = if (partial.isFile) partial.length() else 0L
+        if (offset == spec.expectedBytes && partial.isFile) {
+            if (sha256(partial).equals(spec.sha256, ignoreCase = true)) {
+                if (!partial.renameTo(destination)) {
+                    throw IOException("Verified model could not be moved into its installed location.")
+                }
+                return InstallResult(destination, offset, spec.expectedBytes)
+            }
+            if (!partial.delete()) throw IOException("Invalid completed partial model could not be cleared.")
+            offset = 0L
+        }
         if (offset > spec.expectedBytes) {
             if (!partial.delete()) throw IOException("Invalid partial model could not be cleared.")
             offset = 0L
@@ -105,8 +115,16 @@ class BibleNeuralModelManager(context: Context) {
                     offset = 0L
                 } else if (offset > 0L && response.code != 206) {
                     throw IOException("The model server did not support a safe resume (HTTP ${response.code}).")
-                } else if (offset == 0L && !response.isSuccessful) {
-                    throw IOException("Model download failed (HTTP ${response.code}).")
+                } else if (offset == 0L && response.code != 200) {
+                    throw IOException("Model download failed or returned an unexpected partial response (HTTP ${response.code}).")
+                }
+
+                if (offset > 0L) {
+                    val rangeStart = Regex("^bytes (\\d+)-").find(response.header("Content-Range").orEmpty())
+                        ?.groupValues?.getOrNull(1)?.toLongOrNull()
+                    if (rangeStart != offset) {
+                        throw IOException("The model server returned an invalid resume range.")
+                    }
                 }
 
                 val body = response.body ?: throw IOException("The model server returned an empty response.")
