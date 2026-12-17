@@ -147,3 +147,26 @@ Official references:
 - https://k2-fsa.github.io/sherpa/onnx/tts/pretrained_models/kitten.html
 - https://github.com/k2-fsa/sherpa-onnx/blob/v1.13.8/kotlin-api-examples/test_tts.kt
 - https://github.com/espeak-ng/espeak-ng/blob/master/COPYING
+
+
+## Actual Kitten Nano archive inventory — 17 December 2026
+
+GitHub Actions run #184 successfully downloaded and checksum-verified the exact upstream archive and published the inventory evidence as artifact `kitten-nano-model-archive-audit` (artifact ID `17100822003`). The archive is 26,855,312 bytes and its actual SHA-256 exactly matches the upstream release digest:
+
+`f35dac93754fe2ac97c66e1f468311d0d2130f7f0f5a89bfa1197e09a0cbdec5`
+
+The archive contains the expected model components:
+
+- `model.fp16.onnx`
+- `voices.bin`
+- `tokens.txt`
+- `espeak-ng-data/`
+- One top-level `LICENSE` and one `README.md`
+
+The inventory found **355 files** under `espeak-ng-data/`. The archive contains no separate eSpeak-NG COPYING/LICENSE/NOTICE file in that directory; the only detected licence file is the top-level Apache-2.0 text. The eSpeak-NG upstream project explicitly states that eSpeak NG is GPL version 3 or later. The archive's top-level Apache licence must not be assumed to relicense the separately sourced eSpeak-NG phonemizer data.
+
+**Current decision: Kitten Nano archive is not approved for redistribution or inclusion as a single download.** The checksum and contents are verified, but the phonemizer data licensing/provenance and required notices/source obligations are not cleared. Do not strip the phonemizer data and then claim the model will work: the official Kitten configuration expects an eSpeak-NG data directory. Do not add this archive to the app's model catalogue yet.
+
+Next investigation: identify a compatible, properly licensed phonemizer/data distribution or another small English neural TTS model whose complete runtime dependency closure has clear redistribution terms. Any alternative must be assessed for Android integration, model size, voice quality, pronunciation and offline operation. Keep system TTS as the working fallback during this investigation.
+
+Audit evidence: GitHub Actions run #184, artifact `kitten-nano-model-archive-audit`. The audit script is `scripts/audit-kitten-nano-archive.sh` and verifies the published digest before extracting and inventorying the archive. The audit is technical evidence, not a legal opinion.
