@@ -6,6 +6,7 @@ type RequestMessage =
   | { type: 'load'; modelUrl: string }
   | { type: 'play'; verses: string[]; voice: string; speed: number }
   | { type: 'next' }
+  | { type: 'seek'; index: number }
   | { type: 'stop' };
 
 const scope = self as unknown as {
@@ -100,6 +101,12 @@ scope.onmessage = (event) => {
     }
     if (message.type === 'next') {
       verseIndex += 1;
+      generateNext(runId);
+      return;
+    }
+    if (message.type === 'seek') {
+      runId += 1;
+      verseIndex = Math.max(0, Math.min(verseQueue.length - 1, Math.trunc(message.index)));
       generateNext(runId);
     }
   } catch (error) {
