@@ -697,7 +697,7 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
                 </select>
               </label>
               {isNarrating ? (
-                <button type="button" onClick={stopChapterNarration} className="inline-flex items-center gap-2 rounded-lg border border-rose-400 px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300" aria-label="Stop Bible narration">
+                <button type="button" onClick={() => stopChapterNarration()} className="inline-flex items-center gap-2 rounded-lg border border-rose-400 px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300" aria-label="Stop Bible narration">
                   <Square className="w-4 h-4" /> Stop
                 </button>
               ) : (
