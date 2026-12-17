@@ -94,3 +94,14 @@ jobs:
           find aar-inspection/jni aar-inspection/lib -type f -name '*.so' -printf '%f\n' 2>/dev/null | sort -u > aar-native-libraries.txt
           test -s aar-native-libraries.txt
           ! grep -qx 'libwhisper_jni.so' aar-native-libraries.txt
+      - name: Preserve validated sherpa-onnx AAR for inspection
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sherpa-onnx-android-v1.13.8-validated
+          path: |
+            build/third_party/sherpa-onnx-v1.13.8.aar
+            build/third_party/sherpa-onnx-v1.13.8-LICENSE.txt
+            build/third_party/sherpa-onnx-v1.13.8-NOTICE.txt
+          if-no-files-found: warn
+          retention-days: 7
