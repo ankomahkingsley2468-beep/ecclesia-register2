@@ -371,6 +371,9 @@ class MainActivity : ComponentActivity() {
     private val speechNativeBridge: SpeechNativeBridge by lazy(LazyThreadSafetyMode.NONE) {
         SpeechNativeBridge(this) { webView }
     }
+    private val bibleTtsBridge: BibleTtsNativeBridge by lazy(LazyThreadSafetyMode.NONE) {
+        BibleTtsNativeBridge(this) { webView }
+    }
     private var pendingAnnouncementOpen = false
     private var pendingRouteQuery: String? = null
 
@@ -659,6 +662,7 @@ class MainActivity : ComponentActivity() {
             settings.cacheMode = WebSettings.LOAD_DEFAULT
             addJavascriptInterface(EcclesiaJavascriptBridge(), "EcclesiaNative")
             addJavascriptInterface(speechNativeBridge, "EcclesiaSpeech")
+            addJavascriptInterface(bibleTtsBridge, "EcclesiaTts")
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(
                     view: WebView?,
@@ -763,10 +767,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         speechNativeBridge?.stopActiveRecording()
+        bibleTtsBridge?.shutdown()
         webView?.apply {
             stopLoading()
             removeJavascriptInterface("EcclesiaNative")
             removeJavascriptInterface("EcclesiaSpeech")
+            removeJavascriptInterface("EcclesiaTts")
             destroy()
         }
         webView = null
