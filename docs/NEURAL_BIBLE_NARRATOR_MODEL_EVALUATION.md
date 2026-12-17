@@ -69,3 +69,24 @@ Do not copy the upstream demo Activity or install a second system-wide Android T
 The upstream AAR is built from a release archive rather than consumed through a verified Maven coordinate in the documented recipe. Therefore, before changing app Gradle dependencies, pin one exact upstream release archive, verify its SHA-256 and licence notices, confirm the three ABI filters already used by Ecclesia are present, and test that its native libraries coexist with the existing Whisper CMake build. The x86 library is not required by Ecclesia's current ABI filters; arm64-v8a, armeabi-v7a, and x86_64 are required.
 
 This avoids adding an unverified Maven coordinate or accidentally replacing the existing Whisper native build.
+
+## Pinned Android runtime candidate
+
+The upstream release metadata and tagged source were checked on 17 December 2026. Pin the first Android runtime build to **sherpa-onnx v1.13.8**; do not use a floating branch or version.
+
+- Release tag: `v1.13.8`
+- Android native archive: [sherpa-onnx-v1.13.8-android.tar.bz2](https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-v1.13.8-android.tar.bz2)
+- Published archive size: `46,093,321` bytes
+- Release asset SHA-256: `2ff63469a71cb6009aa2e3ed5f4a670f8abdcbe4bb9ffd23776afc792a6b4f44`
+- Upstream runtime source licence: Apache-2.0 at the pinned tag. Preserve its licence and applicable NOTICE/third-party notices when packaging.
+- The pinned AAR project contains the Kotlin/Java wrapper sources, including `Tts.kt`, as well as native JNI library slots. Its tagged build recipe downloads the Android archive, copies the native libraries, and builds `sherpa_onnx-release.aar`.
+- The upstream AAR project and release archive expose `arm64-v8a`, `armeabi-v7a`, `x86`, and `x86_64`. Ecclesia must at minimum verify its three currently configured ABIs: `arm64-v8a`, `armeabi-v7a`, and `x86_64`.
+
+A reproducible build helper is provided at `scripts/build-sherpa-onnx-android-aar.sh`. It verifies the release archive digest before extraction, checks ABI directories, and builds the AAR from the pinned upstream tag. This is a build-time dependency only: it does not yet add the AAR to the app, download a voice model, or enable neural playback.
+
+### Remaining gates before app integration
+
+1. Run the helper in CI and inspect the generated AAR contents for all three Ecclesia ABIs and the expected JNI/Kotlin classes.
+2. Add the AAR as a local dependency only after that inspection passes; confirm no duplicate/conflicting native libraries with the existing Whisper CMake output.
+3. Select a specific English voice/model only after model-weight, voice, tokenizer/phonemizer and NOTICE licences are separately verified. Runtime Apache-2.0 does not grant model rights.
+4. Implement and test the neural engine behind a separate interface; preserve Android system TTS as fallback.
