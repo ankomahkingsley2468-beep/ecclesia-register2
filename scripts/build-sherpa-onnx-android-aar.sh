@@ -58,4 +58,18 @@ test -s "${BUILT_AAR}" || {
 }
 mkdir -p "$(dirname "${OUTPUT_AAR}")"
 cp "${BUILT_AAR}" "${OUTPUT_AAR}"
+
+# Preserve the upstream licence alongside the generated binary so downstream
+# packaging/release steps can include the required third-party notice.
+UPSTREAM_LICENSE="${WORK_DIR}/sherpa-onnx/LICENSE"
+test -s "${UPSTREAM_LICENSE}" || {
+  echo "Pinned upstream source is missing its LICENSE file" >&2
+  exit 1
+}
+cp "${UPSTREAM_LICENSE}" "${OUTPUT_AAR%.aar}-LICENSE.txt"
+if test -s "${WORK_DIR}/sherpa-onnx/NOTICE"; then
+  cp "${WORK_DIR}/sherpa-onnx/NOTICE" "${OUTPUT_AAR%.aar}-NOTICE.txt"
+fi
+
 echo "Built verified sherpa-onnx AAR: ${OUTPUT_AAR}"
+echo "Preserved upstream licence: ${OUTPUT_AAR%.aar}-LICENSE.txt"
