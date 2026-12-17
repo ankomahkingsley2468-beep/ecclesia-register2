@@ -84,7 +84,14 @@ jobs:
           test -s aar-inspection/classes.jar
           jar tf aar-inspection/classes.jar > aar-classes.txt
           grep -q 'com/k2fsa/sherpa/onnx/OfflineTts.class' aar-classes.txt
+          test -s build/third_party/sherpa-onnx-v1.13.8-LICENSE.txt
           for abi in arm64-v8a armeabi-v7a x86_64; do
             test -d "aar-inspection/jni/$abi" || test -d "aar-inspection/lib/$abi"
             find "aar-inspection/jni/$abi" "aar-inspection/lib/$abi" -name '*.so' -print -quit 2>/dev/null | grep -q .
           done
+          # Detect duplicate native-library basenames inside the AAR and guard
+          # against colliding with Ecclesia's existing Whisper JNI library.
+          find aar-inspection/jni aar-inspection/lib -type f -name '*.so' -printf '%f\n' 2>/dev/null | sort > aar-native-libraries.txt
+          test -s aar-native-libraries.txt
+          test -z "$(uniq -d aar-native-libraries.txt)"
+          ! grep -qx 'libwhisper_jni.so' aar-native-libraries.txt
