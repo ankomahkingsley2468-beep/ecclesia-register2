@@ -29,7 +29,7 @@ android {
         targetSdk = 35
         versionCode = 2
         versionName = "1.0.1"
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+        // ABI selection is controlled by the splits.abi block below.
         externalNativeBuild { cmake { cppFlags += listOf("-std=c++17") } }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
