@@ -321,6 +321,7 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
     const neuralApi = (window as Window & { EcclesiaNeuralModel?: NeuralModelApi }).EcclesiaNeuralModel;
     if (neuralModelInstalled && neuralApi && typeof Worker !== 'undefined' && typeof AudioContext !== 'undefined') {
       try {
+        neuralRunIdRef.current = 0;
         const worker = new Worker(new URL('../workers/tinyVoca.worker.ts', import.meta.url), { type: 'module' });
         const audioContext = new AudioContext();
         neuralWorkerRef.current = worker;
@@ -366,6 +367,8 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
             return;
           }
           if (message.type === 'complete') {
+            void neuralAudioContextRef.current?.close();
+            neuralAudioContextRef.current = null;
             setIsNarrating(false);
             setIsNarrationPaused(false);
             setNarratingVerse(null);
@@ -375,6 +378,8 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
           if (message.type === 'error') {
             worker.terminate();
             if (neuralWorkerRef.current === worker) neuralWorkerRef.current = null;
+            void neuralAudioContextRef.current?.close();
+            neuralAudioContextRef.current = null;
             narrationEngineRef.current = null;
             setIsNarrating(false);
             setNarratingVerse(null);
@@ -384,6 +389,8 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
         worker.onerror = () => {
           worker.terminate();
           if (neuralWorkerRef.current === worker) neuralWorkerRef.current = null;
+          void neuralAudioContextRef.current?.close();
+          neuralAudioContextRef.current = null;
           narrationEngineRef.current = null;
           setIsNarrating(false);
           setNarratingVerse(null);
