@@ -61,24 +61,29 @@ jobs:
       - name: Compile Android debug APK with sherpa-onnx runtime (no signing secrets required)
         working-directory: android
         run: gradle assembleDebug --no-daemon
-      - name: Inspect APK size and packaged native ABIs
+      - name: Inspect architecture-specific APKs and packaged native ABIs
         working-directory: android
         run: |
-          APK="app/build/outputs/apk/debug/app-debug.apk"
-          test -s "$APK"
-          echo "APK_SIZE_BYTES=$(stat -c%s "$APK")" >> "$GITHUB_STEP_SUMMARY"
-          unzip -l "$APK" | tee apk-contents.txt
+          APK_DIR="app/build/outputs/apk/debug"
+          test -s "$APK_DIR/app-arm64-v8a-debug.apk"
+          test -s "$APK_DIR/app-armeabi-v7a-debug.apk"
+          test -s "$APK_DIR/app-x86_64-debug.apk"
+          : > apk-size-report.txt
           for abi in arm64-v8a armeabi-v7a x86_64; do
-            grep -q "lib/$abi/" apk-contents.txt
+            APK="$APK_DIR/app-$abi-debug.apk"
+            unzip -l "$APK" > "apk-$abi-contents.txt"
+            grep -q "lib/$abi/" "apk-$abi-contents.txt"
+            SIZE=$(stat -c%s "$APK")
+            printf '%s %s bytes (%s)\n' "$abi" "$SIZE" "$(du -h "$APK" | cut -f1)" | tee -a apk-size-report.txt
           done
-          echo "All configured native ABIs are packaged." >> "$GITHUB_STEP_SUMMARY"
-          echo "Debug APK size: $(du -h "$APK" | cut -f1)" >> "$GITHUB_STEP_SUMMARY"
-      - name: Preserve unsigned debug APK for inspection
+          cat apk-size-report.txt >> "$GITHUB_STEP_SUMMARY"
+          echo "All three architecture-specific APKs contain their matching native libraries." >> "$GITHUB_STEP_SUMMARY"
+      - name: Preserve unsigned architecture-specific debug APKs
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: ecclesia-debug-apk-with-sherpa-onnx
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: ecclesia-debug-apks-by-architecture
+          path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 7
 
