@@ -52,11 +52,13 @@ jobs:
         with:
           packages: platform-tools
       - name: Install Android SDK build dependencies
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+        run: sdkmanager "platforms;android-34" "build-tools;34.0.0" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-      - name: Compile Android debug APK (no signing secrets required)
+      - name: Build pinned sherpa-onnx AAR for app integration
+        run: bash scripts/build-sherpa-onnx-android-aar.sh android/app/libs/sherpa-onnx-v1.13.8.aar
+      - name: Compile Android debug APK with sherpa-onnx runtime (no signing secrets required)
         working-directory: android
         run: gradle assembleDebug --no-daemon
 
