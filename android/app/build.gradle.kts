@@ -78,7 +78,13 @@ android {
     }
 }
 
+val sherpaOnnxAar = file("libs/sherpa-onnx-v1.13.8.aar")
+if (!sherpaOnnxAar.isFile) {
+    throw GradleException("Missing pinned sherpa-onnx AAR. Run bash scripts/build-sherpa-onnx-android-aar.sh android/app/libs/sherpa-onnx-v1.13.8.aar first.")
+}
+
 dependencies {
+    implementation(files(sherpaOnnxAar))
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.webkit:webkit:1.12.1")
     implementation("androidx.activity:activity-compose:1.9.2")
