@@ -33,10 +33,10 @@ tar -xjf "$ARCHIVE" -C "$TMP_DIR/extracted" --no-same-owner
   cat "$OUT_DIR/archive-members.txt"
   echo
   echo "Potential licence/notice/documentation files:"
-  find "$TMP_DIR/extracted" -type f \\( -iname 'LICENSE*' -o -iname 'COPYING*' -o -iname 'NOTICE*' -o -iname 'COPYRIGHT*' -o -iname 'README*' -o -iname '*licen[cs]e*' \\) -printf '%P (%s bytes)\\n' | sort
+  find "$TMP_DIR/extracted" -type f \( -iname 'LICENSE*' -o -iname 'COPYING*' -o -iname 'NOTICE*' -o -iname 'COPYRIGHT*' -o -iname 'README*' -o -iname '*licen[cs]e*' \) -printf '%P (%s bytes)\n' | sort
   echo
   echo "eSpeak-NG data inventory:"
-  find "$TMP_DIR/extracted" -type f -path '*/espeak-ng-data/*' -printf '%P (%s bytes)\\n' | sort
+  find "$TMP_DIR/extracted" -type f -path '*/espeak-ng-data/*' -printf '%P (%s bytes)\n' | sort
   echo
   echo "eSpeak-NG data file count:"
   find "$TMP_DIR/extracted" -type f -path '*/espeak-ng-data/*' | wc -l
@@ -48,6 +48,6 @@ while IFS= read -r file; do
   dest="$OUT_DIR/extracted-notices/$rel"
   mkdir -p "$(dirname "$dest")"
   cp "$file" "$dest"
-done < <(find "$TMP_DIR/extracted" -type f \\( -iname 'LICENSE*' -o -iname 'COPYING*' -o -iname 'NOTICE*' -o -iname 'COPYRIGHT*' -o -iname 'README*' -o -iname '*licen[cs]e*' \\))
+done < <(find "$TMP_DIR/extracted" -type f \( -iname 'LICENSE*' -o -iname 'COPYING*' -o -iname 'NOTICE*' -o -iname 'COPYRIGHT*' -o -iname 'README*' -o -iname '*licen[cs]e*' \))
 
 echo "Archive verified and inventoried. Review audit-report.txt and extracted-notices before any redistribution decision."
