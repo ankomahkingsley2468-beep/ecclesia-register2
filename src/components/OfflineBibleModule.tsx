@@ -118,6 +118,7 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
   const neuralWorkerRef = useRef<Worker | null>(null);
   const neuralAudioContextRef = useRef<AudioContext | null>(null);
   const neuralAudioSourceRef = useRef<AudioBufferSourceNode | null>(null);
+  const neuralRunIdRef = useRef(0);
   const narrationEngineRef = useRef<'neural' | 'system' | null>(null);
 
   useEffect(() => {
@@ -267,6 +268,7 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
         try { neuralAudioSourceRef.current.stop(); } catch { /* already stopped */ }
         neuralAudioSourceRef.current = null;
       }
+      neuralRunIdRef.current += 1;
       neuralWorkerRef.current.postMessage({ type: 'seek', index: target });
       setNarratingVerse(target + 1);
       setIsNarrating(true);
@@ -329,8 +331,10 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
         setNarratingVerse(null);
         setFeedback('Loading the offline English neural narrator…');
         worker.onmessage = (event: MessageEvent) => {
-          const message = event.data as { type?: string; voices?: string[]; verseIndex?: number; sampleRate?: number; samples?: ArrayBuffer; message?: string };
+          const message = event.data as { type?: string; runId?: number; voices?: string[]; verseIndex?: number; sampleRate?: number; samples?: ArrayBuffer; message?: string };
+          if (message.runId !== undefined && message.runId !== neuralRunIdRef.current) return;
           if (message.type === 'ready') {
+            neuralRunIdRef.current += 1;
             worker.postMessage({
               type: 'play',
               verses: activeChapter.verses.map((verse) => verse.text),
