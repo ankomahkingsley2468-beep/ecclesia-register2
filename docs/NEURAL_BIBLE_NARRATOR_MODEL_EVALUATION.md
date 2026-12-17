@@ -219,3 +219,45 @@ The audit screened the following routes:
 **CI checkpoint:** run #186 completed successfully; all four jobs passed: Android debug build, web/backend checks, Sherpa-ONNX AAR validation, and Kitten Nano archive audit. This validates the build/audit workflow, not neural narration functionality.
 
 **Next:** Phase 1, Step 2 — select and validate the best suitable voice model. No model download, production catalogue entry, neural playback activation, merge to `main`, or APK release is authorised by this research completion.
+
+## Phase 1 progress register — Step 2 started — 17 December 2026
+
+**Step 2: Select and validate the best suitable neural voice model — IN PROGRESS.**
+
+### Candidate comparison and current selection
+
+The current evidence supports taking **tiny-voca (F2 and M2) forward as the first Ecclesia prototype candidate**, rather than approving it as the production narrator today.
+
+- The upstream model card identifies 4,537,291 parameters, 24 kHz mono output, two American-English voices (F2/M2), and an ONNX model of 21.4 MB. The ONNX graph expects phoneme IDs and stress values; the dizione phonemizer is a separate front-end dependency.
+- The model card reports that the ONNX graph can run with onnxruntime-web/WebAssembly and limits one inference call to 512 tokens / approximately 32 seconds. Longer passages must be sentence-split and queued. This is a plausible WebView prototype route, but not yet measured in Ecclesia.
+- The published 20 November 2026 leaderboard snapshot places F2 and M2 among the higher-ranked small English models. These are upstream-published benchmark results, not an independent Ecclesia listening test. The author also lists synthetic-sounding prosody, English-only support, mispronunciation of unfamiliar names/abbreviations, and no streaming as limitations.
+- The LiteRT community conversion is approximately 22–23 MB, but its own documentation says the phonemizer remains external. It does not remove the need to integrate and license-check dizione.
+- Kokoro offers a stronger quality-first comparison candidate and has official sherpa-onnx Android API/demo support, but a third-party Android implementation reports a much larger approximately 333.7 MiB download and 382.6 MiB installed footprint for its multilingual package. Its exact model/voice bundle and complete licences must be independently pinned before it can be considered. The sherpa runtime licence does not clear Kokoro weights or voices.
+
+### Licensing and provenance checkpoint
+
+The tiny-voca model card states Apache-2.0 for model weights and code and explicitly identifies separate licence files for the phonemizer data: CMU Pronouncing Dictionary and Wikipedia homograph data. A public third-party model-licence inventory independently records the CMUdict BSD-style notice and Apache-2.0 homograph-data notice. This is encouraging, but it is **not a substitute for inspecting and preserving the exact files from the pinned downloadable package**. The upstream Hugging Face repository currently exposes the model files, but direct retrieval of the two nested licence files was not available to this audit. Therefore, redistribution remains blocked until the exact package and notices are downloaded, hashed, inspected, and stored in the provenance record.
+
+Known upstream ONNX model SHA-256 reported by the model card:
+fe6d918791a15b82e37465981d7f27a070e46b46635e5a3482fc8dff87a1ae46
+
+This is a published digest, not yet an Ecclesia-verified download. Do not add it to a production catalogue until Ecclesia independently downloads the exact immutable revision and verifies the digest and all companion files.
+
+### Prototype decision
+
+1. Carry tiny-voca forward as the **first prototype candidate**, with its WebView/JavaScript phonemizer and ONNX Runtime Web route as the initial architecture to evaluate. Do not vendor upstream files or model weights yet.
+2. Keep Kokoro as a quality comparison candidate only if its exact voice/model licence and storage cost can be cleared.
+3. Do not use the Sherpa OfflineTts API to load tiny-voca: it is not a supported Sherpa model family.
+4. Keep Android system TTS as the live fallback. Keep Whisper STT untouched.
+
+### Validation gates before Step 2 can be marked complete
+
+- Obtain and pin an immutable model revision; independently download and SHA-256 verify the ONNX model, config and every required phonemizer data file.
+- Inspect the actual CMUdict and homograph-data licence texts, record attribution/notices and confirm the complete package can be redistributed under the project's intended distribution.
+- Run the upstream JavaScript phonemizer's published tests and verify sentence/token limits, stress IDs, punctuation, number reading, and safe handling of empty/non-English text.
+- Prototype inference in a worker, with sentence-sized bounded audio buffers and ordered playback; confirm no UI blocking and no unbounded chapter-audio memory allocation.
+- Test a fixed Bible passage set covering names, places, numbers, verse references and punctuation; compare F2 and M2 for intelligibility and listening quality.
+- Benchmark on the actual target Android phone for cold start, first-audio latency, real-time factor, peak memory, heat, battery and continuous chapter playback, including interruption/recovery.
+- Confirm the neural feature remains optional and the existing system-TTS fallback works when model files are absent or corrupt.
+
+**Step 2 status:** candidate selected for controlled prototyping, but validation is not complete. No neural model has been installed into Ecclesia, no neural playback is enabled, and no physical-device performance result is claimed. Proceed with the prototype only after the package/licence gate is satisfied.
