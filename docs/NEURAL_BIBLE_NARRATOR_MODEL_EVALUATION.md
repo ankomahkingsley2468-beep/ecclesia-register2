@@ -170,3 +170,33 @@ The inventory found **355 files** under `espeak-ng-data/`. The archive contains 
 Next investigation: identify a compatible, properly licensed phonemizer/data distribution or another small English neural TTS model whose complete runtime dependency closure has clear redistribution terms. Any alternative must be assessed for Android integration, model size, voice quality, pronunciation and offline operation. Keep system TTS as the working fallback during this investigation.
 
 Audit evidence: GitHub Actions run #184, artifact `kitten-nano-model-archive-audit`. The audit script is `scripts/audit-kitten-nano-archive.sh` and verifies the published digest before extracting and inventorying the archive. The audit is technical evidence, not a legal opinion.
+
+
+
+## Alternative compact English model investigation — tiny-voca — 17 December 2026
+
+A promising alternative to the Kitten Nano archive is **tiny-voca** by n4ze3m. It is a small English-only neural TTS model with two fixed American-English voices (F2/M2), 24 kHz mono output and 4.54 million parameters. The published ONNX model is 21.4 MB; a separate plain-JavaScript implementation packs an 8 MB quantized GGUF file together with its phonemizer data. The model and code are stated to be Apache-2.0. The model author describes the voice as clear but somewhat synthetic, with limitations for foreign names, unusual spellings and streaming.
+
+The important technical advantage is that the author provides a **plain JavaScript phonemizer and inference implementation** for WebView/browser use, without requiring Python, ONNX Runtime, WebAssembly or npm packages. The repository documents parity against 13,973 Python phonemizer test vectors. This could fit Ecclesia's existing React/WebView architecture. However, published speed measurements are from Apple M5 / desktop-class hardware and must not be extrapolated to Android phones.
+
+The published model card says the phonemizer data includes files derived from CMU Pronouncing Dictionary and Wikipedia Homograph Data, with separate licence files named `LICENSE.cmudict` and `LICENSE.homograph-data`. The dizione source project itself declares Apache-2.0, but that alone does not clear the separately derived data. Before redistribution, inspect the exact model/phonemizer package and both included data licences, preserve all required notices, and confirm the terms for the GGUF-packed copy and JavaScript port.
+
+### Integration implications
+
+- tiny-voca is **not** a sherpa-onnx `OfflineTts` model family. The current Sherpa AAR cannot simply load its GGUF/ONNX weights through the existing `OfflineTts` API.
+- Possible integration paths to prototype are (A) the author's plain-JavaScript GGUF inference in a Web Worker inside the existing WebView, or (B) the Android LiteRT/TFLite conversion with a native Kotlin bridge and a compatible phonemizer frontend.
+- The LiteRT community conversion documents three CPU model variants and Android phone tests, but explicitly says the phonemizer is not included. The phonemizer still needs to be ported or connected, and GPU execution was not successful in the cited tests; CPU should be the initial target.
+- The JavaScript path may avoid adding another native inference runtime, but its memory and speed on a mid-range Android device are unknown. The native LiteRT path may perform better but adds another Android dependency and bridge.
+- Neither path has been integrated into Ecclesia or tested on the target physical device.
+
+### Current assessment
+
+**tiny-voca is a stronger licensing/architecture candidate for the next prototype, but it is not yet approved for production distribution.** It appears to avoid the unresolved eSpeak-NG data bundle used by the Kitten Nano sherpa archive, but its CMUdict and homograph data licences still require direct package inspection. It is English-only, has two fixed voices, no voice cloning and no built-in streaming. We must audition both voices and test Bible passages, scripture names, numbers, punctuation, memory, thermal/battery behaviour and continuous-chapter playback on Android before selecting it.
+
+Keep the existing Android system TTS as the reliable fallback. Do not add tiny-voca to the production model catalogue or ship any of its weights until the full archive, model, phonemizer data, code and notices have been checked and a physical-device prototype passes.
+
+References:
+- https://huggingface.co/n4ze3m/tiny-voca
+- https://github.com/n4ze3m/tiny-voca/tree/main/js
+- https://github.com/n4ze3m/dizione
+- https://huggingface.co/litert-community/tiny-voca
