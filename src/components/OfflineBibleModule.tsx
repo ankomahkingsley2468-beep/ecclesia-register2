@@ -94,6 +94,8 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
   const [studySubmitted, setStudySubmitted] = useState(false);
   const [isNarrating, setIsNarrating] = useState(false);
   const [narratingVerse, setNarratingVerse] = useState<number | null>(null);
+  const [isNarrationPaused, setIsNarrationPaused] = useState(false);
+  const [narrationRate, setNarrationRate] = useState(1);
 
 
   useEffect(() => {
@@ -163,31 +165,40 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
     const handleNarrationState = (event: Event) => {
       const detail = (event as CustomEvent<{ state?: string; utteranceId?: string; message?: string }>).detail;
       if (!detail) return;
+      const nativeTts = (window as Window & { EcclesiaTts?: { speak: (text: string, utteranceId: string, rate: number) => void } }).EcclesiaTts;
       if (detail.state === 'started') {
         const index = Number(detail.utteranceId);
         if (Number.isInteger(index) && index >= 0) setNarratingVerse(index + 1);
         setIsNarrating(true);
       } else if (detail.state === 'done') {
         const index = Number(detail.utteranceId);
-        if (index === activeChapter.verses.length - 1) {
+        const nextIndex = index + 1;
+        if (!isNarrationPaused && nextIndex < activeChapter.verses.length && nativeTts) {
+          const nextVerse = activeChapter.verses[nextIndex];
+          nativeTts.speak(nextVerse.text, String(nextIndex), narrationRate);
+        } else if (nextIndex >= activeChapter.verses.length) {
           setIsNarrating(false);
+          setIsNarrationPaused(false);
           setNarratingVerse(null);
         }
       } else if (detail.state === 'stopped' || detail.state === 'error') {
-        setIsNarrating(false);
-        setNarratingVerse(null);
+        if (!isNarrationPaused) {
+          setIsNarrating(false);
+          setNarratingVerse(null);
+        }
         if (detail.message) setFeedback(detail.message);
       }
     };
     window.addEventListener('ecclesia-tts-state', handleNarrationState);
     return () => window.removeEventListener('ecclesia-tts-state', handleNarrationState);
-  }, [activeChapter.verses.length]);
+  }, [activeChapter, isNarrationPaused, narrationRate]);
 
   const stopChapterNarration = () => {
     const nativeTts = (window as Window & { EcclesiaTts?: { stop: () => void } }).EcclesiaTts;
     nativeTts?.stop();
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     setIsNarrating(false);
+    setIsNarrationPaused(false);
     setNarratingVerse(null);
   };
 
@@ -196,23 +207,49 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
     const nativeTts = (window as Window & { EcclesiaTts?: { speak: (text: string, utteranceId: string, rate: number) => void } }).EcclesiaTts;
     if (nativeTts) {
       setIsNarrating(true);
-      activeChapter.verses.forEach((verse, index) => {
-        nativeTts.speak(verse.text, String(index), 1.0);
-      });
+      setIsNarrationPaused(false);
+      setNarratingVerse(1);
+      nativeTts.speak(activeChapter.verses[0]?.text || '', '0', narrationRate);
       setFeedback('Using the voice installed on this device. Neural AI narration is not enabled yet.');
       return;
     }
     if ('speechSynthesis' in window) {
       const utterance = new SpeechSynthesisUtterance(activeChapter.verses.map((verse) => verse.text).join(' '));
-      utterance.rate = 1;
-      utterance.onend = () => { setIsNarrating(false); setNarratingVerse(null); };
+      utterance.rate = narrationRate;
+      utterance.onend = () => { setIsNarrating(false); setIsNarrationPaused(false); setNarratingVerse(null); };
       utterance.onerror = () => { setIsNarrating(false); setFeedback('This browser could not play the chapter narration.'); };
       setIsNarrating(true);
+      setIsNarrationPaused(false);
       window.speechSynthesis.speak(utterance);
       setFeedback('Using the voice provided by this browser or device.');
       return;
     }
     setFeedback('Speech playback is not available on this device.');
+  };
+
+  const pauseChapterNarration = () => {
+    setIsNarrationPaused(true);
+    if ('speechSynthesis' in window) window.speechSynthesis.pause();
+    const nativeTts = (window as Window & { EcclesiaTts?: { stop: () => void } }).EcclesiaTts;
+    nativeTts?.stop();
+    setIsNarrating(false);
+  };
+
+  const resumeChapterNarration = () => {
+    if ('speechSynthesis' in window && window.speechSynthesis.paused) {
+      window.speechSynthesis.resume();
+      setIsNarrationPaused(false);
+      setIsNarrating(true);
+      return;
+    }
+    const nativeTts = (window as Window & { EcclesiaTts?: { speak: (text: string, utteranceId: string, rate: number) => void } }).EcclesiaTts;
+    const index = Math.max(0, (narratingVerse || 1) - 1);
+    const verse = activeChapter.verses[index];
+    if (nativeTts && verse) {
+      setIsNarrationPaused(false);
+      setIsNarrating(true);
+      nativeTts.speak(verse.text, String(index), narrationRate);
+    }
   };
 
   const compareChapter = useMemo(() => {
@@ -322,6 +359,24 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
               <button type="button" onClick={markChapterComplete} disabled={isChapterComplete} className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold ${isChapterComplete ? 'border-emerald-600 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200' : 'border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200'}`} aria-label="Mark this chapter complete">
                 <CheckCircle2 className="w-4 h-4" /> {isChapterComplete ? 'Completed' : 'Complete'}
               </button>
+              {isNarrating ? (
+                <button type="button" onClick={pauseChapterNarration} className="inline-flex items-center gap-2 rounded-lg border border-amber-400 px-3 py-2 text-xs font-semibold text-amber-700 dark:text-amber-300" aria-label="Pause Bible narration">
+                  Pause
+                </button>
+              ) : isNarrationPaused ? (
+                <button type="button" onClick={resumeChapterNarration} className="inline-flex items-center gap-2 rounded-lg border border-cyan-400 px-3 py-2 text-xs font-semibold text-cyan-700 dark:text-cyan-300" aria-label="Resume Bible narration">
+                  Resume
+                </button>
+              ) : null}
+              <label className="inline-flex items-center gap-1 text-xs">
+                <span>Speed</span>
+                <select aria-label="Narration speed" value={narrationRate} onChange={(event) => setNarrationRate(Number(event.target.value))} className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-1.5 py-1">
+                  <option value={0.8}>0.8×</option>
+                  <option value={1}>1×</option>
+                  <option value={1.2}>1.2×</option>
+                  <option value={1.5}>1.5×</option>
+                </select>
+              </label>
               {isNarrating ? (
                 <button type="button" onClick={stopChapterNarration} className="inline-flex items-center gap-2 rounded-lg border border-rose-400 px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300" aria-label="Stop Bible narration">
                   <Square className="w-4 h-4" /> Stop
