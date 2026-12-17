@@ -128,9 +128,22 @@ def build_translation(spec):
     missing = [code for code in BOOKS if code not in books]
     if missing:
         raise RuntimeError(f"{translation_id}: missing {len(missing)} canonical books: {', '.join(missing)}")
+    total_chapters = sum(len(chapters) for chapters in books.values())
     total_verses = sum(len(vs) for chapters in books.values() for vs in chapters.values())
-    if total_verses < 30000:
-        raise RuntimeError(f"{translation_id}: only {total_verses} verses parsed; refusing an incomplete Bible")
+    if total_chapters != 1189:
+        raise RuntimeError(f"{translation_id}: expected 1,189 chapters, found {total_chapters}")
+    if translation_id == "KJV" and total_verses != 31102:
+        raise RuntimeError(f"KJV: expected 31,102 verses, found {total_verses}")
+    for code, chapters in books.items():
+        chapter_numbers = sorted(chapters)
+        if chapter_numbers != list(range(1, len(chapter_numbers) + 1)):
+            raise RuntimeError(f"{translation_id}/{code}: chapter numbering is incomplete or duplicated")
+        for chapter_number, verses in chapters.items():
+            verse_numbers = sorted(verses)
+            if not verse_numbers or verse_numbers[0] != 1 or len(verse_numbers) != len(set(verse_numbers)):
+                raise RuntimeError(f"{translation_id}/{code} {chapter_number}: verse numbering is invalid")
+            if any(not text.strip() for text in verses.values()):
+                raise RuntimeError(f"{translation_id}/{code} {chapter_number}: blank verse text found")
     result_books = []
     for code, book_name in BOOKS.items():
         chapters = books[code]
