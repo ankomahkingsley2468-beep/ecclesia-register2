@@ -24,7 +24,10 @@ class BibleTtsNativeBridge(
     private val pending = ConcurrentLinkedQueue<PendingSpeech>()
     @Volatile private var ready = false
     @Volatile private var available = false
-    private val engine: TextToSpeech = TextToSpeech(appContext) { status ->
+    private lateinit var engine: TextToSpeech
+
+    init {
+        engine = TextToSpeech(appContext) { status ->
         available = status == TextToSpeech.SUCCESS
         if (available) {
             val languageResult = engineLanguageSetup()
@@ -54,6 +57,7 @@ class BibleTtsNativeBridge(
         } else {
             pending.clear()
             notifyWeb("error", "", "No usable device speech voice is available. Install an offline voice in Android settings or try again later.")
+        }
         }
     }
 
