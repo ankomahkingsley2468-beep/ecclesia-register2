@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { BookOpen, Bookmark, CheckCircle2, Copy, Search, SlidersHorizontal, SplitSquareHorizontal, Upload } from 'lucide-react';
+import { BookOpen, Bookmark, CheckCircle2, Copy, Search, SlidersHorizontal, SplitSquareHorizontal, Upload, Volume2, Square } from 'lucide-react';
 import { DEFAULT_BIBLE_TRANSLATIONS, searchBibleVerses, type BibleTranslation } from '../data/bibleData';
 import type { BibleBookmark, BibleNote } from '../types/church';
 
@@ -92,6 +92,32 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
   const [studyQuestions, setStudyQuestions] = useState<StudyQuestion[]>([]);
   const [studyAnswers, setStudyAnswers] = useState<Record<number, number>>({});
   const [studySubmitted, setStudySubmitted] = useState(false);
+  const [isNarrating, setIsNarrating] = useState(false);
+  const [narratingVerse, setNarratingVerse] = useState<number | null>(null);
+
+  useEffect(() => {
+    const handleNarrationState = (event: Event) => {
+      const detail = (event as CustomEvent<{ state?: string; utteranceId?: string; message?: string }>).detail;
+      if (!detail) return;
+      if (detail.state === 'started') {
+        const index = Number(detail.utteranceId);
+        if (Number.isInteger(index) && index >= 0) setNarratingVerse(index + 1);
+        setIsNarrating(true);
+      } else if (detail.state === 'done') {
+        const index = Number(detail.utteranceId);
+        if (index === activeChapter.verses.length - 1) {
+          setIsNarrating(false);
+          setNarratingVerse(null);
+        }
+      } else if (detail.state === 'stopped' || detail.state === 'error') {
+        setIsNarrating(false);
+        setNarratingVerse(null);
+        if (detail.message) setFeedback(detail.message);
+      }
+    };
+    window.addEventListener('ecclesia-tts-state', handleNarrationState);
+    return () => window.removeEventListener('ecclesia-tts-state', handleNarrationState);
+  }, [activeChapter.verses.length]);
 
   useEffect(() => {
     try {
@@ -155,6 +181,38 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
   const chapterProgressKey = `${activeBook.name} ${activeChapter.chapter}`;
   const isChapterComplete = chapterProgress.completed.includes(chapterProgressKey);
   const latestAttempt = chapterProgress.attempts.find((attempt) => attempt.chapterKey === chapterProgressKey);
+
+  const stopChapterNarration = () => {
+    const nativeTts = (window as Window & { EcclesiaTts?: { stop: () => void } }).EcclesiaTts;
+    nativeTts?.stop();
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    setIsNarrating(false);
+    setNarratingVerse(null);
+  };
+
+  const listenToChapter = () => {
+    stopChapterNarration();
+    const nativeTts = (window as Window & { EcclesiaTts?: { speak: (text: string, utteranceId: string, rate: number) => void } }).EcclesiaTts;
+    if (nativeTts) {
+      setIsNarrating(true);
+      activeChapter.verses.forEach((verse, index) => {
+        nativeTts.speak(verse.text, String(index), 1.0);
+      });
+      setFeedback('Using the voice installed on this device. Neural AI narration is not enabled yet.');
+      return;
+    }
+    if ('speechSynthesis' in window) {
+      const utterance = new SpeechSynthesisUtterance(activeChapter.verses.map((verse) => verse.text).join(' '));
+      utterance.rate = 1;
+      utterance.onend = () => { setIsNarrating(false); setNarratingVerse(null); };
+      utterance.onerror = () => { setIsNarrating(false); setFeedback('This browser could not play the chapter narration.'); };
+      setIsNarrating(true);
+      window.speechSynthesis.speak(utterance);
+      setFeedback('Using the voice provided by this browser or device.');
+      return;
+    }
+    setFeedback('Speech playback is not available on this device.');
+  };
 
   const compareChapter = useMemo(() => {
     const compBook = compareTrans.books.find((b) => b.name === activeBook.name);
@@ -263,6 +321,15 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
               <button type="button" onClick={markChapterComplete} disabled={isChapterComplete} className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold ${isChapterComplete ? 'border-emerald-600 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200' : 'border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200'}`} aria-label="Mark this chapter complete">
                 <CheckCircle2 className="w-4 h-4" /> {isChapterComplete ? 'Completed' : 'Complete'}
               </button>
+              {isNarrating ? (
+                <button type="button" onClick={stopChapterNarration} className="inline-flex items-center gap-2 rounded-lg border border-rose-400 px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300" aria-label="Stop Bible narration">
+                  <Square className="w-4 h-4" /> Stop
+                </button>
+              ) : (
+                <button type="button" onClick={listenToChapter} className="inline-flex items-center gap-2 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200" aria-label="Listen to this chapter">
+                  <Volume2 className="w-4 h-4" /> Listen
+                </button>
+              )}
             </div>
             <div className="flex items-center gap-2">
               <BookOpen className="w-5 h-5 text-amber-600" />
@@ -313,7 +380,7 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
               return (
                 <div
                   key={v.verse}
-                  className={`p-3.5 rounded-lg border transition-colors ${existingBm ? 'bg-amber-50/70 dark:bg-amber-950/20 border-amber-300 dark:border-amber-800' : 'border-slate-100 dark:border-slate-800'}`}
+                  className={`p-3.5 rounded-lg border transition-colors ${narratingVerse === v.verse ? 'bg-cyan-50 dark:bg-cyan-950/40 border-cyan-400' : existingBm ? 'bg-amber-50/70 dark:bg-amber-950/20 border-amber-300 dark:border-amber-800' : 'border-slate-100 dark:border-slate-800'}`}
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="space-y-1.5 flex-1" style={{ fontSize: `${fontSize}px`, lineHeight: 1.65 }}>
