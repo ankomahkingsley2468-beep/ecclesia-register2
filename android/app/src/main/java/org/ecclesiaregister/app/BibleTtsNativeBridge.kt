@@ -94,7 +94,7 @@ class BibleTtsNativeBridge(
 
     private fun speakNow(item: PendingSpeech) {
         engine.setSpeechRate(item.rate)
-        val result = engine.speak(item.text, TextToSpeech.QUEUE_ADD, null, "bible-${item.utteranceId}")
+        val result = engine.speak(item.text, TextToSpeech.QUEUE_ADD, null, item.utteranceId)
         if (result == TextToSpeech.ERROR) {
             notifyWeb("error", item.utteranceId, "Could not start device speech.")
         }
