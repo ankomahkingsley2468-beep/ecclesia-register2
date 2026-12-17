@@ -1505,6 +1505,8 @@ export default function App() {
 
               {activeNav === 'bible' && (
                 <OfflineBibleModule
+                  userId={currentUser.id}
+                  churchId={workspace.church?.id || currentUser.churchId || 'platform'}
                   bookmarks={workspace.bibleBookmarks}
                   notes={workspace.bibleNotes}
                   onSaveBookmark={async (data) => {
