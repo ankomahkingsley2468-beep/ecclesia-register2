@@ -46,3 +46,26 @@ The same independent Android implementation reports experimental Kitten Mini and
 ## Personal voice feature
 
 Personal voice creation is out of scope for this narrator milestone. It must remain a separate opt-in feature with explicit permission for the voice being used, guardian permission for teen accounts, local-only storage by default, and clear preview/delete controls. No voice samples are uploaded or used for training by default.
+
+
+## Upstream Android integration findings
+
+The official sherpa-onnx repository currently provides:
+
+- Kotlin model configuration types and an `OfflineTts` class in `android/SherpaOnnxTts`; its file-based constructor accepts model paths, and its generation API returns PCM samples plus a sample rate.
+- A maintained Android TTS-engine example under `android/SherpaOnnxTtsEngine`, including a service that streams generated PCM through Android's TTS synthesis callback.
+- An AAR build recipe under `android/SherpaOnnxAar/README.md`. The documented recipe extracts the native Android release archive and copies native libraries for arm64-v8a, armeabi-v7a, x86, and x86_64 before assembling the AAR.
+- The example TTS app uses the Piper phonemizer dependency for models that require text phonemization. This is a separate dependency and needs its own licence/provenance review.
+
+Upstream source references:
+- https://github.com/k2-fsa/sherpa-onnx/blob/master/android/SherpaOnnxTts/app/src/main/java/com/k2fsa/sherpa/onnx/Tts.kt
+- https://github.com/k2-fsa/sherpa-onnx/blob/master/android/SherpaOnnxTtsEngine/app/src/main/java/com/k2fsa/sherpa/onnx/tts/engine/TtsService.kt
+- https://github.com/k2-fsa/sherpa-onnx/blob/master/android/SherpaOnnxAar/README.md
+
+### Integration choice for Ecclesia
+
+Do not copy the upstream demo Activity or install a second system-wide Android TTS engine. Integrate the runtime behind an Ecclesia-owned Kotlin interface and invoke it only for Bible playback. Generate audio off the UI thread and stream bounded PCM chunks to an app-owned player. Keep the existing device-TTS bridge as a fallback.
+
+The upstream AAR is built from a release archive rather than consumed through a verified Maven coordinate in the documented recipe. Therefore, before changing app Gradle dependencies, pin one exact upstream release archive, verify its SHA-256 and licence notices, confirm the three ABI filters already used by Ecclesia are present, and test that its native libraries coexist with the existing Whisper CMake build. The x86 library is not required by Ecclesia's current ABI filters; arm64-v8a, armeabi-v7a, and x86_64 are required.
+
+This avoids adding an unverified Maven coordinate or accidentally replacing the existing Whisper native build.
