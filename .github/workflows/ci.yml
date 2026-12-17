@@ -44,6 +44,10 @@ jobs:
           mkdir -p android/app/src/main/assets/www
           cp -a dist/. android/app/src/main/assets/www/
           test -s android/app/src/main/assets/www/index.html
+          for notice in LICENSE LICENSE.cmudict LICENSE.homograph-data README.md; do
+            test -s "android/app/src/main/assets/www/third-party-notices/tiny-voca/$notice"
+          done
+          echo "tiny-voca and phonemizer notices are packaged in the Android WebView assets." >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
