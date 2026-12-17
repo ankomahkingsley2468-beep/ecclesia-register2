@@ -107,10 +107,6 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
     }
   }, [progressStorageKey]);
 
-  const chapterProgressKey = `${activeBook.name} ${activeChapter.chapter}`;
-  const isChapterComplete = chapterProgress.completed.includes(chapterProgressKey);
-  const latestAttempt = chapterProgress.attempts.find((attempt) => attempt.chapterKey === chapterProgressKey);
-
   const openChapterStudy = () => {
     const verses = activeChapter.verses;
     const selected = verses.length <= 10 ? verses : Array.from({ length: 10 }, (_, i) => verses[Math.floor(i * (verses.length - 1) / 9)]);
@@ -155,6 +151,10 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
 
   const activeBook = primaryTrans.books.find((b) => b.name === selectedBookName) || primaryTrans.books[0];
   const activeChapter = activeBook.chapters.find((c) => c.chapter === selectedChapterNum) || activeBook.chapters[0];
+
+  const chapterProgressKey = `${activeBook.name} ${activeChapter.chapter}`;
+  const isChapterComplete = chapterProgress.completed.includes(chapterProgressKey);
+  const latestAttempt = chapterProgress.attempts.find((attempt) => attempt.chapterKey === chapterProgressKey);
 
   const compareChapter = useMemo(() => {
     const compBook = compareTrans.books.find((b) => b.name === activeBook.name);
