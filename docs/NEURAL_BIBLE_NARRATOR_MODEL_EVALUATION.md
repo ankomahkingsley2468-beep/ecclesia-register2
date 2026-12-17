@@ -90,3 +90,36 @@ A reproducible build helper is provided at `scripts/build-sherpa-onnx-android-aa
 2. Add the AAR as a local dependency only after that inspection passes; confirm no duplicate/conflicting native libraries with the existing Whisper CMake output.
 3. Select a specific English voice/model only after model-weight, voice, tokenizer/phonemizer and NOTICE licences are separately verified. Runtime Apache-2.0 does not grant model rights.
 4. Implement and test the neural engine behind a separate interface; preserve Android system TTS as fallback.
+
+
+## Verified CI artifact inspection — 17 December 2026
+
+GitHub Actions run #173 completed successfully for all three jobs (web/backend, Android debug build, and sherpa-onnx AAR validation). The workflow now retains a seven-day inspection artifact.
+
+- Artifact: `sherpa-onnx-android-v1.13.8-validated`
+- GitHub artifact ID: `17094986174`
+- Artifact ZIP size: `49,866,702` bytes
+- AAR size: `50,129,134` bytes
+- AAR SHA-256: `633c24321e06b1fe79feafa03ea16cbc0f8a286641e2da3559bac91bdb13bd96`
+- Included upstream licence: `sherpa-onnx-v1.13.8-LICENSE.txt` (Apache-2.0 text)
+- AAR manifest minimum SDK: 21; Ecclesia minSdk remains 24.
+- Kotlin wrapper inspection confirms `OfflineTts`, `OfflineTtsConfig`, `OfflineTtsModelConfig`, `GeneratedAudio`, and the expected model-family configuration classes.
+- Native libraries are present for arm64-v8a, armeabi-v7a, x86, and x86_64. The three ABIs currently configured by Ecclesia are present.
+- The AAR contains sherpa's own generic Whisper model configuration classes, but its native library list does not contain `libwhisper_jni.so`; Ecclesia's existing Whisper JNI library remains a separate CMake output. This is not evidence of an actual native-library collision.
+
+The AAR is verified as a build artifact, not yet integrated into the application. Its approximately 50 MB size means the resulting APK size impact must be measured before enabling it by default.
+
+## Small-model candidate review
+
+The official sherpa-onnx documentation lists `kitten-nano-en-v0_1-fp16` as an English-only model with eight speaker IDs and a 24 kHz output rate. Its Kotlin example uses the `OfflineTts` API verified in the AAR. The upstream KittenML model card identifies the underlying nano 0.1 model as Apache-2.0 and describes it as a developer preview with a 23.8 MB ONNX file.
+
+This is a promising low-storage test candidate, not yet the selected production voice. Before adding it to the app's model catalogue, independently verify the exact sherpa release archive's SHA-256, all bundled files and their individual licences (including any phonemizer data), exact model-to-archive provenance, and voice redistribution terms. Then benchmark intelligibility, pronunciation, naturalness, memory and synthesis speed on a representative physical Android phone. Do not treat the model-card licence as automatically covering every file in a sherpa archive.
+
+Official references:
+- https://k2-fsa.github.io/sherpa/onnx/tts/kitten
+- https://k2-fsa.github.io/sherpa/onnx/tts/all/English/kitten-nano-en-v0_1.html
+- https://huggingface.co/KittenML/kitten-tts-nano-0.1
+
+## Updated implementation gate
+
+The runtime AAR build and inspection gate is complete. The next gate is to make the AAR available reproducibly to the Android build without committing a 50 MB binary, then compile the app against it in CI. This must preserve the existing ABI filters and Whisper CMake output. Neural model installation and playback remain disabled until the separate model/phonemizer licensing and physical-device performance gates pass.
