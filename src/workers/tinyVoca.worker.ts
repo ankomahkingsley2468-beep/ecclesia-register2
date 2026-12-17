@@ -55,7 +55,7 @@ function generateNext(expectedRun: number) {
     voca.config.max_tokens - 12
   );
   const chunks = utterances.map(({ ids, stress }, seed) =>
-    limited(voca!.synthesize(ids, stress, { voice, speed, seed: currentIndex * 100 + seed }).audio)
+    limited(voca!.synthesize(ids, stress, { voice: voice === 'F2' ? 0 : 1, speed, seed: currentIndex * 100 + seed }).audio)
   );
   const sampleCount = chunks.reduce((total, chunk) => total + chunk.length, 0);
   const combined = new Float32Array(sampleCount);
