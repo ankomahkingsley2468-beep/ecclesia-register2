@@ -76,7 +76,7 @@ jobs:
         run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
       - name: Build pinned sherpa-onnx AAR and verify app ABIs
         run: |
-          scripts/build-sherpa-onnx-android-aar.sh build/third_party/sherpa-onnx-v1.13.8.aar
+          bash scripts/build-sherpa-onnx-android-aar.sh build/third_party/sherpa-onnx-v1.13.8.aar
           AAR="build/third_party/sherpa-onnx-v1.13.8.aar"
           test -s "$AAR"
           unzip -Z1 "$AAR" > aar-contents.txt
