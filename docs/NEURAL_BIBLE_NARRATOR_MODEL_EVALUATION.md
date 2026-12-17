@@ -375,3 +375,22 @@ No physical-device measurements are claimed. The existing system-TTS bridge rema
 - Physical Android listening and performance test: **DEVICE VALIDATION PENDING**.
 
 Step 2 remains **IN PROGRESS** until both pending validations pass. Do not enable neural playback, add the model to the production catalogue, merge to `main`, or publish a release APK based only on this audit.
+
+
+## Step 2 CI smoke-test results — 17 December 2026
+
+The new `tiny-voca-javascript-prototype-audit` job passed in workflow run #193 on commit `957ce7b7a236d144f4ab6f3542efdd2fa0ea1991`.
+
+- Exact pinned GGUF download completed and SHA-256 matched: `8436ad1c9b57c3533c925588a1b3563f906079a89c081ac0bec9f31ad6e28653`.
+- Both official phonemizer licence notices downloaded successfully at the pinned model revision and passed their expected licence-identifier checks.
+- F2 generated 7.67 seconds of 24 kHz mono PCM16 audio in 1.75 seconds (4.4× real time) on the GitHub-hosted CI runner.
+- M2 generated 6.68 seconds of 24 kHz mono PCM16 audio in 1.53 seconds (4.4× real time) on the GitHub-hosted CI runner.
+- Model and phonemizer readiness measured 622 ms for F2 and 533 ms for M2 on that runner.
+- Both WAV outputs passed RIFF/WAVE, PCM16, mono-channel, 24 kHz and non-empty-audio checks.
+- Evidence artifact: `tiny-voca-prototype-audit`, artifact ID `17131771322`.
+
+These figures are host-runner smoke-test observations only. They are not representative Android measurements, not a listening-quality score, and not a battery or thermal result. The model remains an English-only prototype candidate.
+
+At the time this note was recorded, the same workflow's web/backend, Kitten archive audit, and tiny-voca prototype audit jobs had passed; Android debug build and sherpa-onnx AAR validation were still running.
+
+**Revised Step 2 status:** official notice inspection, immutable model identity, independent checksum validation, and JavaScript host-runtime smoke test are complete. The only remaining validation gate is physical Android device testing for listening quality, latency, memory, CPU, heat, battery and playback stability. Step 2 must remain **IN PROGRESS** until that device gate is completed and reviewed.
