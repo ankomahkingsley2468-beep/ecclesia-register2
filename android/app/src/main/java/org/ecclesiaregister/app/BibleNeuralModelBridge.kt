@@ -19,6 +19,7 @@ class BibleNeuralModelBridge(
     private val appContext = context.applicationContext
     private val manager = BibleNeuralModelManager(appContext)
     private val executor = Executors.newSingleThreadExecutor()
+    @Volatile private var pauseRequested = false
 
     @JavascriptInterface
     fun status(): String {
@@ -36,6 +37,7 @@ class BibleNeuralModelBridge(
     @JavascriptInterface
     fun install(allowMobileData: Boolean) {
         executor.execute {
+            pauseRequested = false
             notify("installing", 0L, BibleNeuralModelCatalog.MODEL_BYTES, null)
             try {
                 val result = manager.install(
@@ -46,14 +48,19 @@ class BibleNeuralModelBridge(
                 }
                 notify("installed", result.totalBytes, result.totalBytes, null)
             } catch (error: Exception) {
-                notify("error", 0L, BibleNeuralModelCatalog.MODEL_BYTES,
-                    error.message ?: "The narrator model could not be installed.")
+                if (pauseRequested) {
+                    notify("paused", 0L, BibleNeuralModelCatalog.MODEL_BYTES, null)
+                } else {
+                    notify("error", 0L, BibleNeuralModelCatalog.MODEL_BYTES,
+                        error.message ?: "The narrator model could not be installed.")
+                }
             }
         }
     }
 
     @JavascriptInterface
     fun pause() {
+        pauseRequested = true
         manager.pause()
         notify("paused", 0L, BibleNeuralModelCatalog.MODEL_BYTES, null)
     }
