@@ -289,3 +289,32 @@ For the controlled prototype, evaluate the publisher's plain-JavaScript/GGUF rou
 6. Keep the feature optional and preserve the current system-TTS fallback for missing, failed or removed model data.
 
 **Decision:** the plain-JavaScript route is now the preferred prototype architecture to investigate, not a production approval. No model bundle has been downloaded into Ecclesia, no neural playback is integrated, and Step 2 remains IN PROGRESS pending immutable source/model pinning, exact notice inspection, prototype tests and target-device measurements.
+
+
+## Step 2 follow-up — immutable upstream source pin and licence boundary — 17 December 2026
+
+### Source revisions inspected
+
+The current upstream default-branch heads were resolved to immutable commits for repeatable review:
+
+- tiny-voca source: `n4ze3m/tiny-voca@8ecb8f250ef9a7fea00a885662b80053e9de81ed`.
+- dizione source: `n4ze3m/dizione@8cd889e4de7be6bd1dd2e6891344a0729fa14dd4`.
+
+The upstream tiny-voca JavaScript README and model source were fetched at the pinned tiny-voca commit. The JavaScript implementation is described by its publisher as a standalone browser-capable GGUF implementation. The JavaScript GGUF is listed upstream as approximately 7.99 MB; this is a publisher-reported size, not an Ecclesia-verified download or digest.
+
+### Licence evidence and unresolved item
+
+- The tiny-voca root `LICENSE` at the pinned revision was directly fetched and is Apache License 2.0.
+- The dizione root `LICENSE` at the pinned revision was directly fetched and is Apache License 2.0.
+- The tiny-voca model card explicitly states that `phonemizer/LICENSE.cmudict` and `phonemizer/LICENSE.homograph-data` are separate notices required for the derived phonemizer data.
+- A third-party mirror identifies the first as Carnegie Mellon University's CMU Pronouncing Dictionary notice and the second as Apache License 2.0, and publishes file hashes. This is corroborating metadata only. The exact two official notice files were not directly retrieved and inspected in this review.
+
+**No redistribution clearance is granted yet.** The project must retain both official notice files and their exact contents alongside any copied/packed phonemizer data. Before approving the bundle, retrieve the two files from the official model repository at the pinned model revision, compare their content hashes with independently obtained metadata, and verify the GGUF's embedded-file inventory. Do not use the moving `main` URL for a production model download.
+
+### Suitability boundary
+
+tiny-voca is English-only, with two fixed American English voices; its publisher reports synthetic-sounding limitations, errors on foreign names and unusual spellings, and no native streaming. It is therefore only a possible English KJV narrator. It cannot replace the Asante Twi/Twi Bible's existing narration/fallback path. Ecclesia must continue to use its current Android system TTS for unsupported languages and when the neural package is absent or fails.
+
+### Step 2 decision
+
+**Status remains IN PROGRESS.** The upstream source revisions are pinned for review and the main code licences are confirmed, but the exact phonemizer notices, model bundle hash, local GGUF integrity check, JavaScript runtime test and target-device audio/performance validation remain outstanding. Do not mark Step 2 complete or proceed to model-specific production installation until these gates pass.
