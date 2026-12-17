@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { BookOpen, Bookmark, Copy, Search, SplitSquareHorizontal, Upload } from 'lucide-react';
+import { BookOpen, Bookmark, CheckCircle2, Copy, Search, SlidersHorizontal, SplitSquareHorizontal, Upload } from 'lucide-react';
 import { DEFAULT_BIBLE_TRANSLATIONS, searchBibleVerses, type BibleTranslation } from '../data/bibleData';
 import type { BibleBookmark, BibleNote } from '../types/church';
 
 interface OfflineBibleModuleProps {
+  userId: string;
+  churchId: string;
   bookmarks: BibleBookmark[];
   notes: BibleNote[];
   onSaveBookmark: (data: { translation: string; book: string; chapter: number; verse: number; verseText: string; highlightColor: BibleBookmark['highlightColor'] }) => Promise<void>;
@@ -12,6 +14,8 @@ interface OfflineBibleModuleProps {
 }
 
 export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
+  userId,
+  churchId,
   bookmarks,
   notes,
   onSaveBookmark,
@@ -80,6 +84,66 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [noteInputs, setNoteInputs] = useState<Record<string, string>>({});
   const [feedback, setFeedback] = useState('');
+  type StudyQuestion = { verse: number; clue: string; options: number[] };
+  type ChapterProgress = { completed: string[]; attempts: { chapterKey: string; score: number; total: number; completedAt: string }[] };
+  const progressStorageKey = `ecclesia_bible_progress_v1:${churchId}:${userId}`;
+  const [chapterProgress, setChapterProgress] = useState<ChapterProgress>({ completed: [], attempts: [] });
+  const [studyOpen, setStudyOpen] = useState(false);
+  const [studyQuestions, setStudyQuestions] = useState<StudyQuestion[]>([]);
+  const [studyAnswers, setStudyAnswers] = useState<Record<number, number>>({});
+  const [studySubmitted, setStudySubmitted] = useState(false);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(progressStorageKey);
+      if (saved) {
+        const parsed = JSON.parse(saved) as ChapterProgress;
+        if (Array.isArray(parsed.completed) && Array.isArray(parsed.attempts)) setChapterProgress(parsed);
+      } else {
+        setChapterProgress({ completed: [], attempts: [] });
+      }
+    } catch {
+      setChapterProgress({ completed: [], attempts: [] });
+    }
+  }, [progressStorageKey]);
+
+  const chapterProgressKey = `${activeBook.name} ${activeChapter.chapter}`;
+  const isChapterComplete = chapterProgress.completed.includes(chapterProgressKey);
+  const latestAttempt = chapterProgress.attempts.find((attempt) => attempt.chapterKey === chapterProgressKey);
+
+  const openChapterStudy = () => {
+    const verses = activeChapter.verses;
+    const selected = verses.length <= 10 ? verses : Array.from({ length: 10 }, (_, i) => verses[Math.floor(i * (verses.length - 1) / 9)]);
+    const questions = selected.map((verse) => {
+      const clue = verse.text.trim().split(/\\s+/).slice(0, 5).join(' ');
+      const nearby = verses.map((item) => item.verse).filter((number) => number !== verse.verse);
+      const distractors = nearby.sort((left, right) => Math.abs(left - verse.verse) - Math.abs(right - verse.verse)).slice(0, 3);
+      const options = [verse.verse, ...distractors].sort((left, right) => left - right);
+      return { verse: verse.verse, clue, options };
+    });
+    setStudyQuestions(questions);
+    setStudyAnswers({});
+    setStudySubmitted(false);
+    setStudyOpen(true);
+  };
+
+  const submitChapterStudy = () => {
+    if (studyQuestions.length === 0 || Object.keys(studyAnswers).length !== studyQuestions.length) return;
+    const score = studyQuestions.filter((question, index) => studyAnswers[index] === question.verse).length;
+    const attempt = { chapterKey: chapterProgressKey, score, total: studyQuestions.length, completedAt: new Date().toISOString() };
+    const next = { ...chapterProgress, attempts: [attempt, ...chapterProgress.attempts.filter((item) => item.chapterKey !== chapterProgressKey)] };
+    setChapterProgress(next);
+    localStorage.setItem(progressStorageKey, JSON.stringify(next));
+    setStudySubmitted(true);
+  };
+
+  const markChapterComplete = () => {
+    if (isChapterComplete) return;
+    const next = { ...chapterProgress, completed: [...chapterProgress.completed, chapterProgressKey] };
+    setChapterProgress(next);
+    localStorage.setItem(progressStorageKey, JSON.stringify(next));
+    setFeedback(`${chapterProgressKey} marked as completed on this device.`);
+  };
 
   const primaryTrans = translations.find((t) => t.id === translationId) || translations[0];
   const compareTrans = translations.find((t) => t.id === compareTranslationId) || translations[1] || translations[0];
@@ -190,7 +254,16 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Scripture Reader */}
         <div className="lg:col-span-8 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" onClick={openChapterStudy} className="inline-flex items-center gap-2 rounded-lg border border-cyan-600 bg-cyan-50 dark:bg-cyan-950/40 px-3 py-2 text-xs font-semibold text-cyan-800 dark:text-cyan-200" aria-label="Study this chapter">
+                <SlidersHorizontal className="w-4 h-4" /> Study
+                {latestAttempt && <span className="rounded-full bg-cyan-700 px-2 py-0.5 text-white">{latestAttempt.score}/{latestAttempt.total}</span>}
+              </button>
+              <button type="button" onClick={markChapterComplete} disabled={isChapterComplete} className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold ${isChapterComplete ? 'border-emerald-600 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200' : 'border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200'}`} aria-label="Mark this chapter complete">
+                <CheckCircle2 className="w-4 h-4" /> {isChapterComplete ? 'Completed' : 'Complete'}
+              </button>
+            </div>
             <div className="flex items-center gap-2">
               <BookOpen className="w-5 h-5 text-amber-600" />
               <h3 className="text-lg font-bold">{activeBook.name} {activeChapter.chapter}</h3>
@@ -201,6 +274,35 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
               </select>
             )}
           </div>
+
+          {studyOpen && (
+            <section className="rounded-xl border border-cyan-200 dark:border-cyan-900 bg-cyan-50/70 dark:bg-cyan-950/20 p-4 space-y-3" aria-label="Chapter study">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h4 className="font-bold text-sm text-cyan-950 dark:text-cyan-100">Chapter Study · {activeBook.name} {activeChapter.chapter}</h4>
+                  <p className="text-xs text-cyan-800 dark:text-cyan-300">Verse recall practice: identify the verse containing each opening phrase.</p>
+                </div>
+                <button type="button" onClick={() => setStudyOpen(false)} className="text-xs underline">Close</button>
+              </div>
+              {studyQuestions.map((question, index) => (
+                <div key={question.verse} className="rounded-lg bg-white dark:bg-slate-900 p-3 space-y-2">
+                  <p className="text-xs font-semibold">Question {index + 1} of {studyQuestions.length}: Which verse begins with “{question.clue}{question.clue.endsWith('…') ? '' : '…'}”?</p>
+                  <div className="flex flex-wrap gap-2">
+                    {question.options.map((option) => (
+                      <button key={option} type="button" disabled={studySubmitted} onClick={() => setStudyAnswers((previous) => ({ ...previous, [index]: option }))} className={`rounded-lg border px-3 py-1.5 text-xs ${studyAnswers[index] === option ? 'border-cyan-700 bg-cyan-100 dark:bg-cyan-900' : 'border-slate-300 dark:border-slate-700'}`}>Verse {option}</button>
+                    ))}
+                  </div>
+                  {studySubmitted && <p className={`text-xs font-medium ${studyAnswers[index] === question.verse ? 'text-emerald-700' : 'text-rose-700'}`}>{studyAnswers[index] === question.verse ? 'Correct' : `Correct answer: verse ${question.verse}`}</p>}
+                </div>
+              ))}
+              {studySubmitted ? (
+                <p className="font-bold text-sm">Your score: {studyQuestions.filter((question, index) => studyAnswers[index] === question.verse).length}/{studyQuestions.length}</p>
+              ) : (
+                <button type="button" disabled={Object.keys(studyAnswers).length !== studyQuestions.length} onClick={submitChapterStudy} className="rounded-lg bg-cyan-700 px-4 py-2 text-xs font-semibold text-white disabled:opacity-40">Submit study answers</button>
+              )}
+              <p className="text-[11px] text-slate-500">Study scores are saved locally for this signed-in user and church on this device.</p>
+            </section>
+          )}
 
           <div className="space-y-4">
             {activeChapter.verses.map((v) => {
