@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.media.app.NotificationCompat.MediaStyle
 import android.support.v4.media.MediaMetadataCompat
@@ -69,9 +70,15 @@ class BibleNarrationMediaService : Service() {
     private var totalVerses = 0
     private var verseIndex = 0
     private var playing = false
+    private var playbackWakeLock: PowerManager.WakeLock? = null
 
     override fun onCreate() {
         super.onCreate()
+        val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
+        playbackWakeLock = powerManager.newWakeLock(
+            PowerManager.PARTIAL_WAKE_LOCK,
+            "$packageName: BibleNarration"
+        ).apply { setReferenceCounted(false) }
         createNotificationChannel()
         session = MediaSessionCompat(this, "EcclesiaBibleNarration").apply {
             setCallback(object : MediaSessionCompat.Callback() {
@@ -92,12 +99,14 @@ class BibleNarrationMediaService : Service() {
                 totalVerses = intent.getIntExtra("totalVerses", 0).coerceAtLeast(0)
                 verseIndex = 0
                 playing = true
+                updateWakeLock()
                 publishPlaybackState()
                 startAsForeground()
             }
             ACTION_UPDATE -> {
                 verseIndex = intent.getIntExtra("verseIndex", verseIndex).coerceAtLeast(0)
                 playing = intent.getBooleanExtra("playing", playing)
+                updateWakeLock()
                 publishPlaybackState()
                 updateNotification()
             }
@@ -122,9 +131,20 @@ class BibleNarrationMediaService : Service() {
             "pause" -> playing = false
             "stop" -> playing = false
         }
+        updateWakeLock()
         publishPlaybackState()
         updateNotification()
         controlListener?.invoke(action)
+    }
+
+    @Suppress("WakelockTimeout")
+    private fun updateWakeLock() {
+        val lock = playbackWakeLock ?: return
+        if (playing && !lock.isHeld) {
+            lock.acquire()
+        } else if (!playing && lock.isHeld) {
+            lock.release()
+        }
     }
 
     private fun publishPlaybackState() {
@@ -239,6 +259,9 @@ class BibleNarrationMediaService : Service() {
     }
 
     override fun onDestroy() {
+        playing = false
+        updateWakeLock()
+        playbackWakeLock = null
         session?.isActive = false
         session?.release()
         session = null
