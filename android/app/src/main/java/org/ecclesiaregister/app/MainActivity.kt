@@ -626,6 +626,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        BibleNarrationMediaService.controlListener = { action ->
+            val detail = JSONObject().put("action", action).toString()
+            webView?.post {
+                webView?.evaluateJavascript(
+                    "window.dispatchEvent(new CustomEvent('ecclesia-media-control',{detail:$detail}));",
+                    null
+                )
+            }
+        }
         handleNotificationIntent(intent)
 
         ChurchMessagingService.ensureChannel(applicationContext)
@@ -771,6 +780,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        BibleNarrationMediaService.controlListener = null
         speechNativeBridge?.stopActiveRecording()
         bibleTtsBridge?.shutdown()
         bibleNeuralModelBridge?.shutdown()
