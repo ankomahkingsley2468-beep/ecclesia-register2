@@ -59,3 +59,28 @@ jobs:
       - name: Compile Android debug APK (no signing secrets required)
         working-directory: android
         run: gradle assembleDebug --no-daemon
+
+  sherpa-onnx-aar-validation:
+    if: github.ref == 'refs/heads/feature/offline-bible-experience-20261217' || github.head_ref == 'feature/offline-bible-experience-20261217'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install Android library build dependencies
+        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+      - name: Build pinned sherpa-onnx AAR and verify app ABIs
+        run: |
+          scripts/build-sherpa-onnx-android-aar.sh build/third_party/sherpa-onnx-v1.13.8.aar
+          AAR="build/third_party/sherpa-onnx-v1.13.8.aar"
+          test -s "$AAR"
+          unzip -Z1 "$AAR" > aar-contents.txt
+          grep -q 'com/k2fsa/sherpa/onnx/OfflineTts.class' aar-contents.txt
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            grep -q "jni/$abi/" aar-contents.txt || grep -q "lib/$abi/" aar-contents.txt
+          done
