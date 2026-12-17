@@ -111,7 +111,7 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
     const verses = activeChapter.verses;
     const selected = verses.length <= 10 ? verses : Array.from({ length: 10 }, (_, i) => verses[Math.floor(i * (verses.length - 1) / 9)]);
     const questions = selected.map((verse) => {
-      const clue = verse.text.trim().split(/\\s+/).slice(0, 5).join(' ');
+      const clue = verse.text.trim().split(/\s+/).slice(0, 5).join(' ');
       const nearby = verses.map((item) => item.verse).filter((number) => number !== verse.verse);
       const distractors = nearby.sort((left, right) => Math.abs(left - verse.verse) - Math.abs(right - verse.verse)).slice(0, 3);
       const options = [verse.verse, ...distractors].sort((left, right) => left - right);
