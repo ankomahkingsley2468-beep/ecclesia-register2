@@ -257,6 +257,43 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
     return () => window.removeEventListener('ecclesia-tts-state', handleNarrationState);
   }, [activeChapter, isNarrationPaused, narrationRate]);
 
+  const skipNarrationVerse = (direction: -1 | 1) => {
+    const current = Math.max(0, (narratingVerse || 1) - 1);
+    const target = Math.min(activeChapter.verses.length - 1, Math.max(0, current + direction));
+    if (target === current) return;
+    if (narrationEngineRef.current === 'neural' && neuralWorkerRef.current) {
+      if (neuralAudioSourceRef.current) {
+        neuralAudioSourceRef.current.onended = null;
+        try { neuralAudioSourceRef.current.stop(); } catch { /* already stopped */ }
+        neuralAudioSourceRef.current = null;
+      }
+      neuralWorkerRef.current.postMessage({ type: 'seek', index: target });
+      setNarratingVerse(target + 1);
+      setIsNarrating(true);
+      setIsNarrationPaused(false);
+      return;
+    }
+    const nativeTts = (window as Window & { EcclesiaTts?: { speak: (text: string, utteranceId: string, rate: number) => void; stop: () => void } }).EcclesiaTts;
+    if (nativeTts) {
+      nativeTts.stop();
+      nativeTts.speak(activeChapter.verses[target].text, String(target), narrationRate);
+      setNarratingVerse(target + 1);
+      setIsNarrating(true);
+      setIsNarrationPaused(false);
+      return;
+    }
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(activeChapter.verses.slice(target).map((verse) => verse.text).join(' '));
+      utterance.rate = narrationRate;
+      utterance.onend = () => { setIsNarrating(false); setIsNarrationPaused(false); setNarratingVerse(null); };
+      window.speechSynthesis.speak(utterance);
+      setNarratingVerse(target + 1);
+      setIsNarrating(true);
+      setIsNarrationPaused(false);
+    }
+  };
+
   const stopChapterNarration = () => {
     neuralWorkerRef.current?.postMessage({ type: 'stop' });
     neuralWorkerRef.current?.terminate();
@@ -427,6 +464,23 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
     localStorage.setItem('ecclesia_bible_last_pos', JSON.stringify({ book, chapter, translationId }));
   };
 
+  const navigateChapter = (direction: -1 | 1) => {
+    stopChapterNarration();
+    const books = primaryTrans.books;
+    let bookIndex = books.findIndex((book) => book.name === activeBook.name);
+    let chapterIndex = activeBook.chapters.findIndex((chapter) => chapter.chapter === activeChapter.chapter);
+    chapterIndex += direction;
+    if (chapterIndex < 0) {
+      bookIndex = Math.max(0, bookIndex - 1);
+      chapterIndex = books[bookIndex].chapters.length - 1;
+    } else if (chapterIndex >= activeBook.chapters.length) {
+      bookIndex = Math.min(books.length - 1, bookIndex + 1);
+      chapterIndex = 0;
+    }
+    const nextBook = books[bookIndex];
+    persistPosition(nextBook.name, nextBook.chapters[chapterIndex].chapter);
+  };
+
   const handleImportTranslationJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -569,6 +623,12 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
               <button type="button" onClick={markChapterComplete} disabled={isChapterComplete} className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold ${isChapterComplete ? 'border-emerald-600 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200' : 'border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200'}`} aria-label="Mark this chapter complete">
                 <CheckCircle2 className="w-4 h-4" /> {isChapterComplete ? 'Completed' : 'Complete'}
               </button>
+              {(isNarrating || isNarrationPaused) && (
+                <>
+                  <button type="button" onClick={() => skipNarrationVerse(-1)} className="rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-2 text-xs" aria-label="Previous verse">Previous verse</button>
+                  <button type="button" onClick={() => skipNarrationVerse(1)} className="rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-2 text-xs" aria-label="Next verse">Next verse</button>
+                </>
+              )}
               {isNarrating ? (
                 <button type="button" onClick={pauseChapterNarration} className="inline-flex items-center gap-2 rounded-lg border border-amber-400 px-3 py-2 text-xs font-semibold text-amber-700 dark:text-amber-300" aria-label="Pause Bible narration">
                   Pause
@@ -597,9 +657,13 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
                 </button>
               )}
             </div>
-            <div className="flex items-center gap-2">
-              <BookOpen className="w-5 h-5 text-amber-600" />
-              <h3 className="text-lg font-bold">{activeBook.name} {activeChapter.chapter}</h3>
+            <div className="flex items-center justify-between gap-2">
+              <button type="button" onClick={() => navigateChapter(-1)} disabled={primaryTrans.books[0].name === activeBook.name && activeChapter.chapter === 1} className="rounded border border-slate-300 dark:border-slate-700 px-2 py-1 text-xs disabled:opacity-40" aria-label="Previous chapter">Previous chapter</button>
+              <div className="flex items-center gap-2">
+                <BookOpen className="w-5 h-5 text-amber-600" />
+                <h3 className="text-lg font-bold">{activeBook.name} {activeChapter.chapter}</h3>
+              </div>
+              <button type="button" onClick={() => navigateChapter(1)} disabled={primaryTrans.books[primaryTrans.books.length - 1].name === activeBook.name && activeChapter.chapter === activeBook.chapters[activeBook.chapters.length - 1].chapter} className="rounded border border-slate-300 dark:border-slate-700 px-2 py-1 text-xs disabled:opacity-40" aria-label="Next chapter">Next chapter</button>
             </div>
             {compareMode && (
               <select value={compareTranslationId} onChange={(e) => setCompareTranslationId(e.target.value)} aria-label="Comparison translation" className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1 text-xs">
