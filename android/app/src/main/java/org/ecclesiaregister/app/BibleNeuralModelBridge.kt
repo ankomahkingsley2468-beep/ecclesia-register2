@@ -78,6 +78,21 @@ class BibleNeuralModelBridge(
         }
     }
 
+    @JavascriptInterface
+    fun startPlayback(title: String, totalVerses: Int) {
+        BibleNarrationMediaService.start(appContext, title, totalVerses)
+    }
+
+    @JavascriptInterface
+    fun updatePlayback(verseIndex: Int, playing: Boolean) {
+        BibleNarrationMediaService.update(appContext, verseIndex, playing)
+    }
+
+    @JavascriptInterface
+    fun stopPlayback() {
+        BibleNarrationMediaService.stop(appContext)
+    }
+
     private fun notify(state: String, downloaded: Long, total: Long, message: String?) {
         val detail = JSONObject()
             .put("state", state)
