@@ -200,3 +200,22 @@ References:
 - https://github.com/n4ze3m/tiny-voca/tree/main/js
 - https://github.com/n4ze3m/dizione
 - https://huggingface.co/litert-community/tiny-voca
+
+
+## Phase 1 progress register — Step 1 of 7 completed — 17 December 2026
+
+**Step 1: Audit candidate neural voice models and their licences — COMPLETE (research and screening).**
+
+The audit screened the following routes:
+
+1. **Kitten Nano through sherpa-onnx:** not cleared for redistribution as the supplied archive. The exact archive and SHA-256 were verified by CI run #184, but its 355-file `espeak-ng-data/` directory has no separate eSpeak-NG licence/notice in the archive. The upstream eSpeak-NG project is GPL-3.0-or-later. The model's Apache-2.0 label does not independently settle the bundled phonemizer-data terms. Do not ship this archive as-is.
+2. **tiny-voca:** strongest compact English prototype candidate found. Its published model card identifies Apache-2.0 weights/code, two fixed American-English voices (F2/M2), 24 kHz output, and a 21.4 MB ONNX model. The phonemizer folder has separate CMUdict and homograph-data licence files; available published licence references identify CMUdict's two-clause BSD-style terms and the homograph-data file as Apache-2.0. However, the exact model/phonemizer package could not be independently downloaded and hashed in this audit, and the model-hosted file repository presents an access/consent gate. Therefore, **do not yet redistribute or catalogue its weights/data**. It is a prototype candidate only, pending exact package and notice verification in Step 2.
+3. **Kokoro / Piper-family English models:** viable broader alternatives, but model-specific weights, voice, phonemizer and dataset terms must be checked separately. The Apache-2.0 Sherpa runtime does not grant rights to any model package. No specific model/voice bundle was cleared in this step.
+
+**Technical suitability findings:** tiny-voca is small and has a WebView-compatible JavaScript route, but it is English-only, has two fixed voices, may sound synthetic, has known pronunciation limitations for unusual names/numbers, and does not stream. The Sherpa runtime v1.13.8 AAR is validated and builds with the app, but no neural voice model has been selected or integrated. The existing Android system TTS remains the working fallback; Whisper STT remains untouched.
+
+**Decision at the end of Step 1:** the market/repository screening and risk assessment are complete. No neural model is approved for production download or redistribution yet. Carry tiny-voca forward as the first prototype candidate, with exact package/licence verification and Android quality/performance tests as mandatory gates in Step 2. If that candidate fails, compare a specific Piper/Kokoro alternative using the same complete-dependency licence checklist.
+
+**CI checkpoint:** run #186 completed successfully; all four jobs passed: Android debug build, web/backend checks, Sherpa-ONNX AAR validation, and Kitten Nano archive audit. This validates the build/audit workflow, not neural narration functionality.
+
+**Next:** Phase 1, Step 2 — select and validate the best suitable voice model. No model download, production catalogue entry, neural playback activation, merge to `main`, or APK release is authorised by this research completion.
