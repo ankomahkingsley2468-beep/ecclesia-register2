@@ -45,7 +45,7 @@ function generateNext(expectedRun: number) {
   if (!voca || !phonemizer) throw new Error('The neural narrator has not been loaded.');
   if (expectedRun !== runId) return;
   if (verseIndex >= verseQueue.length) {
-    scope.postMessage({ type: 'complete' });
+    scope.postMessage({ type: 'complete', runId });
     return;
   }
 
@@ -67,6 +67,7 @@ function generateNext(expectedRun: number) {
   }
   scope.postMessage({
     type: 'verse-audio',
+    runId,
     verseIndex: currentIndex,
     sampleRate: voca.config.sample_rate,
     samples: combined.buffer,
