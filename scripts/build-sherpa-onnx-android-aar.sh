@@ -29,6 +29,10 @@ test -d "${WORK_DIR}/archive/jniLibs" || {
 }
 
 git clone --quiet --depth 1 --branch "${VERSION}" https://github.com/k2-fsa/sherpa-onnx.git "${WORK_DIR}/sherpa-onnx"
+test "$(git -C "${WORK_DIR}/sherpa-onnx" describe --tags --exact-match)" = "${VERSION}" || {
+  echo "Checked out sherpa-onnx source does not match the pinned release tag" >&2
+  exit 1
+}
 AAR_PROJECT="${WORK_DIR}/sherpa-onnx/android/SherpaOnnxAar"
 JNI_DEST="${AAR_PROJECT}/sherpa_onnx/src/main/jniLibs"
 
