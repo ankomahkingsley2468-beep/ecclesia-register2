@@ -87,6 +87,22 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  kitten-nano-model-archive-audit:
+    if: github.ref == 'refs/heads/feature/offline-bible-experience-20261217' || github.head_ref == 'feature/offline-bible-experience-20261217'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download, checksum and inventory Kitten Nano model archive
+        run: bash scripts/audit-kitten-nano-archive.sh build/model-audit/kitten-nano-en-v0_1-fp16
+      - name: Publish model archive audit evidence
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kitten-nano-model-archive-audit
+          path: build/model-audit/kitten-nano-en-v0_1-fp16/
+          if-no-files-found: error
+          retention-days: 14
+
   sherpa-onnx-aar-validation:
     if: github.ref == 'refs/heads/feature/offline-bible-experience-20261217' || github.head_ref == 'feature/offline-bible-experience-20261217'
     runs-on: ubuntu-latest
