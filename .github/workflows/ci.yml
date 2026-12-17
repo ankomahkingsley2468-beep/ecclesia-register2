@@ -87,6 +87,26 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  tiny-voca-javascript-prototype-audit:
+    if: github.ref == 'refs/heads/feature/offline-bible-experience-20261217' || github.head_ref == 'feature/offline-bible-experience-20261217'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Download pinned prototype, verify model and synthesize both voices
+        run: bash scripts/test-tiny-voca-prototype.sh build/tiny-voca-prototype-audit
+      - name: Preserve model, licence and synthesis audit evidence
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tiny-voca-prototype-audit
+          path: build/tiny-voca-prototype-audit/
+          if-no-files-found: error
+          retention-days: 14
+
   kitten-nano-model-archive-audit:
     if: github.ref == 'refs/heads/feature/offline-bible-experience-20261217' || github.head_ref == 'feature/offline-bible-experience-20261217'
     runs-on: ubuntu-latest
