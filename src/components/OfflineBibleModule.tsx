@@ -95,29 +95,6 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
   const [isNarrating, setIsNarrating] = useState(false);
   const [narratingVerse, setNarratingVerse] = useState<number | null>(null);
 
-  useEffect(() => {
-    const handleNarrationState = (event: Event) => {
-      const detail = (event as CustomEvent<{ state?: string; utteranceId?: string; message?: string }>).detail;
-      if (!detail) return;
-      if (detail.state === 'started') {
-        const index = Number(detail.utteranceId);
-        if (Number.isInteger(index) && index >= 0) setNarratingVerse(index + 1);
-        setIsNarrating(true);
-      } else if (detail.state === 'done') {
-        const index = Number(detail.utteranceId);
-        if (index === activeChapter.verses.length - 1) {
-          setIsNarrating(false);
-          setNarratingVerse(null);
-        }
-      } else if (detail.state === 'stopped' || detail.state === 'error') {
-        setIsNarrating(false);
-        setNarratingVerse(null);
-        if (detail.message) setFeedback(detail.message);
-      }
-    };
-    window.addEventListener('ecclesia-tts-state', handleNarrationState);
-    return () => window.removeEventListener('ecclesia-tts-state', handleNarrationState);
-  }, [activeChapter.verses.length]);
 
   useEffect(() => {
     try {
@@ -181,6 +158,30 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
   const chapterProgressKey = `${activeBook.name} ${activeChapter.chapter}`;
   const isChapterComplete = chapterProgress.completed.includes(chapterProgressKey);
   const latestAttempt = chapterProgress.attempts.find((attempt) => attempt.chapterKey === chapterProgressKey);
+
+  useEffect(() => {
+    const handleNarrationState = (event: Event) => {
+      const detail = (event as CustomEvent<{ state?: string; utteranceId?: string; message?: string }>).detail;
+      if (!detail) return;
+      if (detail.state === 'started') {
+        const index = Number(detail.utteranceId);
+        if (Number.isInteger(index) && index >= 0) setNarratingVerse(index + 1);
+        setIsNarrating(true);
+      } else if (detail.state === 'done') {
+        const index = Number(detail.utteranceId);
+        if (index === activeChapter.verses.length - 1) {
+          setIsNarrating(false);
+          setNarratingVerse(null);
+        }
+      } else if (detail.state === 'stopped' || detail.state === 'error') {
+        setIsNarrating(false);
+        setNarratingVerse(null);
+        if (detail.message) setFeedback(detail.message);
+      }
+    };
+    window.addEventListener('ecclesia-tts-state', handleNarrationState);
+    return () => window.removeEventListener('ecclesia-tts-state', handleNarrationState);
+  }, [activeChapter.verses.length]);
 
   const stopChapterNarration = () => {
     const nativeTts = (window as Window & { EcclesiaTts?: { stop: () => void } }).EcclesiaTts;
