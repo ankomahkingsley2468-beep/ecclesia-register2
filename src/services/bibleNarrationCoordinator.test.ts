@@ -4,6 +4,7 @@ import {
   resolveBibleNarrator,
   type NarratorDescriptor,
 } from "./bibleNarrationCoordinator";
+import { BIBLE_NARRATOR_CATALOGUE } from "./bibleNarratorCatalog";
 
 const device: NarratorDescriptor = {
   id: "device-default",
