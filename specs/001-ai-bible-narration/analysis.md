@@ -33,6 +33,12 @@
 5. OpenVoice remains research-only for own-voice cloning until local Android feasibility is demonstrated. F5-TTS official pretrained weights are excluded under CC-BY-NC.
 6. None of these reviewed candidates establishes Akan/Twi support.
 
+## Phase 2 foundation added
+
+- Added `src/services/bibleNarrationCoordinator.ts` with platform-neutral narrator metadata and deterministic default/selection/fallback resolution.
+- Added focused tests for default device voice, ready AI voice selection, uninstalled-model fallback, unsupported-language fallback, and unavailable device fallback.
+- The coordinator is not yet connected to the live Bible reader. These tests have not yet been executed because no CI workflow run is visible for the current draft PR.
+
 ## Open gates before model-specific implementation
 
 - Exact pinned Kitten Nano and Kokoro packages, file inventories, licences, sizes, and SHA-256.
@@ -45,6 +51,6 @@
 
 Proceed with Kitten Nano 0.8 INT8 as the first mobile prototype and Kokoro v0.19 as a quality comparator only after exact assets are pinned. Do not remove TinyVoca or device TTS. Do not start voice-profile implementation until the local-only feasibility gate passes.
 
-## Tooling status
+## Tooling and validation status
 
-Spec Kit artifacts and workflow guidance are committed. The official Specify CLI bootstrap has not been executed in this connected GitHub editing session because no local repository shell is available. The .specify/README.md records the official bootstrap procedure and warns to review generated changes.
+Spec Kit artifacts and workflow guidance are committed. A model archive audit script and CI job have been added for Kitten Nano 0.8 INT8; the audit has not yet run and no archive checksum is claimed. A draft PR exists to the existing Bible feature branch; no workflow run is currently returned for its head commit. No automated tests or Android build are being claimed as passed. The official Specify CLI bootstrap has not been executed in this connected GitHub editing session because no local repository shell is available. The .specify/README.md records the official bootstrap procedure and warns to review generated changes.
