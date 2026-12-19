@@ -1,6 +1,6 @@
 # Tasks: AI Bible Narration
 
-**Status:** Phase 1 desk research is recorded; physical-device and Akan/Twi gates remain open. Phase 2 resolver tests and evidence-backed catalogue metadata are implemented on the feature branch; latest CI verification is pending.
+**Status:** Phase 1 desk research and archive audit are recorded; physical-device benchmarking and Akan/Twi language validation remain open. Phase 2 resolver, fallback tests, catalogue metadata, and Bible-reader narrator selection are implemented on the feature branch. CI verification for the reader integration is pending.
 
 ## Phase 1 — Audit and research
 - [x] T001 Trace the existing Bible Listen UI and TypeScript/native bridge in `src/components/OfflineBibleModule.tsx`.
@@ -14,11 +14,11 @@
 
 ## Phase 2 — Architecture and fallback
 
-A platform-neutral routing contract and focused tests have been added under `src/services/bibleNarrationCoordinator.ts` and `src/services/bibleNarrationCoordinator.test.ts`. They are not yet wired into the live Bible UI; the test suite has not yet been run in CI.
+A platform-neutral routing contract and focused tests are implemented under `src/services/bibleNarrationCoordinator.ts` and `src/services/bibleNarrationCoordinator.test.ts`. The live Bible reader now exposes a persisted device/AI narrator choice and routes English playback through the resolver; unavailable AI narration falls back to device speech. The device voice remains the default.
 - [x] T009 Define a platform-neutral narrator descriptor and selection/fallback contract for device TTS, TinyVoca, Sherpa-ONNX, and future personal profiles.
-- [ ] T010 Add tests proving device TTS remains the default and works without any model download.
-- [ ] T011 Add fallback tests for unavailable, corrupt, unsupported, or failed neural models.
-- [ ] T012 Define catalogue metadata and storage lifecycle without committing model binaries.
+- [x] T010 Add tests proving device TTS remains the default and works without any model download.
+- [x] T011 Add fallback tests for unavailable, corrupt, unsupported, or failed neural models.
+- [x] T012 Define catalogue metadata and storage lifecycle without committing model binaries.
 
 ## Phase 3 — Downloadable narrator voices
 - [ ] T013 Implement catalogue UI using only validated model/voice entries.
