@@ -113,3 +113,14 @@ test("device narration remains available when no neural model has been downloade
   assert.equal(result.reason, "default");
   assert.equal(result.usedFallback, false);
 });
+
+test("Kitten Nano stays research-only until Android inference and device gates pass", () => {
+  const kittenEntry = BIBLE_NARRATOR_CATALOGUE.find(
+    (entry) => entry.id === "kitten-nano-en-v0_8-int8",
+  );
+  assert.ok(kittenEntry);
+  assert.equal(kittenEntry.status, "research-only");
+  assert.equal(kittenEntry.languages.includes("ak-GH"), false);
+  assert.equal(kittenEntry.requiredFiles?.includes("model.int8.onnx"), true);
+  assert.match(kittenEntry.archiveSha256 || "", /^[a-f0-9]{64}$/);
+});
