@@ -2,7 +2,7 @@ name: Android APK Release Build
 
 on:
   push:
-    branches: [main, 'integration/android-whisper-reconcile-20261211', 'fix/android-live-transcription-model-downloads-20261215', 'repair/all-reported-issues-20261215', 'restore/full-react-android-release-20261216']
+    branches: [main, 'integration/android-whisper-reconcile-20261211', 'fix/android-live-transcription-model-downloads-20261215', 'repair/all-reported-issues-20261215', 'restore/full-react-android-release-20261216', 'feature/offline-bible-experience-20261217']
     paths:
       - 'android/**'
       - 'src/**'
@@ -73,10 +73,9 @@ jobs:
           test -n "$ANDROID_KEY_ALIAS" || { echo "::error::ANDROID_KEY_ALIAS is required."; exit 1; }
           test -n "$ANDROID_KEY_PASSWORD" || { echo "::error::ANDROID_KEY_PASSWORD is required."; exit 1; }
 
-      - name: Decode Android signing key (if configured)
+      - name: Decode and validate permanent Android signing key
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-        if: ${{ env.ANDROID_KEYSTORE_BASE64 != '' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -96,7 +95,6 @@ jobs:
           node -e "const c=require('./android/app/google-services.json'); const p=(c.client||[]).map(x=>x.client_info?.android_client_info?.package_name); if(!p.includes('org.ecclesiaregister.app')) throw new Error('Firebase config package mismatch');"
 
       - name: Build signed release APK
-        if: ${{ env.ANDROID_KEYSTORE_BASE64 != '' }}
         working-directory: android
         env:
           ANDROID_KEYSTORE_PATH: release-keystore.jks
@@ -114,7 +112,9 @@ jobs:
           test -x "$AAPT"
           "$APKSIGNER" verify --verbose "$APK"
           "$AAPT" dump badging "$APK" | grep -F "package: name='org.ecclesiaregister.app'"
-          "$APKSIGNER" verify --print-certs "$APK"
+          "$APKSIGNER" verify --print-certs "$APK" | tee signing-certificate.txt
+          grep -Eq 'Signer #1 certificate SHA-256 digest:' signing-certificate.txt
+          echo 'Verified APK is signed; refusing to publish an unsigned/debug APK.'
           cp "$APK" Ecclesia-Register-release.apk
 
       - name: Cleanup temporary credentials
@@ -125,7 +125,7 @@ jobs:
       - name: Upload APK download
         uses: actions/upload-artifact@v4
         with:
-          name: Ecclesia-Register-Android-APK
+          name: Ecclesia-Register-Android-Release-Signed
           path: android/Ecclesia-Register-*.apk
           if-no-files-found: error
 
