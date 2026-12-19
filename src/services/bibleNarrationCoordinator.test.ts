@@ -63,10 +63,11 @@ test("an uninstalled requested narrator falls back to device TTS", () => {
   assert.equal(result.usedFallback, true);
 });
 
-test("a ready narrator without requested-language support falls back", () => {
+test("an unsupported requested narrator falls back when the device voice supports the language", () => {
+  const multilingualDevice = { ...device, languages: ["en-US", "ak-GH"] };
   const result = resolveBibleNarrator({
     requestedId: kitten.id,
-    narrators: [device, kitten],
+    narrators: [multilingualDevice, kitten],
     defaultId: device.id,
     language: "ak-GH",
   });
