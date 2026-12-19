@@ -468,12 +468,12 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
         setFeedback('This device could not start the neural narrator. Falling back to the installed device voice.');
       }
     }
-    const nativeTts = (window as Window & { EcclesiaTts?: { speak: (text: string, utteranceId: string, rate: number) => void } }).EcclesiaTts;
-    if (nativeTts) {
+    const playbackNativeTts = (window as Window & { EcclesiaTts?: { speak: (text: string, utteranceId: string, rate: number) => void } }).EcclesiaTts;
+    if (playbackNativeTts) {
       setIsNarrating(true);
       setIsNarrationPaused(false);
       setNarratingVerse(1);
-      nativeTts.speak(activeChapter.verses[0]?.text || '', '0', narrationRate);
+      playbackNativeTts.speak(activeChapter.verses[0]?.text || '', '0', narrationRate);
       narrationEngineRef.current = 'system';
       setFeedback('Using the voice installed on this device. The AI narrator is optional and English-only.');
       return;
