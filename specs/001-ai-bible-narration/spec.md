@@ -20,7 +20,7 @@ The feature must improve narration without destabilizing Bible reading, church r
 6. Add **Create My Voice**, allowing a user to record or select their own voice sample, explicitly confirm it is their voice and that they consent to its processing, create a private voice profile, preview it, select it for narration, and delete it.
 7. Preserve the selected narrator and playback position across normal app restarts.
 8. Provide clear fallback to device TTS if a model is unavailable, corrupt, unsupported, or fails.
-9. Evaluate five candidate open-source projects/models before selecting what to ship: Kokoro, MeloTTS, Piper, F5-TTS, and OpenVoice. Treat this as an evaluation shortlist, not an assumption that all five are suitable or should be bundled. Distinguish a TTS model from a voice-cloning model and from an inference runtime.
+9. Evaluate five TTS candidates before selecting what to ship: KittenTTS Nano 0.8 INT8, Kokoro v0.19, Supertonic 3, Piper VITS voices, and MeloTTS. Treat this as an evaluation shortlist, not an assumption that all five are suitable or should be bundled. Evaluate OpenVoice separately for own-voice cloning. Exclude official F5-TTS pretrained weights under their current CC-BY-NC terms. Distinguish TTS model weights, voice assets, voice-cloning systems, and inference runtimes.
 10. Validate English Bible reading first and assess Akan/Twi support separately. Do not claim Twi support unless pronunciation and language coverage pass a defined review.
 
 ### Out of scope for this feature
