@@ -1,6 +1,6 @@
 # Tasks: AI Bible Narration
 
-**Status:** Phase 1 repository audit and desk research in progress. No model-specific production implementation has started.
+**Status:** Phase 1 desk research is recorded; physical-device and Akan/Twi gates remain open. Phase 2 resolver tests and evidence-backed catalogue metadata are implemented on the feature branch; latest CI verification is pending.
 
 ## Phase 1 — Audit and research
 - [x] T001 Trace the existing Bible Listen UI and TypeScript/native bridge in `src/components/OfflineBibleModule.tsx`.
