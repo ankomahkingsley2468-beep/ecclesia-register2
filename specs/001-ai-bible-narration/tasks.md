@@ -7,8 +7,8 @@
 - [x] T002 Trace the Android narration bridge, device TTS bridge, media-session service, and model installer. Physical lifecycle/audio-focus validation remains pending.
 - [x] T003 Inventory the current TinyVoca model, model assets, download source, checksum, installer, and existing Sherpa-ONNX build dependency. Confirmed Sherpa AAR is linked but its inference API is not demonstrated in the inspected narration bridge.
 - [x] T004 Record repository Android baseline: minSdk 24, targetSdk 35, app ID `org.ecclesiaregister.app`, and ABI splits arm64-v8a/armeabi-v7a/x86_64. Target-device RAM/storage/performance measurements remain pending.
-- [x] T005 Review official project and model licence/language/deployment evidence for Kokoro, MeloTTS, Piper, F5-TTS, OpenVoice, and Sherpa-ONNX.
-- [ ] T006 Benchmark candidate models on the target-class physical Android device using shared English Bible passages; record naturalness, intelligibility, startup, synthesis speed, RAM, storage, and thermal behavior.
+- [x] T005 Review official project/model licence, language, size, and Android runtime evidence for Kitten Nano 0.8 INT8, Kokoro v0.19, Supertonic 3, Piper VITS, MeloTTS, OpenVoice (cloning), and F5-TTS (excluded under current pretrained-weight terms).
+- [ ] T006 Run the new CI archive audit to pin Kitten Nano 0.8 INT8 package SHA-256 and file inventory, then benchmark Kitten Nano and Kokoro on the target-class physical Android device using shared English Bible passages; record naturalness, intelligibility, startup, synthesis speed, RAM, storage, and thermal behavior.
 - [ ] T007 Assess Akan/Twi coverage and pronunciation with appropriate language review; document unsupported areas.
 - [ ] T008 Produce final model selection report with pass/fail reasons after physical-device and exact-asset licence checks.
 
