@@ -65,6 +65,14 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      - name: Build pinned Sherpa-ONNX Android AAR
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/build-sherpa-onnx-android-aar.sh android/app/libs/sherpa-onnx-v1.13.8.aar
+          test -s android/app/libs/sherpa-onnx-v1.13.8.aar
+          test -s android/app/libs/sherpa-onnx-v1.13.8-LICENSE.txt
+
       - name: Require permanent Android release signing credentials
         shell: bash
         run: |
