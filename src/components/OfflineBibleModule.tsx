@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Bookmark, CheckCircle2, Copy, Search, SlidersHorizontal, SplitSquareHorizontal, Upload, Volume2, Square } from 'lucide-react';
 import { DEFAULT_BIBLE_TRANSLATIONS, searchBibleVerses, type BibleTranslation } from '../data/bibleData';
 import type { BibleBookmark, BibleNote } from '../types/church';
+import { resolveBibleNarrator } from '../services/bibleNarrationCoordinator';
 
 type NeuralModelApi = {
   status: () => string;
@@ -118,6 +119,15 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
   const [neuralModelProgress, setNeuralModelProgress] = useState({ downloadedBytes: 0, totalBytes: 7988384 });
   const [allowMobileModelData, setAllowMobileModelData] = useState(false);
   const [neuralVoice, setNeuralVoice] = useState<'F2' | 'M2'>('M2');
+  const [selectedNarratorId, setSelectedNarratorId] = useState<'device-default' | 'tiny-voca-en-q8-js-v1'>(() => {
+    try {
+      return localStorage.getItem('ecclesia_bible_narrator') === 'tiny-voca-en-q8-js-v1'
+        ? 'tiny-voca-en-q8-js-v1'
+        : 'device-default';
+    } catch {
+      return 'device-default';
+    }
+  });
   const neuralWorkerRef = useRef<Worker | null>(null);
   const neuralAudioContextRef = useRef<AudioContext | null>(null);
   const neuralAudioSourceRef = useRef<AudioBufferSourceNode | null>(null);
@@ -333,7 +343,44 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
   const listenToChapter = () => {
     stopChapterNarration();
     const neuralApi = (window as Window & { EcclesiaNeuralModel?: NeuralModelApi }).EcclesiaNeuralModel;
-    if (neuralModelInstalled && neuralApi && typeof Worker !== 'undefined' && typeof AudioContext !== 'undefined') {
+    const nativeTts = (window as Window & { EcclesiaTts?: { speak: (text: string, utteranceId: string, rate: number) => void } }).EcclesiaTts;
+    const browserTtsAvailable = 'speechSynthesis' in window;
+    const isEnglishText = !/twi|akan/i.test(primaryTrans.language) && primaryTrans.id !== 'TWI_ASANTE';
+    const narrationResolution = isEnglishText
+      ? resolveBibleNarrator({
+          requestedId: selectedNarratorId,
+          defaultId: 'device-default',
+          language: 'en-US',
+          narrators: [
+            {
+              id: 'device-default',
+              label: 'Device voice',
+              engine: 'device-tts',
+              availability: nativeTts || browserTtsAvailable ? 'ready' : 'unsupported',
+              languages: ['en-US'],
+              voices: [],
+            },
+            {
+              id: 'tiny-voca-en-q8-js-v1',
+              label: 'TinyVoca English narrator',
+              engine: 'tiny-voca-worker',
+              availability: neuralModelInstalled && neuralApi && typeof Worker !== 'undefined' && typeof AudioContext !== 'undefined'
+                ? 'ready'
+                : 'not-installed',
+              languages: ['en-US'],
+              voices: [
+                { id: 'F2', label: 'F2 · Female', presentation: 'female', language: 'en-US' },
+                { id: 'M2', label: 'M2 · Male', presentation: 'male', language: 'en-US' },
+              ],
+            },
+          ],
+        })
+      : null;
+    const useNeuralNarrator = narrationResolution?.selectedId === 'tiny-voca-en-q8-js-v1';
+    if (selectedNarratorId === 'tiny-voca-en-q8-js-v1' && !useNeuralNarrator) {
+      setFeedback('The selected AI narrator is not ready for this language or device. Using the device voice instead.');
+    }
+    if (useNeuralNarrator && neuralApi && typeof Worker !== 'undefined' && typeof AudioContext !== 'undefined') {
       try {
         neuralRunIdRef.current = 0;
         const worker = new Worker(new URL('../workers/tinyVoca.worker.ts', import.meta.url), { type: 'module' });
@@ -428,7 +475,7 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
       setNarratingVerse(1);
       nativeTts.speak(activeChapter.verses[0]?.text || '', '0', narrationRate);
       narrationEngineRef.current = 'system';
-      setFeedback('Using the voice installed on this device. The neural narrator is optional and English-only.');
+      setFeedback('Using the voice installed on this device. The AI narrator is optional and English-only.');
       return;
     }
     if ('speechSynthesis' in window) {
@@ -602,6 +649,25 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
           </div>
         )}
         <div className="flex flex-wrap items-center gap-3">
+          <label className="inline-flex items-center gap-2 text-slate-600 dark:text-slate-300">
+            Narrator
+            <select
+              value={selectedNarratorId}
+              onChange={(event) => {
+                const next = event.target.value === 'tiny-voca-en-q8-js-v1' ? 'tiny-voca-en-q8-js-v1' : 'device-default';
+                setSelectedNarratorId(next);
+                try { localStorage.setItem('ecclesia_bible_narrator', next); } catch { /* storage may be unavailable */ }
+                if (next === 'tiny-voca-en-q8-js-v1' && !neuralModelInstalled) {
+                  setFeedback('Download the optional English narrator model before selecting it for playback. Until then, the device voice is used.');
+                }
+              }}
+              className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1"
+              aria-label="Bible narrator"
+            >
+              <option value="device-default">Device voice · default</option>
+              <option value="tiny-voca-en-q8-js-v1">TinyVoca AI · English only</option>
+            </select>
+          </label>
           {neuralModelInstalled ? (
             <button type="button" onClick={() => (window as Window & { EcclesiaNeuralModel?: NeuralModelApi }).EcclesiaNeuralModel?.delete()} className="rounded-lg border border-rose-300 px-3 py-2 font-semibold text-rose-700 dark:text-rose-300">Remove narrator model</button>
           ) : neuralModelBusy ? (
