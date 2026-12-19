@@ -1,0 +1,90 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  resolveBibleNarrator,
+  type NarratorDescriptor,
+} from "./bibleNarrationCoordinator";
+
+const device: NarratorDescriptor = {
+  id: "device-default",
+  label: "Device voice",
+  engine: "device-tts",
+  availability: "ready",
+  languages: ["en-US"],
+  voices: [],
+};
+
+const kitten: NarratorDescriptor = {
+  id: "kitten-nano-en-v0_8-int8",
+  label: "Kitten Nano",
+  engine: "sherpa-onnx",
+  availability: "ready",
+  languages: ["en-US"],
+  voices: [
+    { id: "expr-voice-2-f", label: "Voice 2 Female", presentation: "female", language: "en-US" },
+    { id: "expr-voice-2-m", label: "Voice 2 Male", presentation: "male", language: "en-US" },
+  ],
+  downloadBytes: 25_000_000,
+  licence: "Apache-2.0",
+};
+
+test("device voice is selected by default without a saved choice", () => {
+  const result = resolveBibleNarrator({
+    narrators: [device, kitten],
+    defaultId: device.id,
+    language: "en-US",
+  });
+  assert.equal(result.selectedId, device.id);
+  assert.equal(result.reason, "default");
+  assert.equal(result.usedFallback, false);
+});
+
+test("a ready requested AI narrator is selected", () => {
+  const result = resolveBibleNarrator({
+    requestedId: kitten.id,
+    narrators: [device, kitten],
+    defaultId: device.id,
+    language: "en-US",
+  });
+  assert.equal(result.selectedId, kitten.id);
+  assert.equal(result.reason, "selected");
+  assert.equal(result.usedFallback, false);
+});
+
+test("an uninstalled requested narrator falls back to device TTS", () => {
+  const result = resolveBibleNarrator({
+    requestedId: kitten.id,
+    narrators: [device, { ...kitten, availability: "not-installed" }],
+    defaultId: device.id,
+    language: "en-US",
+  });
+  assert.equal(result.selectedId, device.id);
+  assert.equal(result.reason, "unavailable");
+  assert.equal(result.usedFallback, true);
+});
+
+test("a ready narrator without requested-language support falls back", () => {
+  const result = resolveBibleNarrator({
+    requestedId: kitten.id,
+    narrators: [device, kitten],
+    defaultId: device.id,
+    language: "ak-GH",
+  });
+  assert.equal(result.selectedId, device.id);
+  assert.equal(result.reason, "unsupported-language");
+  assert.equal(result.usedFallback, true);
+});
+
+test("no narrator is returned if the device fallback is unavailable", () => {
+  const result = resolveBibleNarrator({
+    requestedId: kitten.id,
+    narrators: [
+      { ...device, availability: "error" },
+      { ...kitten, availability: "not-installed" },
+    ],
+    defaultId: device.id,
+    language: "en-US",
+  });
+  assert.equal(result.narrator, null);
+  assert.equal(result.reason, "fallback-unavailable");
+});
