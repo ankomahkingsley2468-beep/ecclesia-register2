@@ -91,6 +91,9 @@ As a Bible reader, I can understand the narration and know which languages are g
 - **FR-012:** Provide clear storage estimates and warn before a download that may exceed available space.
 - **FR-013:** Keep playback controls responsive and respect Android audio focus and lifecycle.
 - **FR-014:** Avoid logging raw voice recordings, voice embeddings, or personal audio content.
+- **FR-015:** Preserve the current TinyVoca model and its F2/M2 speaker path during evaluation; do not remove it until an alternative passes device and regression testing.
+- **FR-016:** Keep the model catalogue limited to exact model/voice assets that have verified provenance, licence, source revision, size, and checksum.
+- **FR-017:** Keep TTS synthesis separate from voice-cloning/profile creation; a cloning model must not be presented as an ordinary narrator voice download.
 
 ## 5. Non-Functional Requirements
 
