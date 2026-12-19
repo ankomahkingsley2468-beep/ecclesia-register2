@@ -13,7 +13,9 @@
 - [ ] T008 Produce final model selection report with pass/fail reasons after physical-device and exact-asset licence checks.
 
 ## Phase 2 — Architecture and fallback
-- [ ] T009 Define narrator adapter contracts for device TTS, neural TTS, and personal voice profiles.
+
+A platform-neutral routing contract and focused tests have been added under `src/services/bibleNarrationCoordinator.ts` and `src/services/bibleNarrationCoordinator.test.ts`. They are not yet wired into the live Bible UI; the test suite has not yet been run in CI.
+- [x] T009 Define a platform-neutral narrator descriptor and selection/fallback contract for device TTS, TinyVoca, Sherpa-ONNX, and future personal profiles.
 - [ ] T010 Add tests proving device TTS remains the default and works without any model download.
 - [ ] T011 Add fallback tests for unavailable, corrupt, unsupported, or failed neural models.
 - [ ] T012 Define catalogue metadata and storage lifecycle without committing model binaries.
