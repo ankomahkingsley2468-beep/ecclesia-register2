@@ -245,13 +245,14 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
           const nextVerse = activeChapter.verses[nextIndex];
           nativeTts.speak(nextVerse.text, String(nextIndex), narrationRate);
         } else if (nextIndex >= activeChapter.verses.length) {
-          (window as Window & { EcclesiaNeuralModel?: NeuralModelApi }).EcclesiaNeuralModel?.stopPlayback();
           setIsNarrating(false);
           setIsNarrationPaused(false);
           setNarratingVerse(null);
         }
       } else if (detail.state === 'stopped' || detail.state === 'error') {
-        if (detail.state === 'error') (window as Window & { EcclesiaNeuralModel?: NeuralModelApi }).EcclesiaNeuralModel?.stopPlayback();
+        if (detail.state === 'error' && narrationEngineRef.current === 'neural') {
+          (window as Window & { EcclesiaNeuralModel?: NeuralModelApi }).EcclesiaNeuralModel?.stopPlayback();
+        }
         if (!isNarrationPaused) {
           setIsNarrating(false);
           setNarratingVerse(null);
@@ -275,7 +276,6 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
       }
       neuralRunIdRef.current += 1;
       neuralWorkerRef.current.postMessage({ type: 'seek', index: target });
-      (window as Window & { EcclesiaNeuralModel?: NeuralModelApi }).EcclesiaNeuralModel?.updatePlayback(target, true);
       setNarratingVerse(target + 1);
       setIsNarrating(true);
       setIsNarrationPaused(false);
@@ -304,6 +304,7 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
   };
 
   const stopChapterNarration = (stopMediaSession = true) => {
+    const previousEngine = narrationEngineRef.current;
     neuralWorkerRef.current?.postMessage({ type: 'stop' });
     neuralWorkerRef.current?.terminate();
     neuralWorkerRef.current = null;
@@ -315,7 +316,12 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
     void neuralAudioContextRef.current?.close();
     neuralAudioContextRef.current = null;
     narrationEngineRef.current = null;
-    if (stopMediaSession) (window as Window & { EcclesiaNeuralModel?: NeuralModelApi }).EcclesiaNeuralModel?.stopPlayback();
+    // The Android media service is only needed for neural playback. Starting or
+    // stopping it for ordinary device TTS can trigger Android foreground-service
+    // restrictions and should never be required to read a chapter.
+    if (stopMediaSession && previousEngine === 'neural') {
+      (window as Window & { EcclesiaNeuralModel?: NeuralModelApi }).EcclesiaNeuralModel?.stopPlayback();
+    }
     const nativeTts = (window as Window & { EcclesiaTts?: { stop: () => void } }).EcclesiaTts;
     nativeTts?.stop();
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
@@ -417,7 +423,6 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
     }
     const nativeTts = (window as Window & { EcclesiaTts?: { speak: (text: string, utteranceId: string, rate: number) => void } }).EcclesiaTts;
     if (nativeTts) {
-      neuralApi?.startPlayback(`${activeBook.name} ${activeChapter.chapter}`, activeChapter.verses.length);
       setIsNarrating(true);
       setIsNarrationPaused(false);
       setNarratingVerse(1);
@@ -427,7 +432,6 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
       return;
     }
     if ('speechSynthesis' in window) {
-      neuralApi?.startPlayback(`${activeBook.name} ${activeChapter.chapter}`, activeChapter.verses.length);
       const utterance = new SpeechSynthesisUtterance(activeChapter.verses.map((verse) => verse.text).join(' '));
       utterance.rate = narrationRate;
       utterance.onend = () => {
@@ -458,14 +462,12 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
     if ('speechSynthesis' in window) window.speechSynthesis.pause();
     const nativeTts = (window as Window & { EcclesiaTts?: { stop: () => void } }).EcclesiaTts;
     nativeTts?.stop();
-    (window as Window & { EcclesiaNeuralModel?: NeuralModelApi }).EcclesiaNeuralModel?.updatePlayback(Math.max(0, (narratingVerse || 1) - 1), false);
     setIsNarrating(false);
   };
 
   const resumeChapterNarration = () => {
     if (narrationEngineRef.current === 'neural' && neuralAudioContextRef.current) {
       void neuralAudioContextRef.current.resume();
-      (window as Window & { EcclesiaNeuralModel?: NeuralModelApi }).EcclesiaNeuralModel?.updatePlayback(Math.max(0, (narratingVerse || 1) - 1), true);
       setIsNarrationPaused(false);
       setIsNarrating(true);
       return;
