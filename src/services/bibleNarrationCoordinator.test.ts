@@ -89,3 +89,27 @@ test("no narrator is returned if the device fallback is unavailable", () => {
   assert.equal(result.narrator, null);
   assert.equal(result.reason, "fallback-unavailable");
 });
+test("a corrupt or failed neural model falls back to the no-download device voice", () => {
+  for (const availability of ["error", "unsupported"] as const) {
+    const result = resolveBibleNarrator({
+      requestedId: kitten.id,
+      narrators: [device, { ...kitten, availability }],
+      defaultId: device.id,
+      language: "en-US",
+    });
+    assert.equal(result.selectedId, device.id);
+    assert.equal(result.usedFallback, true);
+    assert.equal(result.reason, "unavailable");
+  }
+});
+
+test("device narration remains available when no neural model has been downloaded", () => {
+  const result = resolveBibleNarrator({
+    narrators: [device, { ...kitten, availability: "not-installed" }],
+    defaultId: device.id,
+    language: "en-US",
+  });
+  assert.equal(result.selectedId, device.id);
+  assert.equal(result.reason, "default");
+  assert.equal(result.usedFallback, false);
+});
