@@ -1,6 +1,6 @@
 # Tasks: AI Bible Narration
 
-**Status:** Phase 1 desk research and archive audit are recorded; physical-device benchmarking and Akan/Twi language validation remain open. Phase 2 resolver, fallback tests, catalogue metadata, and Bible-reader narrator selection are implemented on the feature branch. CI verification for the reader integration is pending.
+**Status:** Phase 1 desk research and the Kitten Nano archive audit are recorded; physical-device benchmarking and Akan/Twi language validation remain open. Phase 2 resolver, fallback tests, catalogue metadata, and Bible-reader narrator selection are implemented on the feature branch. Both push and pull-request CI runs for commit `b97dc8e49e73e143f380c0d5c967f543313b11fd` completed successfully, including web/backend checks, Android debug APK compilation with Sherpa-ONNX, focused test suite, and Kitten Nano archive audit. Physical Android playback validation remains outstanding.
 
 ## Phase 1 — Audit and research
 - [x] T001 Trace the existing Bible Listen UI and TypeScript/native bridge in `src/components/OfflineBibleModule.tsx`.
@@ -8,7 +8,7 @@
 - [x] T003 Inventory the current TinyVoca model, model assets, download source, checksum, installer, and existing Sherpa-ONNX build dependency. Confirmed Sherpa AAR is linked but its inference API is not demonstrated in the inspected narration bridge.
 - [x] T004 Record repository Android baseline: minSdk 24, targetSdk 35, app ID `org.ecclesiaregister.app`, and ABI splits arm64-v8a/armeabi-v7a/x86_64. Target-device RAM/storage/performance measurements remain pending.
 - [x] T005 Review official project/model licence, language, size, and Android runtime evidence for Kitten Nano 0.8 INT8, Kokoro v0.19, Supertonic 3, Piper VITS, MeloTTS, OpenVoice (cloning), and F5-TTS (excluded under current pretrained-weight terms).
-- [ ] T006 Run the new CI archive audit to pin Kitten Nano 0.8 INT8 package SHA-256 and file inventory, then benchmark Kitten Nano and Kokoro on the target-class physical Android device using shared English Bible passages; record naturalness, intelligibility, startup, synthesis speed, RAM, storage, and thermal behavior.
+- [x] T006a Run the CI archive audit and record the Kitten Nano 0.8 INT8 archive SHA-256 and required-file inventory. CI passed in runs 50542425503 and 50542428647; the archive audit artifact is retained in GitHub Actions.
 - [ ] T007 Assess Akan/Twi coverage and pronunciation with appropriate language review; document unsupported areas.
 - [ ] T008 Produce final model selection report with pass/fail reasons after physical-device and exact-asset licence checks.
 
