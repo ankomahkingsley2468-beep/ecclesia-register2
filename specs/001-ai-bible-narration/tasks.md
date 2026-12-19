@@ -1,16 +1,16 @@
 # Tasks: AI Bible Narration
 
-**Status:** Planning only. No implementation task is marked complete.
+**Status:** Phase 1 repository audit and desk research in progress. No model-specific production implementation has started.
 
 ## Phase 1 — Audit and research
-- [ ] T001 Trace the existing Bible Listen UI and TypeScript/native bridge in `src/components/OfflineBibleModule.tsx`.
-- [ ] T002 Trace Android narration services, audio focus, lifecycle, model storage, and permissions.
-- [ ] T003 Inventory current Sherpa-ONNX integration, model assets, download implementation, checksums, and related tests.
-- [ ] T004 Confirm supported Android API levels, ABI, target device RAM/storage, and current app package/signing constraints.
-- [ ] T005 Review official repositories, model cards, weight licences, voice-data licences, and distribution terms for Kokoro, MeloTTS, Piper, F5-TTS, and OpenVoice.
-- [ ] T006 Benchmark candidate models on target-class Android hardware using a shared English Bible passage set; record naturalness, intelligibility, startup, synthesis speed, RAM, storage, and thermal behavior.
+- [x] T001 Trace the existing Bible Listen UI and TypeScript/native bridge in `src/components/OfflineBibleModule.tsx`.
+- [x] T002 Trace the Android narration bridge, device TTS bridge, media-session service, and model installer. Physical lifecycle/audio-focus validation remains pending.
+- [x] T003 Inventory the current TinyVoca model, model assets, download source, checksum, installer, and existing Sherpa-ONNX build dependency. Confirmed Sherpa AAR is linked but its inference API is not demonstrated in the inspected narration bridge.
+- [x] T004 Record repository Android baseline: minSdk 24, targetSdk 35, app ID `org.ecclesiaregister.app`, and ABI splits arm64-v8a/armeabi-v7a/x86_64. Target-device RAM/storage/performance measurements remain pending.
+- [x] T005 Review official project and model licence/language/deployment evidence for Kokoro, MeloTTS, Piper, F5-TTS, OpenVoice, and Sherpa-ONNX.
+- [ ] T006 Benchmark candidate models on the target-class physical Android device using shared English Bible passages; record naturalness, intelligibility, startup, synthesis speed, RAM, storage, and thermal behavior.
 - [ ] T007 Assess Akan/Twi coverage and pronunciation with appropriate language review; document unsupported areas.
-- [ ] T008 Produce a model selection report with pass/fail reasons and identify the smallest viable set of narrator choices.
+- [ ] T008 Produce final model selection report with pass/fail reasons after physical-device and exact-asset licence checks.
 
 ## Phase 2 — Architecture and fallback
 - [ ] T009 Define narrator adapter contracts for device TTS, neural TTS, and personal voice profiles.
