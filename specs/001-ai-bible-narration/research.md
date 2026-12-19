@@ -1,78 +1,86 @@
 # AI Narrator Model Research
 
-**Research status:** Official-source desk review completed for the initial shortlist. No model has yet passed target-phone performance testing, and no model has been selected for production packaging.
+**Research status:** Official-source desk review completed for five TTS candidates and a separate voice-cloning candidate. No model has passed target-phone listening/performance testing, and no model has been selected for production packaging.
 
 ## Existing Ecclesia implementation audit
 
 - Bible UI: `src/components/OfflineBibleModule.tsx`.
-- The current UI already offers an optional offline English narrator model with two speaker IDs labelled F2 and M2.
-- Current model is TinyVoca GGUF, 7,988,384 bytes, SHA-256 pinned in `BibleNeuralModelCatalog.kt`; the browser worker `src/workers/tinyVoca.worker.ts` loads `/models/tiny-voca-js.gguf` and generates verse audio.
-- Android's `BibleNeuralModelManager` handles app-private storage, Wi-Fi/mobile-data consent, resumable partial downloads, SHA-256 validation, atomic installation, and deletion.
-- `BibleNeuralModelBridge` exposes model install/status and starts the Android media-session service. `BibleTtsNativeBridge` provides Android TextToSpeech using US English.
-- The device TTS path remains a distinct fallback. Its native bridge explicitly depends on the device's installed TTS voices.
-- `android/app/build.gradle.kts` links a pinned Sherpa-ONNX AAR; the Android build workflow builds it. In the inspected narration bridge/service files, there is no demonstrated call to Sherpa-ONNX inference yet. Treat the AAR as available infrastructure, not proof that Sherpa already runs the current narrator.
-- Existing model installer and bridge are hard-coded to one TinyVoca model. The UI has one model card, not a multi-model catalogue.
-- App target: Android minSdk 24, targetSdk 35, ABI splits arm64-v8a, armeabi-v7a, x86_64; applicationId remains `org.ecclesiaregister.app`.
+- Current optional narrator is TinyVoca GGUF, 7,988,384 bytes, with F2/M2 speaker IDs; `src/workers/tinyVoca.worker.ts` generates verse audio.
+- Android `BibleNeuralModelManager` handles app-private storage, Wi-Fi/mobile-data consent, resumable partial downloads, SHA-256 validation, activation, and deletion.
+- `BibleNeuralModelBridge` exposes model install/status and controls the Android media-session service. `BibleTtsNativeBridge` provides Android TextToSpeech using US English.
+- Device TTS remains a distinct fallback.
+- `android/app/build.gradle.kts` links Sherpa-ONNX AAR v1.13.8. Its pinned C API header contains Kokoro, Kitten, and Supertonic TTS model configurations. The current Bible narration bridge does not yet call Sherpa inference.
+- Existing model installer and bridge are hard-coded to TinyVoca. UI has one model card, not a multi-model catalogue.
+- Android baseline: minSdk 24, targetSdk 35, ABI splits arm64-v8a, armeabi-v7a, x86_64; applicationId remains `org.ecclesiaregister.app`.
 
-## Candidate review (official sources)
+## Five TTS candidates
 
-### 1. Kokoro — strongest first TTS prototype candidate
+### 1. KittenTTS Nano 0.8 INT8 — best first mobile-size prototype
+- Model card: https://huggingface.co/KittenML/kitten-tts-nano-0.8-int8
+- Official project: https://github.com/KittenML/KittenTTS
+- Approximately 25 MB, 15M parameters, ONNX, Apache-2.0 model card.
+- Eight built-in voices: Bella, Jasper, Luna, Bruno, Rosie, Hugo, Kiki, Leo. Official voice documentation labels four female and four male voice IDs.
+- Sherpa-ONNX documents Kitten Nano model support and Android TTS engine builds for its Kitten family; the pinned v1.13.8 C API header includes Kitten configuration.
+- Strong candidate for a small optional download and male/female voice selection. Must still validate exact package/checksum, Sherpa Kotlin API, and output quality on the target phone.
+
+### 2. Kokoro v0.19 — quality-focused comparison candidate
 - Model card: https://huggingface.co/hexgrad/Kokoro-82M
-- Upstream: https://github.com/hexgrad/kokoro
-- The Kokoro-82M model card identifies Apache-2.0 weights and English support.
-- sherpa-onnx documents an offline Kokoro English model with 11 speakers: five American female, two American male, two British female, and two British male. It provides Kotlin/Java APIs and Android APK examples, including ARM64.
-- This is the clearest path to a natural-voice catalogue using the AAR already referenced in the Android build.
-- Must still pin a specific compatible model package and verify every included voice asset's provenance/licence, archive checksum, size, peak RAM, latency, and sound quality on the target phone.
-- Twi is not supported by the documented English model.
+- Sherpa model docs: https://k2-fsa.github.io/sherpa/onnx/tts/all/English/kokoro-en-v0_19.html
+- Apache-2.0 model card; English-only model with 11 voices (5 American female, 2 American male, 2 British female, 2 British male).
+- Official sherpa documentation lists a 330 MB FP32 ONNX model and about 686 MB total extracted directory contents including phonemizer data. This is substantially larger than Kitten Nano. Do not advertise the smaller community-quantized variants as official or package them without separate provenance and licence verification.
+- Sherpa-ONNX documents Android APKs and Kotlin/Java APIs; pinned v1.13.8 C API header includes Kokoro.
+- Use as the quality comparator if the storage/performance trade-off is acceptable.
 
-### 2. MeloTTS — multilingual TTS research candidate
+### 3. Supertonic 3 INT8 — multilingual comparison candidate with maintenance caveat
+- Model card: https://huggingface.co/Supertone/supertonic-3
+- Sherpa model docs: https://k2-fsa.github.io/sherpa/onnx/tts/all/English/supertonic-3-en.html
+- Sherpa docs describe 31 languages and 10 speakers; the official sherpa package is an INT8 model and Android builds are listed.
+- Model card identifies OpenRAIL licence; review the exact terms and notices before distribution.
+- The original open-source Supertonic repository was archived in September 2026 and its maintainers announced no further development/support. This is a maintenance risk.
+- The documented 31 languages do not include Akan/Twi. Keep as a lower-priority comparison, not a production selection.
+
+### 4. Piper VITS voices — broad voice catalogue candidate, per-voice licensing required
+- Current upstream: https://github.com/OHF-Voice/piper1-gpl
+- Engine is GPL-3.0-or-later. Each voice has its own MODEL_CARD and dataset-derived licence/provenance; engine licence does not grant rights to all voices.
+- Some English voices have permissive/public-domain training chains, but each exact model and its full training chain must be checked and its MODEL_CARD retained.
+- Sherpa-ONNX supports many Piper VITS voice models and Android engine builds.
+- Consider only individual voices that pass exact provenance/licence review.
+
+### 5. MeloTTS — multi-accent quality comparison candidate
 - Upstream: https://github.com/myshell-ai/MeloTTS
-- Repository states MIT licence and lists English (American, British, Indian, Australian), Spanish, French, Chinese, Japanese, and Korean. It documents CPU real-time inference.
-- No Akan/Twi support is listed. Its official project is Python/PyTorch-oriented; no verified first-party Android Kotlin deployment path was established in this review.
-- Keep as a quality/comparison candidate, not the first Android integration choice.
+- Repository is MIT and lists English US/UK/Indian/Australian variants plus several other languages; it reports CPU real-time inference.
+- No Akan/Twi support is listed. The official project is Python/PyTorch-oriented; a supported Android Kotlin integration path has not been established in this repository.
+- Keep for quality comparison only unless a maintained, licence-compatible Android runtime path is demonstrated.
 
-### 3. Piper (current OHF-Voice project) — lightweight candidate with licensing complexity
-- Upstream: https://github.com/OHF-Voice/piper1-gpl
-- Engine code is GPL-3.0-or-later. Voice models have separate dataset-derived terms; each voice's MODEL_CARD must be retained. The project warns that many popular voices inherit restrictive training-dataset terms.
-- Some English voices are listed as permissive/public-domain in the current commercial-use guide, but the exact chosen voice and full training chain must be checked.
-- Do not select or distribute an arbitrary Piper voice just because the engine is open source.
+## Separate voice-cloning candidate
 
-### 4. F5-TTS — not eligible for the distributable app with current base weights
-- Upstream: https://github.com/SWivid/F5-TTS
-- Code is MIT, but the official project says its pretrained base models are CC-BY-NC because of training data.
-- The non-commercial model-weight terms conflict with the planned general app distribution. Exclude the official pretrained weights from the production catalogue unless a separately licensed compatible model is identified and reviewed.
-- The project is not a demonstrated lightweight Android on-device deployment.
-
-### 5. OpenVoice — promising own-voice research project, not yet Android-ready
+### OpenVoice — research-only own-voice candidate
 - Upstream: https://github.com/myshell-ai/OpenVoice
-- Official project describes reference-based tone-colour cloning; V1/V2 code and models are MIT according to the project.
-- OpenVoice V2's documented native language support includes English, Spanish, French, Chinese, Japanese, and Korean, not Akan/Twi.
-- It is a voice-cloning/conversion stack that depends on a base speech-generation pipeline; no validated on-device Android implementation was established here.
-- Keep as the leading research candidate for own-voice feasibility, not an approved mobile implementation. Do not upload a user's sample to a remote service.
+- Official project describes reference-based tone-colour cloning; V1/V2 are MIT according to the project.
+- V2 native language support lists English, Spanish, French, Chinese, Japanese, and Korean, not Akan/Twi.
+- It depends on a base speech-generation pipeline; no validated on-device Android implementation has been established here.
+- Evaluate only for the user's own voice, local-only processing and storage. No upload by default.
 
-## Runtime evidence: Sherpa-ONNX
-- Official model docs: https://k2-fsa.github.io/sherpa/onnx/tts/all/English/kokoro-en-v0_19.html
-- Android TTS engine catalogue: https://k2-fsa.github.io/sherpa/onnx/tts/apk-engine.html
-- Official examples document Kokoro v0.19, Android ABIs, 11 English speakers and Kotlin/Java integration.
-- This materially reduces integration risk versus porting MeloTTS/F5-TTS to Android, but does not prove performance in Ecclesia's existing WebView architecture.
-- Verify whether the existing AAR version v1.13.8 exposes the exact Kotlin API required by the selected model package before coding the bridge.
+### Excluded candidate: F5-TTS official pretrained weights
+- Upstream: https://github.com/SWivid/F5-TTS
+- Code is MIT, but official pretrained weights are CC-BY-NC due to training data.
+- Exclude those weights from general app distribution unless separately licensed compatible weights are identified.
 
-## Current recommendation (provisional, evidence-based)
+## Current recommendation
 
-1. Prototype Kokoro English through the existing Sherpa-ONNX AAR as the first multi-speaker offline TTS candidate.
-2. Keep the current TinyVoca 7.99 MB option as the existing compact fallback until comparative testing shows whether it should remain available.
-3. Keep Android device TTS as the permanent no-download fallback.
-4. Evaluate OpenVoice separately for own-voice profile feasibility. Do not combine cloning into the ordinary TTS download flow.
-5. Do not ship F5-TTS official base weights under their current CC-BY-NC terms.
-6. Treat Piper as a per-voice licensing review, not a simple all-clear.
-7. Do not promise Twi narration for any of these candidates until an appropriate Twi model/voice and native-speaker review are available.
+1. Start the Android prototype comparison with **KittenTTS Nano 0.8 INT8** (small, Apache-2.0 model card, eight male/female voices, Sherpa Android support).
+2. Compare it with **Kokoro v0.19** for naturalness and biblical pronunciation, accepting that the official FP32 model package is much larger.
+3. Include **Supertonic 3** only as a lower-priority comparison because its upstream is archived and its model has OpenRAIL terms.
+4. Keep **Piper** conditional on per-voice licensing and **MeloTTS** conditional on a verified Android runtime.
+5. Keep current TinyVoca and device TTS until a new model passes regression and phone testing.
+6. Keep **OpenVoice** separate for own-voice feasibility; do not ship F5-TTS official base weights.
+7. Do not advertise Twi for any candidate until a suitable model and native-speaker review pass.
 
 ## Outstanding evidence gates
 
-- Obtain exact archive sizes and SHA-256 values for the chosen Sherpa Kokoro package.
-- Verify model/voice files and all licence notices for the exact pinned version.
-- Benchmark on a physical ARM64 Android phone with the same public-domain KJV sample passage set.
-- Measure cold start, first-audio delay, real-time factor, peak RAM, installed storage, battery/thermal behavior, and playback continuity.
-- Compare perceived naturalness and biblical-name pronunciation with human listening review.
-- Determine whether OpenVoice can run locally on the target device without unacceptable memory, latency, or battery cost.
-- Do not claim Twi support without a model and language review.
+- Pin exact Kitten Nano and Kokoro archives; record source revision, exact file inventory, model/voice licences, download size, and SHA-256.
+- Verify Sherpa-ONNX v1.13.8 Kotlin API compatibility with the exact model packages.
+- Benchmark both candidates on a physical ARM64 Android phone: cold start, first-audio delay, real-time factor, peak RAM, installed storage, thermal/battery impact, and playback continuity.
+- Compare naturalness, biblical names, numbers, verse references, punctuation, and chapter transitions through human listening.
+- Determine whether OpenVoice can run locally on target hardware without unacceptable memory, latency, or battery cost.
+- Do not claim Twi support without a suitable model and native-speaker review.
