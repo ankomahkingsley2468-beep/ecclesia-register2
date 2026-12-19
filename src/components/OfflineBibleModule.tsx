@@ -377,6 +377,35 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
         })
       : null;
     const useNeuralNarrator = narrationResolution?.selectedId === 'tiny-voca-en-q8-js-v1';
+    const fallbackToDeviceNarration = (reason: string) => {
+      const startIndex = Math.max(0, (narratingVerse || 1) - 1);
+      stopChapterNarration();
+      setFeedback(reason);
+      if (nativeTts) {
+        narrationEngineRef.current = 'system';
+        setIsNarrating(true);
+        setIsNarrationPaused(false);
+        setNarratingVerse(startIndex + 1);
+        nativeTts.speak(activeChapter.verses[startIndex]?.text || '', String(startIndex), narrationRate);
+        return;
+      }
+      if ('speechSynthesis' in window) {
+        const remainingVerses = activeChapter.verses.slice(startIndex);
+        const utterance = new SpeechSynthesisUtterance(remainingVerses.map((verse) => verse.text).join(' '));
+        utterance.rate = narrationRate;
+        utterance.onend = () => {
+          setIsNarrating(false);
+          setIsNarrationPaused(false);
+          setNarratingVerse(null);
+        };
+        window.speechSynthesis.speak(utterance);
+        setIsNarrating(true);
+        setIsNarrationPaused(false);
+        setNarratingVerse(startIndex + 1);
+        return;
+      }
+      setFeedback(`${reason} No device speech engine is available on this device.`);
+    };
     if (selectedNarratorId === 'tiny-voca-en-q8-js-v1' && !useNeuralNarrator) {
       setFeedback('The selected AI narrator is not ready for this language or device. Using the device voice instead.');
     }
@@ -440,27 +469,11 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
             return;
           }
           if (message.type === 'error') {
-            worker.terminate();
-            if (neuralWorkerRef.current === worker) neuralWorkerRef.current = null;
-            void neuralAudioContextRef.current?.close();
-            neuralAudioContextRef.current = null;
-            (window as Window & { EcclesiaNeuralModel?: NeuralModelApi }).EcclesiaNeuralModel?.stopPlayback();
-            narrationEngineRef.current = null;
-            setIsNarrating(false);
-            setNarratingVerse(null);
-            setFeedback(`Neural narration failed: ${message.message || 'unknown error'}. The device voice remains available.`);
+            fallbackToDeviceNarration(`Neural narration failed: ${message.message || 'unknown error'}. Switched to the device voice.`);
           }
         };
         worker.onerror = () => {
-          worker.terminate();
-          if (neuralWorkerRef.current === worker) neuralWorkerRef.current = null;
-          void neuralAudioContextRef.current?.close();
-          neuralAudioContextRef.current = null;
-          narrationEngineRef.current = null;
-          (window as Window & { EcclesiaNeuralModel?: NeuralModelApi }).EcclesiaNeuralModel?.stopPlayback();
-          setIsNarrating(false);
-          setNarratingVerse(null);
-          setFeedback('The offline neural narrator could not start. Use the device voice instead.');
+          fallbackToDeviceNarration('The offline neural narrator could not start. Switched to the device voice.');
         };
         worker.postMessage({ type: 'load', modelUrl: '/models/tiny-voca-js.gguf' });
         return;
