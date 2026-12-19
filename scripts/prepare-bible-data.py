@@ -37,7 +37,7 @@ SOURCES = [
      "Public Domain"),
     ("WEB", "World English Bible (WEB)", "English",
      "https://ebible.org/Scriptures/engwebp_usfm.zip",
-     "97241a139e4ef0f0e8e544b28eb56e2cf2f3ccfdb7f40856851eb333e5065c1a",
+     "c19b1388f8b53cf4511b92734d83bd4a388bd628b7095a80ca1845e84703cfb1",
      "Public Domain"),
     ("ASV", "American Standard Version (ASV)", "English",
      "https://ebible.org/Scriptures/eng-asv_usfm.zip",
