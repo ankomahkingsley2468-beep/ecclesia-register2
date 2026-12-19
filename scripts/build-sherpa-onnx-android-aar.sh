@@ -36,6 +36,31 @@ test "$(git -C "${WORK_DIR}/sherpa-onnx" describe --tags --exact-match)" = "${VE
 AAR_PROJECT="${WORK_DIR}/sherpa-onnx/android/SherpaOnnxAar"
 JNI_DEST="${AAR_PROJECT}/sherpa_onnx/src/main/jniLibs"
 
+# Maven Central can temporarily rate-limit shared CI runners. Add its alternate
+# official Central endpoint ahead of the canonical hostname for this temporary
+# upstream checkout only; keep the original repositories as fallbacks.
+python3 - "${AAR_PROJECT}/settings.gradle.kts" <<'PY'
+from pathlib import Path
+import sys
+
+settings = Path(sys.argv[1])
+text = settings.read_text(encoding="utf-8")
+needle = "        mavenCentral()"
+mirror = """        maven {
+            name = "MavenCentralAlternateEndpoint"
+            url = uri("https://repo1.maven.org/maven2/")
+        }
+        mavenCentral()"""
+if "MavenCentralAlternateEndpoint" not in text:
+    count = text.count(needle)
+    if count != 2:
+        raise SystemExit(
+            f"Expected exactly 2 Maven Central repository declarations; found {count}"
+        )
+    text = text.replace(needle, mirror)
+    settings.write_text(text, encoding="utf-8")
+PY
+
 for abi in arm64-v8a armeabi-v7a x86 x86_64; do
   source_dir="${WORK_DIR}/archive/jniLibs/${abi}"
   test -d "${source_dir}" || {
@@ -46,10 +71,25 @@ for abi in arm64-v8a armeabi-v7a x86 x86_64; do
   cp -a "${source_dir}/." "${JNI_DEST}/${abi}/"
 done
 
-(
-  cd "${AAR_PROJECT}"
-  ./gradlew --no-daemon :sherpa_onnx:assembleRelease
-)
+# Retry transient repository throttling/network failures after trying the
+# alternate Central endpoint. Fail promptly on the final attempt with full logs.
+gradle_attempt=1
+while true; do
+  if (
+    cd "${AAR_PROJECT}"
+    ./gradlew --no-daemon --stacktrace :sherpa_onnx:assembleRelease
+  ); then
+    break
+  fi
+  if test "${gradle_attempt}" -ge 3; then
+    echo "Sherpa-ONNX AAR build failed after ${gradle_attempt} attempts" >&2
+    exit 1
+  fi
+  delay=$((gradle_attempt * 20))
+  echo "Sherpa-ONNX dependency resolution failed; retrying in ${delay}s (attempt $((gradle_attempt + 1))/3)" >&2
+  sleep "${delay}"
+  gradle_attempt=$((gradle_attempt + 1))
+done
 
 BUILT_AAR="${AAR_PROJECT}/sherpa_onnx/build/outputs/aar/sherpa_onnx-release.aar"
 test -s "${BUILT_AAR}" || {
