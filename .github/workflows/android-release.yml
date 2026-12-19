@@ -112,18 +112,23 @@ jobs:
           API_BASE_URL: ${{ vars.API_BASE_URL || 'https://ecclesia-register-api.onrender.com' }}
         run: |
           gradle assembleRelease --no-daemon
-          APK="app/build/outputs/apk/release/app-release.apk"
           APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
-          test -s "$APK"
           test -x "$APKSIGNER"
           test -x "$AAPT"
-          "$APKSIGNER" verify --verbose "$APK"
-          "$AAPT" dump badging "$APK" | grep -F "package: name='org.ecclesiaregister.app'"
-          "$APKSIGNER" verify --print-certs "$APK" | tee signing-certificate.txt
-          grep -Eq 'Signer #1 certificate SHA-256 digest:' signing-certificate.txt
-          echo 'Verified APK is signed; refusing to publish an unsigned/debug APK.'
-          cp "$APK" Ecclesia-Register-release.apk
+          shopt -s nullglob
+          APKS=(app/build/outputs/apk/release/*.apk)
+          test "${#APKS[@]}" -gt 0
+          mkdir -p verified-release-apks
+          for APK in "${APKS[@]}"; do
+            test -s "$APK"
+            "$APKSIGNER" verify --verbose "$APK"
+            "$AAPT" dump badging "$APK" | grep -F "package: name='org.ecclesiaregister.app'"
+            "$APKSIGNER" verify --print-certs "$APK" | tee "verified-release-apks/$(basename "$APK").signing.txt"
+            grep -Eq 'Signer #1 certificate SHA-256 digest:' "verified-release-apks/$(basename "$APK").signing.txt"
+            cp "$APK" "verified-release-apks/Ecclesia-Register-$(basename "$APK")"
+          done
+          echo "Verified ${#APKS[@]} signed ABI-specific APK(s); refusing to publish unsigned/debug APKs."
 
       - name: Cleanup temporary credentials
         if: always()
@@ -134,7 +139,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Ecclesia-Register-Android-Release-Signed
-          path: android/Ecclesia-Register-*.apk
+          path: android/verified-release-apks/Ecclesia-Register-*.apk
           if-no-files-found: error
 
       - name: Attach APK to GitHub Release
