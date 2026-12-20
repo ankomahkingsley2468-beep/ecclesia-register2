@@ -342,7 +342,15 @@ export default function App() {
           }
           await refreshQueueState(user.churchId);
         }
-      } catch {
+      } catch (error) {
+        if (error instanceof ApiHttpError && error.status === 401) {
+          // Do not leave a cached workspace looking like an authenticated online session.
+          // The cache and sync queue remain intact for use after the user signs in again.
+          setAuthNotice('Your session has expired. Sign in again to reconnect to your church workspace. Your locally saved records have been preserved.');
+          setAuthToken(null);
+          clearNativeSession();
+          setCurrentUser(null);
+        }
         const cached = await loadWorkspaceCache<WorkspaceState>(cacheKey);
         const nativeAnnouncements = getNativeAnnouncements(user.churchId || '');
         if (cached || nativeAnnouncements.length > 0) {
