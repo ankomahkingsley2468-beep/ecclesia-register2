@@ -2,6 +2,14 @@ package org.ecclesiaregister.app
 
 import android.Manifest
 import android.content.Context
+import android.content.ContentValues
+import android.os.Environment
+import android.print.PrintAttributes
+import android.print.PrintManager
+import android.provider.MediaStore
+import android.util.Base64
+import android.webkit.WebView
+import android.widget.Toast
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -424,6 +432,8 @@ class MainActivity : ComponentActivity() {
         pendingFileChooser = null
     }
 
+    private val ecclesiaDocumentsBridge by lazy { EcclesiaDocumentsBridge() }
+
     private val localAppUrl = "https://appassets.androidplatform.net/assets/www/index.html"
 
     inner class EcclesiaJavascriptBridge {
@@ -566,6 +576,102 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    inner class EcclesiaDocumentsBridge {
+        private var printWebView: WebView? = null
+
+        @JavascriptInterface
+        fun saveBase64(base64Data: String, mimeType: String, requestedName: String): String {
+            return try {
+                if (base64Data.length > 30_000_000) return "ERROR: Document is too large to save."
+                val safeMime = when (mimeType) {
+                    "application/pdf" -> "application/pdf"
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> mimeType
+                    else -> return "ERROR: Unsupported document type."
+                }
+                val extension = if (safeMime == "application/pdf") ".pdf" else ".docx"
+                val safeName = requestedName.substringAfterLast('/').substringAfterLast('\\')
+                    .replace(Regex("[^A-Za-z0-9._-]"), "_")
+                    .removeSuffix(".pdf").removeSuffix(".docx").take(90) + extension
+                val bytes = Base64.decode(base64Data, Base64.DEFAULT)
+                if (bytes.isEmpty()) return "ERROR: The generated document is empty."
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, safeName)
+                        put(MediaStore.Downloads.MIME_TYPE, safeMime)
+                        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Ecclesia Register")
+                        put(MediaStore.Downloads.IS_PENDING, 1)
+                    }
+                    val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                        ?: return "ERROR: Android could not create the Downloads file."
+                    try {
+                        contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                            ?: throw IllegalStateException("Could not open the Downloads file.")
+                        values.clear()
+                        values.put(MediaStore.Downloads.IS_PENDING, 0)
+                        contentResolver.update(uri, values, null, null)
+                    } catch (error: Exception) {
+                        contentResolver.delete(uri, null, null)
+                        throw error
+                    }
+                    runOnUiThread { Toast.makeText(this@MainActivity, "Saved to Downloads/Ecclesia Register/$safeName", Toast.LENGTH_LONG).show() }
+                    "SAVED: Downloads/Ecclesia Register/$safeName"
+                } else {
+                    val directory = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+                        ?: return "ERROR: Downloads storage is unavailable."
+                    if (!directory.exists()) directory.mkdirs()
+                    val file = java.io.File(directory, safeName)
+                    file.writeBytes(bytes)
+                    runOnUiThread { Toast.makeText(this@MainActivity, "Saved document: ${file.absolutePath}", Toast.LENGTH_LONG).show() }
+                    "SAVED: ${file.absolutePath}"
+                }
+            } catch (error: Exception) {
+                "ERROR: ${error.message ?: "Unable to save document."}"
+            }
+        }
+
+        @JavascriptInterface
+        fun printHtml(html: String, jobName: String): String {
+            if (html.length > 2_000_000) return "ERROR: Print document is too large."
+            runOnUiThread {
+                try {
+                    printWebView?.destroy()
+                    val printView = WebView(this@MainActivity)
+                    printWebView = printView
+                    printView.webViewClient = object : WebViewClient() {
+                        override fun onPageFinished(view: WebView?, url: String?) {
+                            try {
+                                val manager = getSystemService(Context.PRINT_SERVICE) as PrintManager
+                                val adapter = printView.createPrintDocumentAdapter(jobName.take(80).ifBlank { "Ecclesia Register Note" })
+                                manager.print(
+                                    jobName.take(80).ifBlank { "Ecclesia Register Note" },
+                                    adapter,
+                                    PrintAttributes.Builder()
+                                        .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
+                                        .setColorMode(PrintAttributes.COLOR_MODE_COLOR)
+                                        .build()
+                                )
+                            } catch (error: Exception) {
+                                Toast.makeText(this@MainActivity, "Could not open print service: ${error.message}", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                    printView.settings.javaScriptEnabled = false
+                    printView.loadDataWithBaseURL("https://appassets.androidplatform.net/", html, "text/html", "UTF-8", null)
+                } catch (error: Exception) {
+                    Toast.makeText(this@MainActivity, "Could not prepare print document: ${error.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+            return "PRINT_REQUESTED"
+        }
+
+        fun shutdown() {
+            printWebView?.stopLoading()
+            printWebView?.destroy()
+            printWebView = null
+        }
+    }
+
     private fun deliverApiResponse(requestId: Long, status: Int, responseBody: String) {
         val quotedBody = JSONObject.quote(responseBody)
         runOnUiThread {
@@ -685,6 +791,7 @@ class MainActivity : ComponentActivity() {
             addJavascriptInterface(bibleNeuralModelBridge, "EcclesiaNeuralModel")
             addJavascriptInterface(bibleKokoroModelBridge, "EcclesiaKokoroModel")
             addJavascriptInterface(bibleKokoroTtsBridge, "EcclesiaKokoroTts")
+            addJavascriptInterface(ecclesiaDocumentsBridge, "EcclesiaDocuments")
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(
                     view: WebView?,
@@ -794,6 +901,7 @@ class MainActivity : ComponentActivity() {
         bibleNeuralModelBridge?.shutdown()
         bibleKokoroModelBridge?.shutdown()
         bibleKokoroTtsBridge?.shutdown()
+        ecclesiaDocumentsBridge.shutdown()
         webView?.apply {
             stopLoading()
             removeJavascriptInterface("EcclesiaNative")
@@ -802,6 +910,7 @@ class MainActivity : ComponentActivity() {
             removeJavascriptInterface("EcclesiaNeuralModel")
             removeJavascriptInterface("EcclesiaKokoroModel")
             removeJavascriptInterface("EcclesiaKokoroTts")
+            removeJavascriptInterface("EcclesiaDocuments")
             destroy()
         }
         webView = null
