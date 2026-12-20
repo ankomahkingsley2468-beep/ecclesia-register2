@@ -115,7 +115,7 @@ class BibleKokoroModelBridge(
                 }
             }
             if (pauseRequested) throw java.io.InterruptedIOException("Kokoro extraction paused.")
-            val required = listOf("model.onnx", "voices.bin", "tokens.txt", "lexicon-us-en.txt", "espeak-ng-data")
+            val required = listOf("model.onnx", "voices.bin", "tokens.txt", "lexicon-us-en.txt", "lexicon-gb-en.txt", "espeak-ng-data")
             required.forEach { if (!File(staging, it).exists()) throw IllegalStateException("Kokoro package is missing $it.") }
             if (modelDir.exists() && !modelDir.deleteRecursively()) throw IllegalStateException("Could not replace the previous Kokoro model.")
             if (!staging.renameTo(modelDir)) throw IllegalStateException("Could not activate the verified Kokoro model.")
