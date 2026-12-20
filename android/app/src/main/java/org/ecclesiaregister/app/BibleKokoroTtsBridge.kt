@@ -38,13 +38,13 @@ class BibleKokoroTtsBridge(
             engine?.let { return it }
             check(File(modelDir, "model.onnx").isFile && File(modelDir, "voices.bin").isFile &&
                 File(modelDir, "tokens.txt").isFile && File(modelDir, "lexicon-us-en.txt").isFile &&
-                File(modelDir, "espeak-ng-data").isDirectory) { "Download the Kokoro AI voice model first." }
+                File(modelDir, "lexicon-gb-en.txt").isFile && File(modelDir, "espeak-ng-data").isDirectory) { "Download the Kokoro AI voice model first." }
             val kokoro = OfflineTtsKokoroModelConfig(
                 model = File(modelDir, "model.onnx").absolutePath,
                 voices = File(modelDir, "voices.bin").absolutePath,
                 tokens = File(modelDir, "tokens.txt").absolutePath,
                 dataDir = File(modelDir, "espeak-ng-data").absolutePath,
-                lexicon = File(modelDir, "lexicon-us-en.txt").absolutePath,
+                lexicon = File(modelDir, if (voice.id == "bf_emma") "lexicon-gb-en.txt" else "lexicon-us-en.txt").absolutePath,
                 lang = "eng"
             )
             val config = OfflineTtsConfig(
