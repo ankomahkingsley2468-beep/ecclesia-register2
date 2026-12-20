@@ -186,6 +186,7 @@ export default function App() {
   const [pendingQueue, setPendingQueue] = useState<SyncQueueItem[]>([]);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [syncNotice, setSyncNotice] = useState<string>('');
+  const [authNotice, setAuthNotice] = useState<string>('');
   const sessionBootstrapRef = useRef(false);
 
   useEffect(() => {
@@ -428,6 +429,7 @@ export default function App() {
   }, [currentUser, isOffline, loadWorkspace]);
 
   const handleAuthenticated = async (token: string, user: UserAccount, church: Church | null) => {
+    setAuthNotice('');
     setAuthToken(token);
     saveNativeSession(token, user, church?.name || '');
     setCurrentUser(user);
@@ -956,10 +958,13 @@ export default function App() {
 
   if (!currentUser) {
     return (
-      <AuthOnboardingView
-        onAuthenticated={handleAuthenticated}
-        onOpenDownloadPage={() => setShowDownloadPage(true)}
-      />
+      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 p-4">
+        {authNotice && <div role="alert" className="mx-auto mb-4 max-w-xl rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">{authNotice}</div>}
+        <AuthOnboardingView
+          onAuthenticated={handleAuthenticated}
+          onOpenDownloadPage={() => setShowDownloadPage(true)}
+        />
+      </div>
     );
   }
 
@@ -1653,6 +1658,7 @@ export default function App() {
                       if (error instanceof ApiHttpError && error.status === 401) {
                         // A rejected session cannot be refreshed safely without credentials.
                         // Preserve the offline cache and queued records while returning to sign-in.
+                        setAuthNotice('Your session expired. Sign in again to save the church logo. Your locally saved records have been preserved.');
                         setAuthToken(null);
                         clearNativeSession();
                         setCurrentUser(null);
