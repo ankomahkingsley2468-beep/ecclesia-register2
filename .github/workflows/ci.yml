@@ -2,7 +2,7 @@ name: Ecclesia Register CI
 
 on:
   push:
-    branches: [main, master, 'fix/android-live-transcription-model-downloads-20261215', 'repair/all-reported-issues-20261215', 'feature/offline-bible-experience-20261217']
+    branches: [main, master, 'fix/android-live-transcription-model-downloads-20261215', 'repair/all-reported-issues-20261215', 'feature/offline-bible-experience-20261217', 'feature/spec-kit-ai-bible-narration']
   pull_request:
   workflow_dispatch:
 
@@ -172,3 +172,20 @@ jobs:
             build/third_party/sherpa-onnx-v1.13.8-NOTICE.txt
           if-no-files-found: warn
           retention-days: 7
+
+  kitten-nano-v0_8-int8-model-audit:
+    if: github.ref == 'refs/heads/feature/spec-kit-ai-bible-narration' || github.head_ref == 'feature/spec-kit-ai-bible-narration'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and audit Kitten Nano 0.8 INT8 archive
+        run: bash scripts/audit-kitten-nano-v0_8-int8.sh build/model-audit/kitten-nano-en-v0_8-int8
+      - name: Preserve model metadata and licence notices (not model weights)
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kitten-nano-v0_8-int8-model-audit
+          path: build/model-audit/kitten-nano-en-v0_8-int8/
+          if-no-files-found: error
+          retention-days: 14
