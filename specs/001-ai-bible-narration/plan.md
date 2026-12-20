@@ -1,6 +1,6 @@
 # Implementation Plan: AI Bible Narration
 
-**Status:** Updated after source audit and official model/runtime research. KittenTTS Nano 0.8 INT8 is the first mobile-size prototype candidate; Kokoro v0.19 is the quality comparison. Neither is approved for production packaging yet.
+**Status:** Existing routing/fallback foundation is implemented. Kokoro 82M is now the selected five-voice quality candidate. Its Android integration is not yet implemented; the compatibility spike must pass before any voice is advertised as usable.
 
 ## 1. Existing-System Findings
 
@@ -9,66 +9,85 @@
 - Existing Android model manager supports private app storage, explicit mobile-data choice, resumable partial downloads, SHA-256 verification, activation, and deletion.
 - Existing native model bridge controls model install/status and Android media-session service.
 - Existing device TTS bridge uses Android TextToSpeech with Locale.US.
-- Android build links Sherpa-ONNX AAR v1.13.8. The pinned upstream C API header contains Kokoro, Kitten, and Supertonic TTS configuration structures. Current Ecclesia narration bridge does not yet invoke Sherpa inference.
+- Android build links Sherpa-ONNX AAR v1.13.8, but the inspected live narration bridge does not yet invoke Sherpa inference.
 - Android baseline: minSdk 24, targetSdk 35, app ID `org.ecclesiaregister.app`, ABI splits arm64-v8a/armeabi-v7a/x86_64.
 
-## 2. Provisional Architecture
+## 2. Selected Model and Voice Set
 
-1. **Narrator catalogue:** versioned metadata for each approved model/voice: ID, display label, gender presentation where appropriate, language/accent, model version, source, licence, checksum, download size, runtime, and device requirements.
-2. **Narration adapter interface:** stable app-facing interface for availability, install state, preview, synthesis, stop, and cleanup. Keep device TTS, current TinyVoca, and future Sherpa-ONNX behind explicit adapters.
-3. **Model asset manager:** generalize existing verified manager for multi-file manifests; download to temporary storage, verify checksum, validate all required files, atomically activate, report actual progress, and delete safely.
-4. **Sherpa-ONNX prototype:** first integrate Kitten Nano 0.8 INT8 (about 25 MB, eight voices) using the pinned AAR; compare Kokoro v0.19 (11 voices, much larger official package) if target storage/performance permits.
-5. **Playback coordinator:** serialize verse/chunk requests, handle pause/resume/stop, audio focus, app lifecycle, and safe fallback.
-6. **Personal voice profile manager:** separate opt-in own-voice workflow. Local-only processing and storage by default; no upload of audio/embeddings.
-7. **Bible UI:** preserve existing controls and add only validated narrator choices/download/profile management.
+**Selected candidate:** Kokoro 82M, packaged by LiteRT Community for MediaPipe Text-to-Speech.
 
-## 3. Model Evaluation Gate
+Five English presets:
+- Heart — `af_heart` (American English)
+- Bella — `af_bella` (American English)
+- Nicole — `af_nicole` (American English)
+- Fenrir — `am_fenrir` (American English)
+- Emma — `bf_emma` (British English)
 
-- **Kitten Nano 0.8 INT8:** first mobile-size prototype; 25 MB, eight male/female voices, Apache-2.0 model card; verify exact asset terms and output quality.
-- **Kokoro v0.19:** quality comparison; Apache-2.0 model card, 11 English speakers, but official FP32 model is about 330 MB plus phonemizer assets.
-- **Supertonic 3:** multilingual comparison; 31 languages/10 speakers, but upstream repository is archived and model terms are OpenRAIL.
-- **Piper:** per-voice model card and dataset provenance required; engine is GPL-3.0-or-later.
-- **MeloTTS:** MIT and English accent variants; no confirmed first-party Android Kotlin runtime path.
-- **OpenVoice:** separate own-voice research only; no validated Android local runtime.
-- **F5-TTS:** official pretrained weights CC-BY-NC; excluded from general app distribution.
-- Keep TinyVoca as the existing compact neural option during comparison. Device TTS remains permanent no-download fallback.
+The model package is a single approximately 295 MB file containing all voices and supported language front ends. This is one model download, not five separate downloads. The upstream model card states Apache-2.0 for the package. Keep attribution and notices, and recheck transitive runtime terms before distribution.
 
-## 4. Delivery Slices
+The package documents English plus Spanish, French, Italian, Brazilian Portuguese, Hindi, Mandarin, and Japanese. It does not document Akan/Twi; do not claim Twi support.
 
-### Slice A — Repository audit and evidence (completed as desk research)
-- Trace current Bible Listen through UI, Web Worker, Kotlin bridge, model manager, path handler, and media service.
-- Identify current model files, runtime, download source, checksums, and tests.
-- Record Android baseline and inspect Sherpa AAR availability.
-- Review candidate code, model, and voice licences and Android runtime evidence.
-- Physical-device benchmarks and final model selection remain open.
+## 3. Android Compatibility Constraint
+
+The upstream MediaPipe Android Kotlin example specifies API 26+ and arm64-v8a. Ecclesia Register must preserve minSdk 24 and all current ABI splits. Directly adding that native Android task as-is is not approved because it risks excluding API 24/25 devices and non-ARM64 APKs.
+
+The upstream model documentation also provides a Web/JavaScript MediaPipe Tasks Audio route. First test a locally bundled WebAssembly/runtime route inside the existing Android WebView, with the model stored privately and served only through the trusted local origin. This is an experiment, not yet a proven architecture.
+
+If the Web route fails offline, performance, memory, lifecycle, or audio quality gates, evaluate a Sherpa-ONNX-compatible Kokoro export/runtime or another supported adapter. Do not use `tools:overrideLibrary`, silently raise minSdk, or remove existing ABIs to force integration.
+
+## 4. Provisional Architecture
+
+1. Keep the platform-neutral narrator resolver and explicit device-TTS fallback.
+2. Implement a Kokoro model manifest with pinned URL, exact byte count, SHA-256, required-file/format validation, and Apache-2.0 notices.
+3. Reuse or safely extend the app-private model manager for resumable, verified download, atomic activation, progress, pause/retry, and deletion.
+4. Prototype the documented MediaPipe Web/JavaScript TTS route using locally bundled runtime assets and an app-private model path.
+5. Implement the five voice IDs as actual per-utterance synthesis options; do not use placeholder labels or mark voices ready before runtime checks pass.
+6. Serialize audio synthesis/playback and support stop/cancel, pause/resume, verse transitions, audio focus, and Android lifecycle.
+7. Keep existing TinyVoca and device TTS paths intact until Kokoro passes regression and device tests.
+
+## 5. Model and Device Quality Gates
+
+- Verify the exact model file, immutable revision, SHA-256, file size, and all code/model/runtime notices.
+- Confirm model download and inference work with no network after installation.
+- Benchmark initialization time, real-time factor, memory, storage, thermal behavior, and battery use on representative Android hardware, including the user's target phone when available.
+- Compare the same Bible passage in all five voices for intelligibility, prosody, pronunciation, and meaningful voice distinction.
+- Test low-memory handling and ensure the app falls back cleanly rather than crashing.
+- Do not describe the voices as human-quality until listening review supports that claim.
+
+## 6. Delivery Slices
+
+### Slice A — Repository audit and candidate research
+- Existing reader, bridges, model manager, Android baseline, and Sherpa dependency inspected.
+- Kokoro 82M selected as the five-voice quality candidate.
+- Native MediaPipe Android compatibility conflict documented.
+- Web/WASM compatibility spike remains open.
 
 ### Slice B — Stable narrator abstraction and fallback
-- Define adapter contracts and test default selection/fallback before introducing another model.
-- Keep existing TinyVoca and device TTS routes working.
-- No model-specific UI should be advertised until the model can actually install and play.
+- Resolver, catalogue foundation, and focused fallback tests exist.
+- Device TTS remains default and no-download fallback.
+- Existing TinyVoca route remains protected during evaluation.
 
-### Slice C — Downloadable narrator catalogue
-- Prototype Kitten Nano 0.8 INT8 through Sherpa-ONNX.
-- Compare Kokoro if device storage/performance permits.
-- Add only model/voice entries passing licence, device, and pronunciation gates.
-- Implement verified multi-file downloads, progress, interruption recovery, activation, deletion, and offline checks.
-- Test on physical ARM64 Android hardware.
+### Slice C — Kokoro compatibility and downloadable voices
+- Prove a locally bundled Web/WASM runtime works in Android WebView, or select a compatible alternate runtime.
+- Pin and audit the model package.
+- Implement real download, verification, activation, selection, synthesis, and playback.
+- Test all five voice IDs and airplane-mode operation.
 
-### Slice D — Voice profile feasibility and privacy
-- Evaluate OpenVoice or another compatible own-voice approach for fully local operation.
-- Prototype only with explicit user consent; no cloud upload by default.
-- Implement profile creation, preview, selection, and deletion only after feasibility and privacy checks pass.
-- If on-device support is not feasible, report the limitation rather than silently using a cloud service.
+### Slice D — Personal voice profile
+- Separate consent, privacy, licensing, and local feasibility review.
+- Do not start implementation until the on-device feasibility gate passes.
 
-### Slice E — Quality assurance and convergence
+### Slice E — Regression and convergence
 - Regression-test Bible reading, notes, bookmarks, translations, and existing narration.
 - Test airplane mode, corrupt/partial downloads, low storage, interruptions, audio focus, lifecycle, and deletion.
-- Run repository tests, type checks, and Android build; fix and rerun failures.
+- Run repository tests, type checks, and Android builds; fix and rerun failures.
 - Perform physical-device audio review and record manual versus automated checks.
 - Run Spec Kit analyze/converge and close remaining gaps.
 
-## 5. Release Boundaries
+## 7. Release Boundaries
 
 - Work only on `feature/spec-kit-ai-bible-narration`.
-- Do not merge to `main`, deploy, publish a public release, or distribute a signed release APK without explicit approval.
+- Do not merge to `main`, deploy, publish a public release, or distribute a signed release APK without explicit user approval.
 - CI success does not replace physical-device audio testing.
+
+See `kokoro-integration-decision.md` for the detailed model/compatibility decision and acceptance gates.
