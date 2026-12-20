@@ -47,6 +47,11 @@ class BibleKokoroModelBridge(
             pauseRequested = false
             notify("installing", 0L, BibleKokoroModelCatalog.ARCHIVE_BYTES, null)
             try {
+                val freeBeforeDownload = StatFs(appContext.filesDir.absolutePath).availableBytes
+                val requiredBeforeDownload = BibleKokoroModelCatalog.ARCHIVE_BYTES + 780L * 1024L * 1024L
+                if (freeBeforeDownload < requiredBeforeDownload) {
+                    throw IllegalStateException("At least 1.1 GB of free storage is required for the download and safe model installation.")
+                }
                 manager.install(BibleKokoroModelCatalog.spec, allowMobileData) { downloaded, total ->
                     notify("progress", downloaded, total, null)
                 }
