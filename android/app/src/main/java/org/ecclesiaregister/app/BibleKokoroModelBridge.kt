@@ -39,6 +39,7 @@ class BibleKokoroModelBridge(
             File(modelDir, "voices.bin").let { it.isFile && it.length() > 1_000_000L } &&
             File(modelDir, "tokens.txt").isFile &&
             File(modelDir, "lexicon-us-en.txt").isFile &&
+            File(modelDir, "lexicon-gb-en.txt").isFile &&
             File(modelDir, "espeak-ng-data").isDirectory
 
     @JavascriptInterface
