@@ -44,7 +44,7 @@ class BibleKokoroTtsBridge(
                 voices = File(modelDir, "voices.bin").absolutePath,
                 tokens = File(modelDir, "tokens.txt").absolutePath,
                 dataDir = File(modelDir, "espeak-ng-data").absolutePath,
-                lexicon = File(modelDir, if (voiceId == "bf_emma") "lexicon-gb-en.txt" else "lexicon-us-en.txt").absolutePath,
+                lexicon = File(modelDir, "lexicon-us-en.txt").absolutePath,
                 lang = "eng"
             )
             val config = OfflineTtsConfig(
