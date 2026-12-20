@@ -20,7 +20,26 @@ For each bounded feature, follow the full quality-gated workflow:
 8. `/speckit-implement` — implement approved tasks and update task status.
 9. `/speckit-converge` — identify remaining gaps; repeat implement/converge until complete.
 
-Do not skip compatibility, privacy, licensing, or test gates for convenience.
+Do not skip compatibility, privacy, licensing, signing, or test gates for convenience.
+
+## Mandatory change-scope discipline
+
+- Before implementation, restate internally the exact user-authorized change and inspect the current implementation.
+- Make only the minimum changes necessary to complete that request. Do not make opportunistic refactors, redesigns, cleanup, dependency upgrades, or unrelated fixes.
+- Preserve every existing feature, screen, record, workflow, identifier, and configuration unless the user explicitly authorizes a change.
+- Review the final diff file-by-file. Revert every unrelated modification before committing.
+- If an adjacent issue is discovered, document it separately; do not silently expand scope.
+
+## Permanent Android signing — mandatory for every APK update
+
+- Ecclesia Register has an existing user-established permanent release keystore. Treat it as a fixed project asset and preserve its signing identity.
+- Always use the existing GitHub Actions secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` for distributable Android update APKs.
+- Never generate or substitute a keystore, never sign an update with the Android debug key, and never change the application ID or signing configuration to bypass an install conflict.
+- An APK intended to update the user's installed app must be a `release` build signed by that permanent key. Debug APKs may be used only for explicitly labelled internal diagnostics and must not be handed over as the update APK.
+- Fail closed if the existing key/secrets are missing or invalid. Do not fall back to debug signing.
+- Verify the built APK using `apksigner verify --print-certs`; compare the SHA-256 signer fingerprint with the established permanent release certificate / trusted previous release before calling it upgrade-compatible.
+- For “App not installed” / “Package conflicts” errors, diagnose signer fingerprint, package ID, version code, and APK variant first. Never recommend uninstalling the user's existing app or deleting its data as the routine fix.
+- Keep key material and passwords out of Git, artifacts, and logs; clean temporary decoded files in CI.
 
 ## CLI bootstrap for a local clone
 
