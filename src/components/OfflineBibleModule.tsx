@@ -21,6 +21,9 @@ type NeuralModelStateEvent = {
   message?: string;
 };
 
+type KokoroModelApi = { status: () => string; install: (allowMobileData: boolean) => void; pause: () => void; delete: () => void };
+type KokoroTtsApi = { speak: (text: string, utteranceId: string, rate: number, voiceId: string) => void; stop: () => void };
+
 interface OfflineBibleModuleProps {
   userId: string;
   churchId: string;
@@ -119,11 +122,14 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
   const [neuralModelProgress, setNeuralModelProgress] = useState({ downloadedBytes: 0, totalBytes: 7988384 });
   const [allowMobileModelData, setAllowMobileModelData] = useState(false);
   const [neuralVoice, setNeuralVoice] = useState<'F2' | 'M2'>('M2');
-  const [selectedNarratorId, setSelectedNarratorId] = useState<'device-default' | 'tiny-voca-en-q8-js-v1'>(() => {
+  const [kokoroInstalled, setKokoroInstalled] = useState(false);
+  const [kokoroBusy, setKokoroBusy] = useState(false);
+  const [kokoroProgress, setKokoroProgress] = useState({ downloadedBytes: 0, totalBytes: 349886476 });
+  const [kokoroVoiceId, setKokoroVoiceId] = useState('af_heart');
+  const [selectedNarratorId, setSelectedNarratorId] = useState<'device-default' | 'tiny-voca-en-q8-js-v1' | 'kokoro-five-voices'>(() => {
     try {
-      return localStorage.getItem('ecclesia_bible_narrator') === 'tiny-voca-en-q8-js-v1'
-        ? 'tiny-voca-en-q8-js-v1'
-        : 'device-default';
+      const saved = localStorage.getItem('ecclesia_bible_narrator');
+      return saved === 'tiny-voca-en-q8-js-v1' || saved === 'kokoro-five-voices' ? saved : 'device-default';
     } catch {
       return 'device-default';
     }
@@ -132,7 +138,43 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
   const neuralAudioContextRef = useRef<AudioContext | null>(null);
   const neuralAudioSourceRef = useRef<AudioBufferSourceNode | null>(null);
   const neuralRunIdRef = useRef(0);
-  const narrationEngineRef = useRef<'neural' | 'system' | null>(null);
+  const narrationEngineRef = useRef<'neural' | 'system' | 'kokoro' | null>(null);
+
+  useEffect(() => {
+    const api = (window as Window & { EcclesiaKokoroModel?: KokoroModelApi }).EcclesiaKokoroModel;
+    if (!api) return;
+    try {
+      const status = JSON.parse(api.status()) as { installed?: boolean };
+      setKokoroInstalled(status.installed === true);
+    } catch {
+      setKokoroInstalled(false);
+    }
+    const handleState = (event: Event) => {
+      const detail = (event as CustomEvent<NeuralModelStateEvent>).detail;
+      if (!detail) return;
+      if (typeof detail.downloadedBytes === 'number' && typeof detail.totalBytes === 'number') {
+        setKokoroProgress({ downloadedBytes: detail.downloadedBytes, totalBytes: detail.totalBytes });
+      }
+      if (detail.state === 'installing' || detail.state === 'progress') setKokoroBusy(true);
+      if (detail.state === 'installed') {
+        setKokoroBusy(false);
+        setKokoroInstalled(true);
+        setFeedback('Five Kokoro AI Bible voices are installed and ready for offline use.');
+      } else if (detail.state === 'deleted') {
+        setKokoroBusy(false);
+        setKokoroInstalled(false);
+        setFeedback('Kokoro AI voices removed from this device.');
+      } else if (detail.state === 'paused') {
+        setKokoroBusy(false);
+        setFeedback('Kokoro voice download paused. Select Download to resume.');
+      } else if (detail.state === 'error') {
+        setKokoroBusy(false);
+        setFeedback(detail.message || 'Kokoro voice installation failed.');
+      }
+    };
+    window.addEventListener('ecclesia-kokoro-model-state', handleState);
+    return () => window.removeEventListener('ecclesia-kokoro-model-state', handleState);
+  }, []);
 
   useEffect(() => {
     const api = (window as Window & { EcclesiaNeuralModel?: NeuralModelApi }).EcclesiaNeuralModel;
@@ -240,6 +282,43 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
   };
 
   useEffect(() => {
+    const handleKokoroState = (event: Event) => {
+      const detail = (event as CustomEvent<{ state?: string; utteranceId?: string; message?: string }>).detail;
+      if (!detail) return;
+      const index = Number(detail.utteranceId);
+      if (detail.state === 'started') {
+        if (Number.isInteger(index) && index >= 0) {
+          setNarratingVerse(index + 1);
+          (window as Window & { EcclesiaNeuralModel?: NeuralModelApi }).EcclesiaNeuralModel?.updatePlayback(index, true);
+        }
+        setIsNarrating(true);
+      } else if (detail.state === 'done') {
+        const nextIndex = index + 1;
+        if (narrationEngineRef.current === 'kokoro' && !isNarrationPaused && nextIndex < activeChapter.verses.length) {
+          const api = (window as Window & { EcclesiaKokoroTts?: KokoroTtsApi }).EcclesiaKokoroTts;
+          api?.speak(activeChapter.verses[nextIndex].text, String(nextIndex), narrationRate, kokoroVoiceId);
+        } else if (nextIndex >= activeChapter.verses.length) {
+          setIsNarrating(false);
+          setIsNarrationPaused(false);
+          setNarratingVerse(null);
+          (window as Window & { EcclesiaNeuralModel?: NeuralModelApi }).EcclesiaNeuralModel?.stopPlayback();
+          narrationEngineRef.current = null;
+          setFeedback('Finished reading this chapter with the Kokoro offline AI narrator.');
+        }
+      } else if (detail.state === 'error') {
+        const native = (window as Window & { EcclesiaTts?: { speak: (text: string, utteranceId: string, rate: number) => void } }).EcclesiaTts;
+        const fallbackIndex = Number.isInteger(index) && index >= 0 ? index : Math.max(0, (narratingVerse || 1) - 1);
+        narrationEngineRef.current = 'system';
+        setFeedback(`Kokoro narration failed. Switched to the installed device voice. ${detail.message || ''}`);
+        if (native && activeChapter.verses[fallbackIndex]) native.speak(activeChapter.verses[fallbackIndex].text, String(fallbackIndex), narrationRate);
+        else { setIsNarrating(false); setNarratingVerse(null); }
+      }
+    };
+    window.addEventListener('ecclesia-kokoro-tts-state', handleKokoroState);
+    return () => window.removeEventListener('ecclesia-kokoro-tts-state', handleKokoroState);
+  }, [activeChapter, isNarrationPaused, narrationRate, kokoroVoiceId]);
+
+  useEffect(() => {
     const handleNarrationState = (event: Event) => {
       const detail = (event as CustomEvent<{ state?: string; utteranceId?: string; message?: string }>).detail;
       if (!detail) return;
@@ -291,6 +370,15 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
       setIsNarrationPaused(false);
       return;
     }
+    if (narrationEngineRef.current === 'kokoro') {
+      const kokoro = (window as Window & { EcclesiaKokoroTts?: KokoroTtsApi }).EcclesiaKokoroTts;
+      kokoro?.stop();
+      kokoro?.speak(activeChapter.verses[target].text, String(target), narrationRate, kokoroVoiceId);
+      setNarratingVerse(target + 1);
+      setIsNarrating(true);
+      setIsNarrationPaused(false);
+      return;
+    }
     const nativeTts = (window as Window & { EcclesiaTts?: { speak: (text: string, utteranceId: string, rate: number) => void; stop: () => void } }).EcclesiaTts;
     if (nativeTts) {
       nativeTts.stop();
@@ -329,9 +417,10 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
     // The Android media service is only needed for neural playback. Starting or
     // stopping it for ordinary device TTS can trigger Android foreground-service
     // restrictions and should never be required to read a chapter.
-    if (stopMediaSession && previousEngine === 'neural') {
+    if (stopMediaSession && (previousEngine === 'neural' || previousEngine === 'kokoro')) {
       (window as Window & { EcclesiaNeuralModel?: NeuralModelApi }).EcclesiaNeuralModel?.stopPlayback();
     }
+    (window as Window & { EcclesiaKokoroTts?: KokoroTtsApi }).EcclesiaKokoroTts?.stop();
     const nativeTts = (window as Window & { EcclesiaTts?: { stop: () => void } }).EcclesiaTts;
     nativeTts?.stop();
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
@@ -346,6 +435,21 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
     const nativeTts = (window as Window & { EcclesiaTts?: { speak: (text: string, utteranceId: string, rate: number) => void } }).EcclesiaTts;
     const browserTtsAvailable = 'speechSynthesis' in window;
     const isEnglishText = !/twi|akan/i.test(primaryTrans.language) && primaryTrans.id !== 'TWI_ASANTE';
+    if (isEnglishText && selectedNarratorId === 'kokoro-five-voices') {
+      const modelApi = (window as Window & { EcclesiaKokoroModel?: KokoroModelApi }).EcclesiaKokoroModel;
+      const kokoroApi = (window as Window & { EcclesiaKokoroTts?: KokoroTtsApi }).EcclesiaKokoroTts;
+      if (kokoroInstalled && modelApi && kokoroApi && activeChapter.verses.length > 0) {
+        narrationEngineRef.current = 'kokoro';
+        setIsNarrating(true);
+        setIsNarrationPaused(false);
+        setNarratingVerse(1);
+        (window as Window & { EcclesiaNeuralModel?: NeuralModelApi }).EcclesiaNeuralModel?.startPlayback(`${activeBook.name} ${activeChapter.chapter}`, activeChapter.verses.length);
+        kokoroApi.speak(activeChapter.verses[0].text, '0', narrationRate, kokoroVoiceId);
+        setFeedback('Reading with the selected Kokoro AI narrator. This voice works offline.');
+        return;
+      }
+      setFeedback('Download the Kokoro AI voice pack first. The device voice will be used until installation is complete.');
+    }
     const narrationResolution = isEnglishText
       ? resolveBibleNarrator({
           requestedId: selectedNarratorId,
@@ -513,6 +617,12 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
 
   const pauseChapterNarration = () => {
     setIsNarrationPaused(true);
+    if (narrationEngineRef.current === 'kokoro') {
+      (window as Window & { EcclesiaKokoroTts?: KokoroTtsApi }).EcclesiaKokoroTts?.stop();
+      (window as Window & { EcclesiaNeuralModel?: NeuralModelApi }).EcclesiaNeuralModel?.updatePlayback(Math.max(0, (narratingVerse || 1) - 1), false);
+      setIsNarrating(false);
+      return;
+    }
     if (narrationEngineRef.current === 'neural' && neuralAudioContextRef.current) {
       void neuralAudioContextRef.current.suspend();
       (window as Window & { EcclesiaNeuralModel?: NeuralModelApi }).EcclesiaNeuralModel?.updatePlayback(Math.max(0, (narratingVerse || 1) - 1), false);
@@ -526,6 +636,16 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
   };
 
   const resumeChapterNarration = () => {
+    if (narrationEngineRef.current === 'kokoro') {
+      const index = Math.max(0, (narratingVerse || 1) - 1);
+      const verse = activeChapter.verses[index];
+      if (verse) {
+        (window as Window & { EcclesiaKokoroTts?: KokoroTtsApi }).EcclesiaKokoroTts?.speak(verse.text, String(index), narrationRate, kokoroVoiceId);
+        setIsNarrationPaused(false);
+        setIsNarrating(true);
+      }
+      return;
+    }
     if (narrationEngineRef.current === 'neural' && neuralAudioContextRef.current) {
       void neuralAudioContextRef.current.resume();
       setIsNarrationPaused(false);
@@ -643,6 +763,53 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
         </div>
       )}
 
+      <section className="rounded-xl border border-violet-200 dark:border-violet-900 bg-white dark:bg-slate-900 p-4 space-y-3 text-xs" aria-label="Five offline Kokoro AI Bible voices">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100">Five AI Bible Narrator Voices</h3>
+            <p className="text-slate-500 dark:text-slate-400">One-time 350 MB download · five distinct English voices · works offline after installation. Twi continues to use the device voice.</p>
+          </div>
+          <span className={kokoroInstalled ? 'text-emerald-700 dark:text-emerald-300 font-semibold' : 'text-slate-500'}>
+            {kokoroInstalled ? 'Installed · offline ready' : 'Not installed'}
+          </span>
+        </div>
+        {kokoroBusy && (
+          <div className="space-y-1">
+            <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+              <div className="h-full bg-violet-600" style={{ width: `${Math.min(100, kokoroProgress.downloadedBytes / Math.max(1, kokoroProgress.totalBytes) * 100)}%` }} />
+            </div>
+            <p className="text-slate-500">{(kokoroProgress.downloadedBytes / 1048576).toFixed(1)} / {(kokoroProgress.totalBytes / 1048576).toFixed(1)} MB</p>
+          </div>
+        )}
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="inline-flex items-center gap-2 text-slate-600 dark:text-slate-300">
+            AI voice
+            <select value={kokoroVoiceId} onChange={(event) => setKokoroVoiceId(event.target.value)} className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1" aria-label="Select Kokoro AI Bible voice">
+              <option value="af_heart">Heart · Female</option>
+              <option value="af_bella">Bella · Female</option>
+              <option value="af_nicole">Nicole · Female</option>
+              <option value="am_fenrir">Fenrir · Male</option>
+              <option value="bf_emma">Emma · Female</option>
+            </select>
+          </label>
+          {kokoroInstalled ? (
+            <button type="button" onClick={() => (window as Window & { EcclesiaKokoroModel?: KokoroModelApi }).EcclesiaKokoroModel?.delete()} className="rounded-lg border border-rose-300 px-3 py-2 font-semibold text-rose-700 dark:text-rose-300">Remove AI voice pack</button>
+          ) : kokoroBusy ? (
+            <button type="button" onClick={() => (window as Window & { EcclesiaKokoroModel?: KokoroModelApi }).EcclesiaKokoroModel?.pause()} className="rounded-lg border border-amber-300 px-3 py-2 font-semibold text-amber-700 dark:text-amber-300">Pause download</button>
+          ) : (
+            <button type="button" onClick={() => {
+              const api = (window as Window & { EcclesiaKokoroModel?: KokoroModelApi }).EcclesiaKokoroModel;
+              if (api) api.install(allowMobileModelData);
+              else setFeedback('The Kokoro AI voice pack can be installed from the Android app. Device voice remains available.');
+            }} className="rounded-lg border border-violet-500 px-3 py-2 font-semibold text-violet-800 dark:text-violet-200">Download five AI voices (Wi-Fi)</button>
+          )}
+          <label className="inline-flex items-center gap-2 text-slate-600 dark:text-slate-300">
+            <input type="checkbox" checked={allowMobileModelData} onChange={(event) => setAllowMobileModelData(event.target.checked)} />
+            Allow mobile-data download
+          </label>
+        </div>
+      </section>
+
       <section className="rounded-xl border border-cyan-200 dark:border-cyan-900 bg-white dark:bg-slate-900 p-4 space-y-3 text-xs" aria-label="Offline neural narrator model">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -667,7 +834,7 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
             <select
               value={selectedNarratorId}
               onChange={(event) => {
-                const next = event.target.value === 'tiny-voca-en-q8-js-v1' ? 'tiny-voca-en-q8-js-v1' : 'device-default';
+                const next = event.target.value === 'tiny-voca-en-q8-js-v1' || event.target.value === 'kokoro-five-voices' ? event.target.value : 'device-default';
                 setSelectedNarratorId(next);
                 try { localStorage.setItem('ecclesia_bible_narrator', next); } catch { /* storage may be unavailable */ }
                 if (next === 'tiny-voca-en-q8-js-v1' && !neuralModelInstalled) {
@@ -679,6 +846,7 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
             >
               <option value="device-default">Device voice · default</option>
               <option value="tiny-voca-en-q8-js-v1">TinyVoca AI · English only</option>
+              <option value="kokoro-five-voices">Kokoro AI · five English voices</option>
             </select>
           </label>
           {neuralModelInstalled ? (
