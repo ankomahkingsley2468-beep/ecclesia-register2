@@ -99,7 +99,7 @@ class BibleKokoroTtsBridge(
                         var offset = 0
                         while (offset < samples.size && !cancelled.get()) {
                             val written = playbackTrack.write(samples, offset * Float.SIZE_BYTES, samples.size - offset, AudioTrack.WRITE_BLOCKING)
-                            if (written < 0) throw IllegalStateException("Kokoro audio output failed ($written).")
+                            if (written <= 0) throw IllegalStateException("Kokoro audio output stopped unexpectedly ($written).")
                             offset += written
                         }
                         if (cancelled.get()) 0 else 1
