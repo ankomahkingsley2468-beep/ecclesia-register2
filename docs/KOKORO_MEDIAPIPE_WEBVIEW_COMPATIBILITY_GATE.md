@@ -64,3 +64,43 @@ Commit: `67324aaa3968fa6a5254fff0728409d66384a383`
 The run produced artifact `ecclesia-debug-apks-by-architecture` (120,961,710 bytes), expiring 27 December 2026. It is an unsigned debug artifact, not a release APK.
 
 No merge to `main`, production deployment, or signed release publication is authorized by this report.
+
+
+## Follow-up inspection — 20 December 2026
+
+A source inspection of the current branch found useful WebView infrastructure already present:
+
+- `MainActivity.kt` creates a `WebViewAssetLoader` for the trusted `https://appassets.androidplatform.net` origin.
+- It registers `/models/` with `BibleNeuralModelPathHandler`, and exposes the existing `EcclesiaNeuralModel` JavaScript bridge.
+- WebView file/content access is disabled, mixed content is blocked, and navigation is restricted to the local app origin or external browser hand-off.
+- However, `BibleNeuralModelPathHandler` currently accepts only the exact TinyVoca filename and obtains the file through `BibleNeuralModelCatalog.spec`. It is not a generic multi-model route. Do not change it until the Kokoro manifest and model access pattern are proven.
+
+The current CI workflow has no Android emulator/instrumentation job. Its Android job compiles the APK and inspects the three ABI outputs; it does not launch the app or exercise WebView JavaScript/WASM. A green build therefore remains compile evidence only.
+
+### Updated upstream model/runtime notes
+
+- The current npm registry lists `@mediapipe/tasks-audio` 1.5.0 as the latest stable version, published within the last day. Treat 1.5.0 as a candidate to pin and test, not as an already validated Ecclesia dependency.
+- The current Kokoro model card lists 54 voices across nine language/dialect front ends in the model bundle. The five English IDs selected for Ecclesia remain `af_heart`, `af_bella`, `af_nicole`, `am_fenrir`, and `bf_emma`.
+- The CPU/GPU-compatible `kokoro_int8_fp16.litertlm` variant is documented for CPU and WASM CPU use. It is approximately 295 MB on disk and has a documented peak-memory range around 0.7–0.95 GB. This memory requirement is a material mobile-device risk and must be measured before offering the download.
+- The GPU-oriented `kokoro_int8_gpu_fp16.litertlm` variant requires a supported GPU delegate for its intended performance. Do not assume Android WebView WebAssembly can use the native Android GPU delegate.
+- The model card's nine locales still do not include Akan/Twi. Twi must continue to use the existing device voice/fallback.
+
+### Revised next test sequence
+
+1. Pin an exact MediaPipe Tasks Audio package version and bundle its WASM/runtime assets locally; verify no CDN request occurs at runtime.
+2. Use the CPU/WASM-compatible Kokoro bundle as the initial WebView candidate, after its exact immutable revision, byte count, SHA-256, and licence notices are independently verified.
+3. Add an isolated WebView compatibility probe using the existing trusted appassets origin and a dedicated model URL. It must not replace or mutate the TinyVoca route.
+4. Add an Android emulator test job that opens the actual app WebView and verifies local WASM initialization and offline model loading. A browser-only Node test is insufficient.
+5. Only after the emulator gate passes, run five-voice synthesis and distinctness checks, then benchmark on a physical arm64 Android device. The emulator result cannot substitute for physical-device memory/performance testing.
+
+### Latest CI evidence
+
+GitHub Actions run 293, commit `7a6270a072c0ac3eb32bbf36271137e2f1de4614`, completed successfully:
+https://github.com/ankomahkingsley2468-beep/ecclesia-register2/actions/runs/50627096290
+
+- Web/backend lint, build, and tests: passed.
+- Android debug build and ABI inspection: passed.
+- Candidate-specific audit jobs: skipped by branch conditions.
+- No emulator, WebAssembly, Kokoro synthesis, or physical-device test ran.
+
+The artifact is still an unsigned debug build, not a release APK. T013 remains open.
