@@ -146,6 +146,7 @@ class BibleKokoroModelBridge(
     }
 
     fun shutdown() {
+        pauseRequested = true
         manager.pause()
         executor.shutdownNow()
     }
