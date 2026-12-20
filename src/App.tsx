@@ -1644,11 +1644,23 @@ export default function App() {
                   church={church}
                   releases={workspace.releases}
                   onSaveSettings={async (data) => {
-                    const result = await apiRequest<{ church: Church }>('/api/church/settings', { method: 'PUT', body: JSON.stringify(data) });
-                    // The API response confirms persistence. Do not keep the logo editor spinning
-                    // while an unrelated full workspace refresh runs.
-                    setWorkspace((prev) => ({ ...prev, church: result.church }));
-                    void loadWorkspace(currentUser).catch(() => undefined);
+                    try {
+                      const result = await apiRequest<{ church: Church }>('/api/church/settings', { method: 'PUT', body: JSON.stringify(data) });
+                      // Apply the authoritative server response immediately.
+                      setWorkspace((prev) => ({ ...prev, church: result.church }));
+                      void loadWorkspace(currentUser).catch(() => undefined);
+                    } catch (error) {
+                      if (error instanceof ApiHttpError && error.status === 401) {
+                        // A rejected session cannot be refreshed safely without credentials.
+                        // Preserve the offline cache and queued records while returning to sign-in.
+                        setAuthToken(null);
+                        clearNativeSession();
+                        setCurrentUser(null);
+                        setWorkspace(EMPTY_WORKSPACE);
+                        throw new Error('Your session has expired. Please sign in again, then reopen Church Settings and save the logo.');
+                      }
+                      throw error;
+                    }
                   }}
                   onOpenDownloadPage={() => setShowDownloadPage(true)}
                 />
