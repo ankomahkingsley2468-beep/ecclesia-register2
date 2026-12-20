@@ -125,7 +125,18 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
   const [kokoroInstalled, setKokoroInstalled] = useState(false);
   const [kokoroBusy, setKokoroBusy] = useState(false);
   const [kokoroProgress, setKokoroProgress] = useState({ downloadedBytes: 0, totalBytes: 349886476 });
-  const [kokoroVoiceId, setKokoroVoiceId] = useState('af_heart');
+  const [kokoroVoiceId, setKokoroVoiceId] = useState(() => {
+    try {
+      const saved = localStorage.getItem('ecclesia_kokoro_voice');
+      return ['af_heart', 'af_bella', 'af_nicole', 'am_fenrir', 'bf_emma'].includes(saved || '') ? saved as string : 'af_heart';
+    } catch {
+      return 'af_heart';
+    }
+  });
+
+  useEffect(() => {
+    try { localStorage.setItem('ecclesia_kokoro_voice', kokoroVoiceId); } catch { /* storage may be unavailable */ }
+  }, [kokoroVoiceId]);
   const [selectedNarratorId, setSelectedNarratorId] = useState<'device-default' | 'tiny-voca-en-q8-js-v1' | 'kokoro-five-voices'>(() => {
     try {
       const saved = localStorage.getItem('ecclesia_bible_narrator');
