@@ -32,13 +32,13 @@ class BibleKokoroTtsBridge(
     @Volatile private var engine: OfflineTts? = null
     @Volatile private var activeTrack: AudioTrack? = null
 
-    private fun getEngine(voiceId: String): OfflineTts {
+    private fun getEngine(): OfflineTts {
         engine?.let { return it }
         synchronized(this) {
             engine?.let { return it }
             check(File(modelDir, "model.onnx").isFile && File(modelDir, "voices.bin").isFile &&
                 File(modelDir, "tokens.txt").isFile && File(modelDir, "lexicon-us-en.txt").isFile &&
-                File(modelDir, "lexicon-gb-en.txt").isFile && File(modelDir, "espeak-ng-data").isDirectory) { "Download the Kokoro AI voice model first." }
+                File(modelDir, "lexicon-zh.txt").isFile && File(modelDir, "espeak-ng-data").isDirectory) { "Download the Kokoro AI voice model first." }
             val kokoro = OfflineTtsKokoroModelConfig(
                 model = File(modelDir, "model.onnx").absolutePath,
                 voices = File(modelDir, "voices.bin").absolutePath,
@@ -71,7 +71,7 @@ class BibleKokoroTtsBridge(
                     AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
                 )
                 check(focus == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) { "Audio focus is unavailable." }
-                val tts = getEngine(voiceId)
+                val tts = getEngine()
                 val voice = BibleKokoroModelCatalog.voices.first { it.id == voiceId }
                 val sampleRate = tts.sampleRate()
                 val minBuffer = AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT)
