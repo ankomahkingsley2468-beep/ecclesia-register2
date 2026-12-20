@@ -1,0 +1,76 @@
+# Five AI Bible Narrator Candidates — Android Compatibility Gate
+
+**Status:** Investigation in progress. No five-engine implementation is approved or complete.
+**Base:** `feature/spec-kit-ai-bible-narration` (the branch that contains the TinyVoca screen in the user's screenshot).
+**Working branch:** `feat/five-ai-narrators-validation`.
+**Release policy:** Do not merge to `main`, deploy, or publish an APK without separate user approval.
+
+## Why this audit exists
+
+The screenshot corresponds to the existing TinyVoca implementation. The actual code in `src/components/OfflineBibleModule.tsx` offers only:
+- Device-provided TTS.
+- TinyVoca English-only with two speakers (F2/M2).
+- A 7,988,384-byte model download.
+
+The Android catalog in `BibleNeuralModelCatalog.kt` contains one TinyVoca model ID and two voices. It does not contain Kokoro, MeloTTS, Piper, F5-TTS, or OpenVoice entries. The five requested technologies are therefore not present as selectable engines in the installed screen.
+
+## Candidate compatibility findings
+
+| Requested candidate | What it actually is | Android/offline evidence | Current decision |
+|---|---|---|---|
+| Kokoro | Neural text-to-speech with multiple speaker IDs | sherpa-onnx documents Android TTS APKs for Kokoro and model downloads. | **Best next on-device prototype candidate.** Must pin exact English model, runtime, assets, licences, ABI support and test on the target phone. |
+| Piper | Neural text-to-speech; voices are separate model assets | sherpa-onnx documents Android TTS support and converted Piper-family voice assets. The original rhasspy/piper repository is archived, so select a maintained compatible runtime and review each voice licence. | **Plausible on-device candidate.** Needs a specific maintained voice/runtime combination, provenance and physical-device tests. |
+| MeloTTS | Multilingual text-to-speech model/library | Qualcomm AI Hub's MeloTTS-EN page currently says the model is not supported on any mobile chipset. Official usage is Python/PyTorch-oriented; no validated Ecclesia Android/WebView integration exists. | **Blocked for current Android offline build.** Do not display as downloadable until a tested mobile export/runtime exists. |
+| F5-TTS | Flow-matching TTS model; official implementation uses PyTorch | Official pretrained weights are labelled CC-BY-NC-4.0. The official repository describes PyTorch/device-specific installation; no validated Android runtime or performance evidence exists for Ecclesia. | **Blocked for distribution/use in this build pending a suitable licence and Android runtime.** Do not silently substitute a cloud endpoint. |
+| OpenVoice | Voice cloning/conversion system, not a standalone catalogue of fixed narrator voices | Official usage describes Linux/Python/PyTorch setup and use of a reference voice; it is primarily a voice-cloning/conversion stage. No validated on-device Android implementation exists in Ecclesia. | **Not equivalent to a fifth fixed narrator engine.** Keep separate from ordinary narrator selection; do not add voice-sample capture or cloning to this milestone. |
+
+## Important distinction
+
+The five names are not five interchangeable TTS engines:
+- Kokoro, Piper and MeloTTS are TTS model families.
+- F5-TTS is a TTS model with a substantial PyTorch inference stack and a non-commercial pretrained-weight licence.
+- OpenVoice is a voice cloning/conversion system and requires a source voice; it is not simply another fixed-speaker narrator.
+
+A menu containing five labels would be misleading if some entries do not synthesize locally on Android. The app must show only an engine/model that has actually passed its platform, offline, licensing, and playback gates.
+
+## Implementation order
+
+1. Preserve Device voice as the default and fallback.
+2. Preserve TinyVoca F2/M2 during evaluation; do not remove it or claim its physical-device performance is verified.
+3. Prototype Kokoro through a pinned Android-compatible runtime/model bundle.
+4. Prototype one specific Piper voice through a pinned Android-compatible runtime/model bundle.
+5. Reassess MeloTTS only if a reproducible Android CPU build/export is available.
+6. Reassess F5-TTS only if a suitable weight licence and a mobile-capable inference implementation are established.
+7. Keep OpenVoice outside the fixed narrator catalogue unless a distinct, consent-safe and locally runnable use case is established. It must not be counted as an ordinary fixed narrator.
+8. Test the same English Bible passage across each viable voice, then verify airplane-mode synthesis, verse order, pause/resume, restart recovery, memory, CPU, heat, battery, pronunciation and storage on the target Samsung device.
+9. Only after these gates pass, expose the validated choices in the UI with honest model size, language, voice, download, and installed status.
+
+## Acceptance gates for every selectable AI narrator
+
+- Exact immutable model and source revisions.
+- Exact download size and SHA-256 independently verified.
+- Model, voice, phonemizer/tokenizer, runtime and data licences reviewed separately.
+- Supported Android API level and all Ecclesia ABIs verified.
+- Real on-device synthesis; no placeholder label or cloud substitution.
+- Successful synthesis with network disabled after installation.
+- Voice sample/preview and selection cause an audible change in the generated voice.
+- Real download progress, pause/resume/retry/delete behavior.
+- Bounded audio memory use and stable continuous chapter playback.
+- Device-TTS fallback remains available if model download or synthesis fails.
+- English pronunciation review for scripture names, places, punctuation, numbers and references.
+- No Twi support claim until an appropriate Twi voice/model passes native-speaker review.
+
+## Evidence reviewed
+
+- sherpa-onnx Android Kokoro model/APK documentation: https://k2-fsa.github.io/sherpa/onnx/tts/apk.html
+- sherpa-onnx Kokoro English model and Android ABI builds: https://k2-fsa.github.io/sherpa/onnx/tts/all/English/kokoro-en-v0_19.html
+- sherpa-onnx Android Piper-family model support reference: https://k2-fsa.github.io/sherpa/onnx/tts/apk.html
+- Original Piper repository status and Android discussion: https://github.com/rhasspy/piper/issues/257
+- Qualcomm AI Hub MeloTTS-EN mobile compatibility: https://aihub.qualcomm.com/mobile/models/melotts_en
+- Official MeloTTS repository: https://github.com/myshell-ai/MeloTTS
+- Official F5-TTS repository and model licence: https://github.com/SWivid/F5-TTS and https://huggingface.co/SWivid/F5-TTS
+- Official OpenVoice usage and installation scope: https://github.com/myshell-ai/OpenVoice/blob/main/docs/USAGE.md
+
+## Current outcome
+
+This audit does **not** mark the five-engine request complete. Kokoro and Piper are the two strongest candidates for the next real Android/offline prototypes. MeloTTS and F5-TTS remain blocked by current mobile/runtime or licence constraints. OpenVoice is a different class of technology and is not counted as a fixed narrator. Continue evidence-based prototyping; do not create fake download buttons or claim all five are working.
