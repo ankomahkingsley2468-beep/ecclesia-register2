@@ -165,3 +165,16 @@ Reviewed the exact source files on `feature/spec-kit-ai-bible-narration`:
 ### Why code was not changed in this continuation
 
 The reviewed repository source proves that the existing downloader cannot safely install the multi-file model archives, and no archive extraction dependency or model-specific native inference bridge has yet been validated in the branch. Adding UI buttons or pointing the single-file installer at a compressed archive would create a false-positive feature and risk a broken model installation. The next change must introduce and test the dedicated archive/native path first.
+
+
+## Reconciliation with the active Spec Kit decision — 20 December 2026
+
+The active feature specification at `specs/001-ai-bible-narration/plan.md` and `tasks.md` selects **Kokoro 82M via the LiteRT Community / MediaPipe Text-to-Speech package** as the five-voice quality candidate, with the five intended presets `af_heart`, `af_bella`, `af_nicole`, `am_fenrir`, and `bf_emma`. It describes one approximately 295 MB package, not five separate model downloads. It also explicitly requires first proving a locally bundled Web/WASM route in the existing Android WebView while preserving minSdk 24 and all three ABIs.
+
+The sherpa-onnx Kokoro INT8 archive and Piper Lessac archive documented earlier in this report are therefore **alternate runtime/model candidates for compatibility investigation**, not the currently selected implementation package. The sherpa archive's 11-speaker inventory is not the active five-voice selection. Do not mix the two model formats, manifests, speaker IDs, or download flows. If the MediaPipe Web/WASM compatibility spike fails, record that evidence and formally update the Spec Kit decision before switching to sherpa-onnx.
+
+### Current CI evidence
+
+The validation branch was added to the existing CI push triggers. GitHub Actions run **291** for commit `42468eb0cb5be68dceb09c6cb9643ba477ccc990` completed successfully on 20 December 2026. Both `web-and-backend-checks` and `android-debug-build` passed. Candidate-specific prototype/audit jobs were skipped by their branch conditions; this run does **not** prove Kokoro or Piper inference, model installation, or physical-device playback.
+
+Run: https://github.com/ankomahkingsley2468-beep/ecclesia-register2/actions/runs/50624271481
