@@ -87,7 +87,7 @@ class BibleKokoroModelBridge(
                     val relative = name.removePrefix(prefix)
                     if (relative.isBlank()) continue
                     val target = File(staging, relative)
-                    if (!target.canonicalFile.toPath().startsWith(rootCanonical.toPath())) {
+                    if (!target.canonicalPath.startsWith(rootCanonical.canonicalPath + File.separator)) {
                         throw IllegalStateException("The Kokoro archive attempted to write outside its model folder.")
                     }
                     if (entry.isDirectory) {
@@ -97,6 +97,7 @@ class BibleKokoroModelBridge(
                         FileOutputStream(target).use { output ->
                             val buffer = ByteArray(64 * 1024)
                             while (true) {
+                                if (pauseRequested) throw java.io.InterruptedIOException("Kokoro extraction paused.")
                                 val count = tar.read(buffer)
                                 if (count < 0) break
                                 expanded += count
@@ -108,6 +109,7 @@ class BibleKokoroModelBridge(
                     }
                 }
             }
+            if (pauseRequested) throw java.io.InterruptedIOException("Kokoro extraction paused.")
             val required = listOf("model.onnx", "voices.bin", "tokens.txt", "lexicon-us-en.txt", "espeak-ng-data")
             required.forEach { if (!File(staging, it).exists()) throw IllegalStateException("Kokoro package is missing $it.") }
             if (modelDir.exists() && !modelDir.deleteRecursively()) throw IllegalStateException("Could not replace the previous Kokoro model.")
