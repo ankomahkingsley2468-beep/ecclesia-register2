@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Cpu, Download, FileText, Mic, MicOff, Pause, Play, Pin, Plus, Printer, Search, ShieldCheck, Trash2 } from 'lucide-react';
 import type { Church, MeetingMinute, SecretaryNote } from '../types/church';
 import type { WhisperModelInfo } from '../types/electron';
-import { exportToDocx, exportToPdf } from '../utils/exportService';
+import { exportToDocx, exportToPdf, printSecretaryNote } from '../utils/exportService';
 import {
   isDesktopWhisperAvailable,
   isWebSpeechSupported,
@@ -318,6 +318,55 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
     }
   };
 
+  const getNoteExportOptions = () => ({
+    title: activeNote.title || 'Secretary Note',
+    periodLabel: activeNote.folder || 'General',
+    church,
+    columns: ['Note Content'],
+    rows: [[activeNote.content || '']],
+    fileNameBase: 'secretary-note',
+  });
+
+  const handleExportPdf = async () => {
+    setSpeechNotice('');
+    setFeedback('Preparing PDF…');
+    try {
+      await exportToPdf(getNoteExportOptions());
+      setFeedback('PDF document saved successfully.');
+    } catch (error: any) {
+      setFeedback('');
+      setSpeechNotice(error?.message || 'Could not create or save the PDF document.');
+    }
+  };
+
+  const handleExportDocx = async () => {
+    setSpeechNotice('');
+    setFeedback('Preparing Word document…');
+    try {
+      await exportToDocx(getNoteExportOptions());
+      setFeedback('Editable Word document saved successfully.');
+    } catch (error: any) {
+      setFeedback('');
+      setSpeechNotice(error?.message || 'Could not create or save the Word document.');
+    }
+  };
+
+  const handlePrintNote = () => {
+    setSpeechNotice('');
+    try {
+      printSecretaryNote({
+        title: activeNote.title || 'Secretary Note',
+        church,
+        folder: activeNote.folder || 'General',
+        content: activeNote.content || '',
+      });
+      setFeedback('Print workflow opened.');
+    } catch (error: any) {
+      setFeedback('');
+      setSpeechNotice(error?.message || 'Could not open the print workflow.');
+    }
+  };
+
   const insertFormat = (prefix: string) => {
     const textarea = noteContentRef.current;
     const current = activeNote.content || '';
@@ -553,37 +602,19 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  onClick={() =>
-                    exportToPdf({
-                      title: activeNote.title || 'Secretary Note',
-                      periodLabel: activeNote.folder || 'General',
-                      church,
-                      columns: ['Note Content'],
-                      rows: [[activeNote.content || '']],
-                      fileNameBase: 'secretary-note',
-                    })
-                  }
+                  onClick={handleExportPdf}
                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700"
                 >
                   <Download className="w-3.5 h-3.5" /> PDF
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    exportToDocx({
-                      title: activeNote.title || 'Secretary Note',
-                      periodLabel: activeNote.folder || 'General',
-                      church,
-                      columns: ['Note Content'],
-                      rows: [[activeNote.content || '']],
-                      fileNameBase: 'secretary-note',
-                    })
-                  }
+                  onClick={handleExportDocx}
                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700"
                 >
                   <FileText className="w-3.5 h-3.5" /> Word
                 </button>
-                <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700">
+                <button type="button" onClick={handlePrintNote} className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700">
                   <Printer className="w-3.5 h-3.5" /> Print
                 </button>
                 {activeNote.id && (
