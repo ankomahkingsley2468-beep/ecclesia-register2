@@ -125,3 +125,18 @@ test("Kitten Nano stays research-only until Android inference and device gates p
   assert.equal(kittenEntry.requiredFiles?.includes("model.int8.onnx"), true);
   assert.match(kittenEntry.archiveSha256 || "", /^[a-f0-9]{64}$/);
 });
+
+test("Kokoro catalogue records five real speaker IDs but does not advertise an unvalidated runtime", () => {
+  const kokoro = BIBLE_NARRATOR_CATALOGUE.find(
+    (entry) => entry.id === "kokoro-82m-mediapipe-web",
+  );
+  assert.ok(kokoro);
+  assert.equal(kokoro.engine, "mediapipe-web");
+  assert.equal(kokoro.status, "research-only");
+  assert.deepEqual(
+    kokoro.voices.map((voice) => voice.id),
+    ["af_heart", "af_bella", "af_nicole", "am_fenrir", "bf_emma"],
+  );
+  assert.equal(kokoro.languages.includes("ak-GH"), false);
+  assert.match(kokoro.sourceUrl || "", /litert-community\/Kokoro-82M/);
+});
