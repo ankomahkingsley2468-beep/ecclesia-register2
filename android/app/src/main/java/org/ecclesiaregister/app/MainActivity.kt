@@ -8,7 +8,6 @@ import android.print.PrintAttributes
 import android.print.PrintManager
 import android.provider.MediaStore
 import android.util.Base64
-import android.webkit.WebView
 import android.widget.Toast
 import android.content.Intent
 import android.content.pm.PackageManager
