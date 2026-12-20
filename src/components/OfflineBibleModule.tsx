@@ -767,7 +767,7 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100">Five AI Bible Narrator Voices</h3>
-            <p className="text-slate-500 dark:text-slate-400">One-time 350 MB download · five distinct English voices · works offline after installation. Twi continues to use the device voice.</p>
+            <p className="text-slate-500 dark:text-slate-400">One-time 350 MB download · about 700 MB unpacked storage · five English voices · works offline after installation. Twi continues to use the device voice.</p>
           </div>
           <span className={kokoroInstalled ? 'text-emerald-700 dark:text-emerald-300 font-semibold' : 'text-slate-500'}>
             {kokoroInstalled ? 'Installed · offline ready' : 'Not installed'}
