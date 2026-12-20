@@ -13,7 +13,7 @@ export type NarratorCatalogueStatus =
 export interface NarratorCatalogueEntry {
   id: string;
   label: string;
-  engine: "device-tts" | "tiny-voca-worker" | "sherpa-onnx";
+  engine: "device-tts" | "tiny-voca-worker" | "sherpa-onnx" | "mediapipe-web";
   status: NarratorCatalogueStatus;
   languages: readonly string[];
   voices: readonly {
@@ -86,5 +86,24 @@ export const BIBLE_NARRATOR_CATALOGUE: readonly NarratorCatalogueEntry[] = [
     ],
     notes:
       "Archive checksum and required-file inventory passed CI audit. Not selectable until the pinned Sherpa Android inference adapter, exact asset licensing review, and physical-device playback validation pass. English only; no Akan/Twi support is claimed.",
+  },
+  {
+    id: "kokoro-82m-mediapipe-web",
+    label: "Kokoro 82M English Narrators",
+    engine: "mediapipe-web",
+    status: "research-only",
+    languages: ["en-US", "en-GB"],
+    voices: [
+      { id: "af_heart", label: "Heart", presentation: "female" },
+      { id: "af_bella", label: "Bella", presentation: "female" },
+      { id: "af_nicole", label: "Nicole", presentation: "female" },
+      { id: "am_fenrir", label: "Fenrir", presentation: "male" },
+      { id: "bf_emma", label: "Emma", presentation: "female" },
+    ],
+    sourceUrl: "https://huggingface.co/litert-community/Kokoro-82M",
+    licence: "Apache-2.0 model package; preserve upstream notices and audit runtime dependencies",
+    requiredFiles: ["kokoro_int8_gpu_fp16.litertlm", "MediaPipe Tasks Audio WebAssembly runtime"],
+    notes:
+      "Five real Kokoro speaker IDs are recorded for implementation. Upstream documents a WebAssembly API and local model path, but the complete locally bundled WebView runtime, offline operation, Android API 24/25 compatibility, memory, and device playback have not been validated. Keep research-only and do not expose as ready. No Akan/Twi support is claimed.",
   },
 ];
