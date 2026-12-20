@@ -1,7 +1,7 @@
 package org.ecclesiaregister.app
 
 import android.content.Context
-import android.net.StatFs
+import android.os.StatFs
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
