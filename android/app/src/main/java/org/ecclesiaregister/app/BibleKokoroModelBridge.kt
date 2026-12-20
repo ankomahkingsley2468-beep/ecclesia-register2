@@ -51,6 +51,7 @@ class BibleKokoroModelBridge(
                     notify("progress", downloaded, total, null)
                 }
                 extractVerifiedArchive()
+                manager.deleteModel(BibleKokoroModelCatalog.spec)
                 notify("installed", BibleKokoroModelCatalog.ARCHIVE_BYTES, BibleKokoroModelCatalog.ARCHIVE_BYTES, null)
             } catch (error: Exception) {
                 notify(if (pauseRequested) "paused" else "error", 0L,
