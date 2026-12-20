@@ -1,50 +1,59 @@
 # Tasks: AI Bible Narration
 
-**Status:** Phase 1 desk research and the Kitten Nano archive audit are recorded; physical-device benchmarking and Akan/Twi language validation remain open. Phase 2 resolver, fallback tests, catalogue metadata, and Bible-reader narrator selection are implemented on the feature branch. Both push and pull-request CI runs for commit `b97dc8e49e73e143f380c0d5c967f543313b11fd` completed successfully, including web/backend checks, Android debug APK compilation with Sherpa-ONNX, focused test suite, and Kitten Nano archive audit. Physical Android playback validation remains outstanding.
+**Status:** Phase 1 repository audit and model research are recorded. Phase 2 resolver/fallback foundation is implemented. Kokoro 82M is selected as the five-voice quality candidate, but no Kokoro runtime, model download, or voice playback is yet implemented. The next gate is proving an Android-WebView-compatible offline runtime without changing minSdk 24 or removing supported ABIs.
 
 ## Phase 1 — Audit and research
-- [x] T001 Trace the existing Bible Listen UI and TypeScript/native bridge in `src/components/OfflineBibleModule.tsx`.
+
+- [x] T001 Trace the existing Bible Listen UI and TypeScript/native bridge.
 - [x] T002 Trace the Android narration bridge, device TTS bridge, media-session service, and model installer. Physical lifecycle/audio-focus validation remains pending.
-- [x] T003 Inventory the current TinyVoca model, model assets, download source, checksum, installer, and existing Sherpa-ONNX build dependency. Confirmed Sherpa AAR is linked but its inference API is not demonstrated in the inspected narration bridge.
-- [x] T004 Record repository Android baseline: minSdk 24, targetSdk 35, app ID `org.ecclesiaregister.app`, and ABI splits arm64-v8a/armeabi-v7a/x86_64. Target-device RAM/storage/performance measurements remain pending.
-- [x] T005 Review official project/model licence, language, size, and Android runtime evidence for Kitten Nano 0.8 INT8, Kokoro v0.19, Supertonic 3, Piper VITS, MeloTTS, OpenVoice (cloning), and F5-TTS (excluded under current pretrained-weight terms).
-- [x] T006a Run the CI archive audit and record the Kitten Nano 0.8 INT8 archive SHA-256 and required-file inventory. CI passed in runs 50542425503 and 50542428647; the archive audit artifact is retained in GitHub Actions.
+- [x] T003 Inventory the current TinyVoca model, assets, download source, checksum, installer, and Sherpa-ONNX build dependency.
+- [x] T004 Record Android baseline: minSdk 24, targetSdk 35, applicationId `org.ecclesiaregister.app`, ABI splits arm64-v8a/armeabi-v7a/x86_64.
+- [x] T005 Review candidate code/model licences, languages, size, and Android runtime evidence.
+- [x] T006a Add the Kitten Nano archive audit script and CI audit job. This was research only; Kitten is not the selected five-voice engine.
 - [ ] T007 Assess Akan/Twi coverage and pronunciation with appropriate language review; document unsupported areas.
-- [ ] T008 Produce final model selection report with pass/fail reasons after physical-device and exact-asset licence checks.
+- [x] T008 Select Kokoro 82M as the five-voice quality candidate and record its five English speaker IDs. Final production acceptance remains gated on runtime, licensing, and device tests.
 
 ## Phase 2 — Architecture and fallback
 
-A platform-neutral routing contract and focused tests are implemented under `src/services/bibleNarrationCoordinator.ts` and `src/services/bibleNarrationCoordinator.test.ts`. The live Bible reader now exposes a persisted device/AI narrator choice and routes English playback through the resolver; unavailable AI narration falls back to device speech. The device voice remains the default.
-- [x] T009 Define a platform-neutral narrator descriptor and selection/fallback contract for device TTS, TinyVoca, Sherpa-ONNX, and future personal profiles.
-- [x] T010 Add tests proving device TTS remains the default and works without any model download.
+- [x] T009 Define the platform-neutral narrator descriptor and selection/fallback contract.
+- [x] T010 Add tests proving device TTS remains the default and works without model download.
 - [x] T011 Add fallback tests for unavailable, corrupt, unsupported, or failed neural models.
 - [x] T012 Define catalogue metadata and storage lifecycle without committing model binaries.
 
-## Phase 3 — Downloadable narrator voices
-- [ ] T013 Implement catalogue UI using only validated model/voice entries.
-- [ ] T014 Implement truthful preview behavior and model/voice selection.
-- [ ] T015 Implement download progress, cancellation, retry, integrity verification, activation, and deletion.
-- [ ] T016 Implement offline synthesis through the selected Android-compatible runtime.
-- [ ] T017 Test playback pause/resume/stop, verse transitions, audio focus, and app lifecycle.
-- [ ] T018 Verify selected voices work in airplane mode after installation.
+## Phase 3 — Kokoro runtime and five voices
+
+- [ ] T013 Prove a locally bundled MediaPipe Tasks Audio Web/WASM runtime can initialize and synthesize inside the existing Android WebView without a network connection.
+- [ ] T014 Verify API 24/25 and all current ABI builds remain supported; if the Web route fails, evaluate an alternate compatible runtime before changing platform requirements.
+- [ ] T015 Pin the Kokoro model revision, exact file size, SHA-256, model format, source, licence, and notices.
+- [ ] T016 Extend the app-private model manager for the single approximately 295 MB package, including resumable download, actual progress, pause/retry, hash verification, atomic activation, and deletion.
+- [ ] T017 Implement the Kokoro adapter and connect actual voice IDs: `af_heart`, `af_bella`, `af_nicole`, `am_fenrir`, and `bf_emma`.
+- [ ] T018 Implement streaming audio playback, stop/cancel, pause/resume, verse transitions, audio focus, and lifecycle handling.
+- [ ] T019 Test all five voices with the same Bible passage for pronunciation, intelligibility, prosody, and distinctness.
+- [ ] T020 Verify offline synthesis after installation, including airplane mode and app restart.
+- [ ] T021 Benchmark startup, synthesis speed, memory, thermal behavior, and battery on physical Android hardware.
 
 ## Phase 4 — Personal voice profile
-- [ ] T019 Complete a privacy and on-device feasibility review for own-voice profile generation.
-- [ ] T020 Design explicit own-voice confirmation and consent UI, recording/import guidance, and local data handling.
-- [ ] T021 Implement own-voice profile creation only if on-device feasibility and licensing gates pass.
-- [ ] T022 Add profile preview, selection, and robust deletion of profile and source audio.
-- [ ] T023 Test denial/cancellation, interrupted creation, storage errors, deletion, and absence of audio in logs/analytics.
+
+- [ ] T022 Complete privacy, licensing, and on-device feasibility review for own-voice profiles.
+- [ ] T023 Design explicit own-voice confirmation and consent UI, recording/import guidance, and local data handling.
+- [ ] T024 Implement own-voice profile creation only if on-device feasibility and licensing gates pass.
+- [ ] T025 Add profile preview, selection, and robust deletion of profile and source audio.
+- [ ] T026 Test denial/cancellation, interrupted creation, storage errors, deletion, and absence of audio in logs/analytics.
 
 ## Phase 5 — Regression and convergence
-- [ ] T024 Regression-test Bible reading, search, bookmarks, highlights, notes, and translation selection.
-- [ ] T025 Test offline mode, partial/corrupt downloads, low storage, network loss, and process restart.
-- [ ] T026 Run existing tests, TypeScript checks, Android build, and new focused tests; fix and rerun failures.
-- [ ] T027 Perform physical-device tests and record which checks are automated versus manual.
-- [ ] T028 Run Spec Kit analyze/converge; resolve all remaining requirement and implementation gaps.
-- [ ] T029 Prepare a completion report and request separate approval before any merge, deployment, or release publication.
+
+- [ ] T027 Regression-test Bible reading, search, bookmarks, highlights, notes, and translation selection.
+- [ ] T028 Test offline mode, partial/corrupt downloads, low storage, network loss, and process restart.
+- [ ] T029 Run repository tests, TypeScript checks, Android builds, and focused narrator tests; fix and rerun failures.
+- [ ] T030 Perform physical-device tests and record automated versus manual checks.
+- [ ] T031 Run Spec Kit analyze/converge; resolve remaining requirement and implementation gaps.
+- [ ] T032 Prepare a completion report and request separate approval before any merge, deployment, or release publication.
 
 ## Dependency notes
-- T001–T008 must precede model-specific implementation.
-- T009–T012 must pass before UI is wired to a new runtime.
-- T019 must pass before implementing personal voice profile generation.
-- T024–T028 are required before declaring the feature complete.
+
+- T001–T008 establish the repository baseline and candidate decision.
+- T009–T012 establish the fallback foundation before model-specific UI.
+- T013–T021 must pass before declaring the five Kokoro voices available.
+- T022–T026 remain separate and consent-gated.
+- T027–T031 are required before declaring the feature complete.
+- No merge to `main`, production deployment, public release, or signed release APK distribution without explicit user approval.
