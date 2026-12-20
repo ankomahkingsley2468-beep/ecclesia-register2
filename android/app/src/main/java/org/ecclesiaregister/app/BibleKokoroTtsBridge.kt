@@ -77,7 +77,7 @@ class BibleKokoroTtsBridge(
                 val sampleRate = tts.sampleRate()
                 val minBuffer = AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT)
                 check(minBuffer > 0) { "This device does not support Kokoro audio playback." }
-                track = AudioTrack.Builder()
+                val playbackTrack = AudioTrack.Builder()
                     .setAudioAttributes(AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_MEDIA)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
@@ -90,14 +90,15 @@ class BibleKokoroTtsBridge(
                     .setBufferSizeInBytes(minBuffer * 2)
                     .setTransferMode(AudioTrack.MODE_STREAM)
                     .build()
-                activeTrack = track
-                track.play()
+                track = playbackTrack
+                activeTrack = playbackTrack
+                playbackTrack.play()
                 notify("started", utteranceId, null)
                 val generated = tts.generateWithCallback(text, voice.speakerId, rate.coerceIn(0.75f, 1.35f)) { samples ->
                     if (cancelled.get()) 0 else {
                         var offset = 0
                         while (offset < samples.size && !cancelled.get()) {
-                            val written = track.write(samples, offset * Float.SIZE_BYTES, samples.size - offset, AudioTrack.WRITE_BLOCKING)
+                            val written = playbackTrack.write(samples, offset * Float.SIZE_BYTES, samples.size - offset, AudioTrack.WRITE_BLOCKING)
                             if (written < 0) throw IllegalStateException("Kokoro audio output failed ($written).")
                             offset += written
                         }
@@ -106,7 +107,7 @@ class BibleKokoroTtsBridge(
                 }
                 if (generated.samples.isEmpty() && !cancelled.get()) throw IllegalStateException("Kokoro did not generate audio.")
                 if (!cancelled.get()) {
-                    track.stop()
+                    playbackTrack.stop()
                     notify("done", utteranceId, null)
                 } else notify("stopped", utteranceId, null)
             } catch (error: Exception) {
