@@ -104,3 +104,35 @@ https://github.com/ankomahkingsley2468-beep/ecclesia-register2/actions/runs/5062
 - No emulator, WebAssembly, Kokoro synthesis, or physical-device test ran.
 
 The artifact is still an unsigned debug build, not a release APK. T013 remains open.
+
+
+## Official Web API documentation update — 20 December 2026
+
+The current Google Text-to-Speech documentation now explicitly documents the Web target:
+
+- The Web SDK is installed as `@mediapipe/tasks-audio`; the documented API initializes `TextToSpeech.createFromOptions` and supports both full-clip synthesis and `synthesizeStream`.
+- For Web, `baseOptions.modelAssetPath` may be a local path, URL, `Uint8Array` model buffer, or readable stream. The model filename must be preserved because it is used for model-type detection.
+- The documented Web demo runs in a browser with WebAssembly. The demo notes model weights are cached after first download.
+- The Web delegate can be CPU or GPU. GPU mode uses CPU/XNNPACK for Kokoro's acoustic stage and GPU for the vocoder, with CPU fallback; CPU mode is the default.
+- Output is 24 kHz mono float32 PCM. Streaming and per-utterance voice selection are documented.
+
+This improves confidence that a Web/WASM route exists in a standards-based browser, but it still does **not** prove that this particular Android System WebView version, on this app's trusted local origin, can initialize the runtime, read the locally stored model, and synthesize with networking disabled. That remains the exact T013 gate.
+
+### Package pin candidate
+
+The npm registry currently lists `@mediapipe/tasks-audio` version `1.5.0` as the latest stable release (published 19 hours before this check), Apache-2.0, with zero runtime dependencies shown by npm. This is a candidate exact version to test, not a dependency already installed in Ecclesia. Pin it exactly (never `latest`) only when the isolated WebView probe is added.
+
+### Model memory decision
+
+The current model card distinguishes:
+- `kokoro_int8_gpu_fp16.litertlm`: approximately 295 MB; GPU vocoder path, approximately 0.35–0.5 GB peak memory.
+- `kokoro_int8_fp16.litertlm`: approximately 295 MB; CPU-compatible path for WASM CPU and devices without a usable GPU, approximately 0.7–0.95 GB peak memory.
+
+For an initial WebView compatibility probe, test the CPU-compatible model first so the test does not silently depend on WebGPU availability. Do not assume the GPU bundle will use GPU acceleration in Android WebView just because the device has a GPU. Test GPU separately if browser feature detection and the WebView implementation support it.
+
+The exact immutable model repository revision, byte count, and SHA-256 have not yet been pinned in Ecclesia. Do not add a production download button or model manifest until these are verified from the actual model file.
+
+### Evidence distinction
+
+- **Confirmed by upstream docs:** Web API exists; WebAssembly browser demo exists; model can be supplied locally; streaming and voice selection are supported.
+- **Not yet confirmed in Ecclesia:** Android WebView initialization; offline WASM loading; local model access; successful synthesis for all five selected voices; API 24/25 compatibility; memory/performance on physical phones.
