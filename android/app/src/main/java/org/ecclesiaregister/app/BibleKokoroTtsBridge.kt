@@ -32,7 +32,7 @@ class BibleKokoroTtsBridge(
     @Volatile private var engine: OfflineTts? = null
     @Volatile private var activeTrack: AudioTrack? = null
 
-    private fun getEngine(): OfflineTts {
+    private fun getEngine(voiceId: String): OfflineTts {
         engine?.let { return it }
         synchronized(this) {
             engine?.let { return it }
@@ -44,7 +44,7 @@ class BibleKokoroTtsBridge(
                 voices = File(modelDir, "voices.bin").absolutePath,
                 tokens = File(modelDir, "tokens.txt").absolutePath,
                 dataDir = File(modelDir, "espeak-ng-data").absolutePath,
-                lexicon = File(modelDir, if (voice.id == "bf_emma") "lexicon-gb-en.txt" else "lexicon-us-en.txt").absolutePath,
+                lexicon = File(modelDir, if (voiceId == "bf_emma") "lexicon-gb-en.txt" else "lexicon-us-en.txt").absolutePath,
                 lang = "eng"
             )
             val config = OfflineTtsConfig(
@@ -72,7 +72,7 @@ class BibleKokoroTtsBridge(
                     AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
                 )
                 check(focus == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) { "Audio focus is unavailable." }
-                val tts = getEngine()
+                val tts = getEngine(voiceId)
                 val voice = BibleKokoroModelCatalog.voices.first { it.id == voiceId }
                 val sampleRate = tts.sampleRate()
                 val minBuffer = AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT)
@@ -98,7 +98,7 @@ class BibleKokoroTtsBridge(
                     if (cancelled.get()) 0 else {
                         var offset = 0
                         while (offset < samples.size && !cancelled.get()) {
-                            val written = playbackTrack.write(samples, offset * Float.SIZE_BYTES, samples.size - offset, AudioTrack.WRITE_BLOCKING)
+                            val written = playbackTrack.write(samples, offset, samples.size - offset, AudioTrack.WRITE_BLOCKING)
                             if (written <= 0) throw IllegalStateException("Kokoro audio output stopped unexpectedly ($written).")
                             offset += written
                         }
