@@ -74,3 +74,53 @@ A menu containing five labels would be misleading if some entries do not synthes
 ## Current outcome
 
 This audit does **not** mark the five-engine request complete. Kokoro and Piper are the two strongest candidates for the next real Android/offline prototypes. MeloTTS and F5-TTS remain blocked by current mobile/runtime or licence constraints. OpenVoice is a different class of technology and is not counted as a fixed narrator. Continue evidence-based prototyping; do not create fake download buttons or claim all five are working.
+
+
+## Verified next-prototype artifacts — 20 December 2026
+
+The existing Android build pins sherpa-onnx AAR v1.13.8 and its reproducible build script. The Kotlin API at that exact upstream tag contains both `OfflineTtsKokoroModelConfig` and `OfflineTtsVitsModelConfig`, plus `OfflineTts.generate(text, sid, speed)`. This is sufficient API-level evidence for implementing both Kokoro and Piper/VITS through the existing native runtime; it is not evidence that the app currently does so.
+
+### Kokoro prototype candidate
+
+- Archive: `kokoro-int8-en-v0_19.tar.bz2`
+- Immutable upstream release asset URL: `https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-en-v0_19.tar.bz2`
+- Exact archive bytes: `103,248,205`
+- SHA-256: `c9f0dd393615805b0bab050c340834d5e684e732aec91c0e860cd30e982c08bd`
+- Runtime config family: `OfflineTtsKokoroModelConfig`
+- Language claim: English only for this candidate.
+- Model page and speaker samples: https://k2-fsa.github.io/sherpa/onnx/tts/all/English/kokoro-en-v0_19.html
+
+### Piper prototype candidate
+
+- Archive: `vits-piper-en_US-lessac-medium-int8.tar.bz2`
+- Immutable upstream release asset URL: `https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-lessac-medium-int8.tar.bz2`
+- Exact archive bytes: `20,969,179`
+- SHA-256: `f1c6d0295cf16087b05f80fdca5b44daca5cd78e2c425d419a42ba34929805f9`
+- Runtime config family: `OfflineTtsVitsModelConfig` (Piper-compatible VITS).
+- Voice: one US English voice in this pinned package; do not label it male/female without verified upstream speaker metadata and listening review.
+- The original voice/model licence must be checked separately from sherpa-onnx's Apache-2.0 runtime licence.
+
+### Integration design decision
+
+The current `BibleNeuralModelManager` installs one verified file and does not extract archives. These two upstream packages are `.tar.bz2` archives containing multiple runtime files. Do not pass either archive to the existing JavaScript GGUF worker or mark it installed using the existing single-file manager.
+
+Before enabling either option:
+1. Add a dedicated archive installer with safe path validation (reject absolute paths, parent traversal, symlinks and unexpected entries), bounded extracted size/file count, free-space checks, temporary staging, and atomic promotion only after every required file and digest is validated.
+2. Store each model in its own private directory and maintain a per-model manifest; never reuse TinyVoca's filename, status or checksum.
+3. Use the already-pinned sherpa-onnx AAR and a native Kotlin inference adapter. Run inference off the UI thread and stream/buffer bounded verse chunks rather than entire chapters.
+4. Expose only verified installed models to the WebView. The UI must list a model only when its model-specific native adapter is ready.
+5. Add unit tests for archive traversal, symlink rejection, unexpected files, incomplete downloads, digest mismatch, pause/resume, deletion and interrupted promotion.
+6. Add Android instrumentation tests for model initialization, speaker enumeration, real audio generation, stop/release, language rejection and device fallback.
+7. Measure actual performance and listen to the same scripture sample on the user's Samsung phone before declaring either narrator ready.
+
+### Current implementation status
+
+- Pinned sherpa-onnx Kotlin API supports Kokoro and VITS/Piper: **SOURCE-VERIFIED**.
+- Exact release archive byte counts and SHA-256 values recorded above: **METADATA-VERIFIED**.
+- Model archive contents and individual extracted-file digests: **NOT YET VERIFIED**.
+- Secure archive installer: **NOT IMPLEMENTED**.
+- Kokoro/Piper native inference bridge: **NOT IMPLEMENTED**.
+- Bible UI selection/download integration: **NOT IMPLEMENTED**.
+- Android automated runtime tests and physical-phone tests: **NOT RUN**.
+
+Do not claim either candidate is implemented, installed, or working in Ecclesia until all gates above pass.
