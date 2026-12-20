@@ -137,3 +137,31 @@ The official Kokoro v0.19 English model page identifies 11 speaker IDs at 24 kHz
 The official Piper Lessac medium page reports one speaker at 22.05 kHz. The candidate must therefore be presented as one named voice, not as multiple male/female choices unless a different Piper voice model is selected and independently checked.
 
 Official evidence: https://k2-fsa.github.io/sherpa/onnx/tts/all/English/kokoro-en-v0_19.html and https://k2-fsa.github.io/sherpa/onnx/tts/all/English/vits-piper-en_US-lessac-medium.html
+
+
+## Source integration audit — existing native app
+
+Reviewed the exact source files on `feature/spec-kit-ai-bible-narration`:
+
+- `android/app/build.gradle.kts` already pins a local `sherpa-onnx-v1.13.8.aar` and includes it as an Android dependency. It also splits APKs for arm64-v8a, armeabi-v7a and x86_64. This is a strong foundation, but the AAR's presence alone does not mean any narrator is wired into the app.
+- `BibleNeuralModelManager.kt` currently installs a single file using an immutable URL, byte count and SHA-256. It does not unpack multi-file `.tar.bz2` model archives. Its current path and manifest validation is for a single filename, so it must not be reused to install Kokoro/Piper archives.
+- `MainActivity.kt` contains the Android WebView host and native app integration. A native narration bridge must be added carefully and registered only for the trusted local WebView origin.
+- `bibleNarrationCoordinator.ts` already defines `sherpa-onnx` as a possible engine type and provides a resolver that avoids selecting an unavailable model. There is not yet a model-specific native adapter in the reviewed source.
+- The existing Bible screen and TinyVoca integration must remain intact during the first native prototype.
+
+### Next code milestone (not yet implemented)
+
+**Milestone K1 — Kokoro native proof of concept**
+
+1. Add a dedicated archive installer; retain the existing single-file manager unchanged for TinyVoca.
+2. Add an immutable Kokoro model manifest with archive byte count/hash and the required extracted file list/hashes. Do not consider the archive verified merely because the release metadata lists an archive digest.
+3. Add a Kotlin `OfflineTts` adapter configured with the exact Kokoro model files, voice file and tokens. Resolve the speaker ID from the official voice catalog, not from a display label.
+4. Initialize/release the native TTS engine off the UI thread and ensure only one active native engine instance per model.
+5. Add a narrow JavaScript bridge for model status, download progress, voice listing, preview, playback and stop; validate all input and avoid exposing arbitrary filesystem paths.
+6. Add instrumentation tests for successful initialization, speaker enumeration, generated PCM, playback, cancellation, release/reinitialize and airplane-mode use.
+7. Add an automated build/test workflow on the feature branch. If the repo has no suitable workflow, add a dedicated non-release validation workflow. It must not sign/publish a release APK.
+8. Only then expose Kokoro in the Bible UI. Piper follows as a separate model configuration and must not be presented as another voice inside Kokoro.
+
+### Why code was not changed in this continuation
+
+The reviewed repository source proves that the existing downloader cannot safely install the multi-file model archives, and no archive extraction dependency or model-specific native inference bridge has yet been validated in the branch. Adding UI buttons or pointing the single-file installer at a compressed archive would create a false-positive feature and risk a broken model installation. The next change must introduce and test the dedicated archive/native path first.
