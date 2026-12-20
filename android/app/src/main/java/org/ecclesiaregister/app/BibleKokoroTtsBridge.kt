@@ -3,6 +3,7 @@ package org.ecclesiaregister.app
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioTrack
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
@@ -24,6 +25,10 @@ class BibleKokoroTtsBridge(
     private val modelDir = File(File(appContext.filesDir, "bible-kokoro"), BibleKokoroModelCatalog.MODEL_DIR)
     private val executor = Executors.newSingleThreadExecutor()
     private val cancelled = AtomicBoolean(false)
+    private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        if (change <= AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) stop()
+    }
     @Volatile private var engine: OfflineTts? = null
     @Volatile private var activeTrack: AudioTrack? = null
 
@@ -61,6 +66,12 @@ class BibleKokoroTtsBridge(
             cancelled.set(false)
             var track: AudioTrack? = null
             try {
+                val focus = audioManager.requestAudioFocus(
+                    focusListener,
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
+                )
+                check(focus == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) { "Audio focus is unavailable." }
                 val tts = getEngine()
                 val voice = BibleKokoroModelCatalog.voices.first { it.id == voiceId }
                 val sampleRate = tts.sampleRate()
@@ -104,6 +115,7 @@ class BibleKokoroTtsBridge(
             } finally {
                 try { track?.release() } catch (_: Exception) { }
                 if (activeTrack === track) activeTrack = null
+                audioManager.abandonAudioFocus(focusListener)
             }
         }
     }
