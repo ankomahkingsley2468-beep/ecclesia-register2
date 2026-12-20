@@ -124,3 +124,16 @@ Before enabling either option:
 - Android automated runtime tests and physical-phone tests: **NOT RUN**.
 
 Do not claim either candidate is implemented, installed, or working in Ecclesia until all gates above pass.
+
+
+### Verified speaker metadata
+
+The official Kokoro v0.19 English model page identifies 11 speaker IDs at 24 kHz:
+- American female: `af` (ID 0), `af_bella` (1), `af_nicole` (2), `af_sarah` (3), `af_sky` (4).
+- American male: `am_adam` (5), `am_michael` (6).
+- British female: `bf_emma` (7), `bf_isabella` (8).
+- British male: `bm_george` (9), `bm_lewis` (10).
+
+The official Piper Lessac medium page reports one speaker at 22.05 kHz. The candidate must therefore be presented as one named voice, not as multiple male/female choices unless a different Piper voice model is selected and independently checked.
+
+Official evidence: https://k2-fsa.github.io/sherpa/onnx/tts/all/English/kokoro-en-v0_19.html and https://k2-fsa.github.io/sherpa/onnx/tts/all/English/vits-piper-en_US-lessac-medium.html
