@@ -21,6 +21,7 @@
 - Core Bible reading and the existing device text-to-speech option must continue to work without downloading an AI model.
 - Optional narrator models must be downloadable, resumable where practical, integrity-checked, removable, and usable offline after installation.
 - Network failures, unavailable models, low storage, and unsupported devices must produce clear recovery messages and safe fallback behavior.
+- Offline mutation queues must coalesce repeated updates to the same entity without losing the newest payload or original concurrency base version. A known version conflict must stop automatic retries, preserve both local and server copies, and require an explicit, reviewable resolution; never silently apply last-write-wins or discard queued user edits.
 
 ## 4. Privacy, Consent, and User Control
 - Personal voice creation is strictly for the user's own voice, with an explicit ownership/consent confirmation.
