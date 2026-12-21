@@ -6,6 +6,7 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Secretary note conflict recovery release validation
 jobs:
   web-and-backend-checks:
     runs-on: ubuntu-latest
