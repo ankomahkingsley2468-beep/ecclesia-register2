@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, Monitor, ShieldCheck, Smartphone } from 'lucide-react';
-import { apiRequest } from '../services/apiClient';
+import { apiRequest, resolveApiUrl } from '../services/apiClient';
 import { QrCodeBlock } from './QrCodeBlock';
 import type { AppRelease } from '../types/church';
 
@@ -21,7 +21,7 @@ export const PublicDownloadView: React.FC<PublicDownloadViewProps> = ({ onBack }
 
   const androidLatest = releases.find((r) => r.platform === 'android');
   const windowsLatest = releases.find((r) => r.platform === 'windows');
-  const downloadUrl = typeof window !== 'undefined' ? `${window.location.origin}/?download=1` : '/?download=1';
+  const downloadUrl = resolveApiUrl('/api/public/download/android');
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 p-6">
@@ -70,12 +70,12 @@ export const PublicDownloadView: React.FC<PublicDownloadViewProps> = ({ onBack }
                 <p>3. Install on Android and scan your Church Invitation QR or sign in.</p>
               </div>
               <a
-                href={androidLatest?.downloadUrl || '/api/releases/manifest/android'}
+                href={downloadUrl}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center justify-center w-full px-4 py-2.5 rounded-lg bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-semibold hover:opacity-90"
               >
-                View Android Release Manifest (v{androidLatest?.version || '1.0.0'})
+                Download Android APK directly (v{androidLatest?.version || '1.0.0'})
               </a>
             </div>
 
