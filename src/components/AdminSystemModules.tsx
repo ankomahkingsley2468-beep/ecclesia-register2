@@ -560,7 +560,7 @@ export const ChurchSettingsPanel: React.FC<ChurchSettingsPanelProps> = ({
   const [feedback, setFeedback] = useState('');
 
   const androidLatest = releases.find((r) => r.platform === 'android');
-  const websiteUrl = window.location.origin;
+  const websiteUrl = getApiBaseUrl() || window.location.origin;
   const openEcclesiaUrl = `${websiteUrl}/open`;
   const appDownloadUrl = `${websiteUrl}/download/android`;
 
