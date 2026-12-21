@@ -52,7 +52,7 @@ export const PublicDownloadView: React.FC<PublicDownloadViewProps> = ({ onBack }
           <div className="space-y-2">
             <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">Ecclesia Register Official Applications</h1>
             <p className="text-sm text-slate-600 dark:text-slate-400 max-w-xl">
-              Download the latest approved Android APK or Windows installer. Use Open Ecclesia to sign in to the current website with your registered account.
+              Download the latest approved Android APK or Windows installer. The permanent links resolve to the current approved release when clicked. Use Open Ecclesia to sign in with your registered account.
             </p>
             <div className="flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-400 pt-1">
               <ShieldCheck className="w-4 h-4" />
@@ -89,7 +89,7 @@ export const PublicDownloadView: React.FC<PublicDownloadViewProps> = ({ onBack }
                 rel="noreferrer"
                 className="inline-flex items-center justify-center w-full px-4 py-2.5 rounded-lg bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-semibold hover:opacity-90"
               >
-                Download latest Android APK directly (v{androidLatest?.version || 'Not yet published'})
+                Download latest Android APK directly
               </a>
             </div>
 
@@ -116,7 +116,7 @@ export const PublicDownloadView: React.FC<PublicDownloadViewProps> = ({ onBack }
                 rel="noreferrer"
                 className="inline-flex items-center justify-center w-full px-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
               >
-                Download Windows Installer directly (v{windowsLatest?.version || 'Latest approved release'})
+                Download latest Windows installer directly
               </a>
             </div>
           </div>
