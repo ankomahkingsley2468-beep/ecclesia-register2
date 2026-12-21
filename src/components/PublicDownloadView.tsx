@@ -85,8 +85,6 @@ export const PublicDownloadView: React.FC<PublicDownloadViewProps> = ({ onBack }
               </div>
               <a
                 href={downloadUrl}
-                target="_blank"
-                rel="noreferrer"
                 className="inline-flex items-center justify-center w-full px-4 py-2.5 rounded-lg bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-semibold hover:opacity-90"
               >
                 Download latest Android APK directly
@@ -112,8 +110,6 @@ export const PublicDownloadView: React.FC<PublicDownloadViewProps> = ({ onBack }
               </div>
               <a
                 href={windowsDownloadUrl}
-                target="_blank"
-                rel="noreferrer"
                 className="inline-flex items-center justify-center w-full px-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 Download latest Windows installer directly
