@@ -903,7 +903,7 @@ export default function App() {
 
     let content = offlineNote.content || '';
     if (resolution === 'combine' && serverNote.content && content && serverNote.content !== content) {
-      if (!content.includes(serverNote.content)) content = `${serverNote.content}\\n\\n--- Offline edits ---\\n${content}`;
+      if (!content.includes(serverNote.content)) content = `${serverNote.content}\n\n--- Offline edits ---\n${content}`;
     } else if (resolution === 'combine' && !content) {
       content = serverNote.content || '';
     }
