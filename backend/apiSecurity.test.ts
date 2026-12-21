@@ -1016,6 +1016,10 @@ test('canonical Android download link redirects only to the latest verified dire
       'Ecclesia-Register-arm64-v8a.apk', 'a'.repeat(64), 1, '2026-12-21T00:00:00.000Z'
     );
 
+    const permanentLink = await fetch(`${ctx.baseUrl}/download/android`, { redirect: 'manual' });
+    assert.equal(permanentLink.status, 302);
+    assert.equal(permanentLink.headers.get('location'), '/api/public/download/android');
+
     const response = await fetch(`${ctx.baseUrl}/api/public/download/android`, { redirect: 'manual' });
     assert.equal(response.status, 302, await response.clone().text());
     assert.equal(
