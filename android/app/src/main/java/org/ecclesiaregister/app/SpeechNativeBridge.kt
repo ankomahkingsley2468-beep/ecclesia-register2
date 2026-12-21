@@ -459,6 +459,17 @@ class SpeechNativeBridge(
             session.stopRequested = true
             try { session.recorder.stop() } catch (_: Exception) {}
         }
+        platformSpeechHandler.post {
+            val requestId = platformRequestId
+            if (requestId != null) {
+                platformStopRequested = true
+                try { platformRecognizer?.stopListening() } catch (_: Exception) {
+                    val finalText = platformCommittedText.trim()
+                    if (finalText.isNotBlank()) notifyTranscript(requestId, true, finalText, null)
+                    stopPlatformRecognizerInternal()
+                }
+            }
+        }
     }
 
     private fun writePcmWav(file: File, pcm: ByteArray) {
