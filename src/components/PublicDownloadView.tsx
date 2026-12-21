@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, Monitor, ShieldCheck, Smartphone } from 'lucide-react';
-import { apiRequest, resolveApiUrl } from '../services/apiClient';
+import { apiRequest } from '../services/apiClient';
 import { QrCodeBlock } from './QrCodeBlock';
 import type { AppRelease } from '../types/church';
 
@@ -21,7 +21,9 @@ export const PublicDownloadView: React.FC<PublicDownloadViewProps> = ({ onBack }
 
   const androidLatest = releases.find((r) => r.platform === 'android');
   const windowsLatest = releases.find((r) => r.platform === 'windows');
-  const downloadUrl = resolveApiUrl('/api/public/download/android');
+  const websiteUrl = window.location.origin;
+  const openEcclesiaUrl = `${websiteUrl}/open`;
+  const downloadUrl = `${websiteUrl}/download/android`;
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 p-6">
@@ -34,11 +36,22 @@ export const PublicDownloadView: React.FC<PublicDownloadViewProps> = ({ onBack }
           <span className="text-xs text-slate-500 dark:text-slate-400">Official Application Distribution Center</span>
         </div>
 
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <a href={websiteUrl} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 hover:border-amber-500">
+            <strong className="block text-sm">Website</strong>
+            <span className="text-xs text-slate-500">Browse the Ecclesia Register website.</span>
+          </a>
+          <a href={openEcclesiaUrl} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 hover:border-amber-500">
+            <strong className="block text-sm">Open Ecclesia / Sign in</strong>
+            <span className="text-xs text-slate-500">Sign in and open the workspace assigned to your account.</span>
+          </a>
+        </div>
+
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 flex flex-col md:flex-row items-center justify-between gap-6">
           <div className="space-y-2">
             <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">Ecclesia Register Official Applications</h1>
             <p className="text-sm text-slate-600 dark:text-slate-400 max-w-xl">
-              Download or build the verified offline-first Android APK and Windows Desktop Installer. After installing, open your Church Invitation Link or enter your Church Code to join your congregation.
+              Download the latest approved Android APK or Windows installer. Use Open Ecclesia to sign in to the current website with your registered account.
             </p>
             <div className="flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-400 pt-1">
               <ShieldCheck className="w-4 h-4" />
@@ -75,7 +88,7 @@ export const PublicDownloadView: React.FC<PublicDownloadViewProps> = ({ onBack }
                 rel="noreferrer"
                 className="inline-flex items-center justify-center w-full px-4 py-2.5 rounded-lg bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-semibold hover:opacity-90"
               >
-                Download Android APK directly (v{androidLatest?.version || '1.0.0'})
+                Download latest Android APK directly (v{androidLatest?.version || 'Not yet published'})
               </a>
             </div>
 
@@ -102,7 +115,7 @@ export const PublicDownloadView: React.FC<PublicDownloadViewProps> = ({ onBack }
                 rel="noreferrer"
                 className="inline-flex items-center justify-center w-full px-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
               >
-                View Windows Release Manifest (v{windowsLatest?.version || '1.0.0'})
+                Download Windows Installer (v{windowsLatest?.version || 'Not yet published'})
               </a>
             </div>
           </div>
