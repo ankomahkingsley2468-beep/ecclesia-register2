@@ -522,7 +522,10 @@ export default function App() {
 
   const syncNow = useCallback(async (forceOnline = false) => {
     if (!currentUser?.churchId || (isOffline && !forceOnline)) return;
-    const queue = await getSyncQueue(currentUser.churchId);
+    const queue = (await getSyncQueue(currentUser.churchId)).filter((item) => !(
+      item.entityType === 'secretary_note' && item.status === 'error' &&
+      /server secretary note v\\d+ is newer than your offline edit/i.test(item.errorMessage || '')
+    ));
     if (!getAuthToken()) {
       if (queue.length > 0) {
         setSyncNotice(`Sign out and sign back in while online to upload ${queue.length} queued offline change(s).`);
@@ -862,6 +865,67 @@ export default function App() {
       void syncNow().catch(() => {});
     }
     return fullNote;
+  };
+
+  const handleResolveSecretaryNoteConflict = async (
+    noteId: string,
+    resolution: 'device' | 'server' | 'combine'
+  ): Promise<void> => {
+    if (!currentUser?.churchId || !workspace.church) throw new Error('Your church workspace is not ready.');
+    const queue = await getSyncQueue(currentUser.churchId);
+    const matching = queue.filter((item) => item.entityType === 'secretary_note' && item.entityId === noteId);
+    if (matching.length === 0) throw new Error('The offline note changes could not be found. They have not been deleted.');
+    const serverNote = workspace.secretaryNotes.find((note) => note.id === noteId);
+    if (!serverNote) throw new Error('The latest server copy is not loaded yet. Refresh the workspace and review again.');
+    const latest = [...matching].sort((a, b) => a.queuedAt.localeCompare(b.queuedAt))[matching.length - 1];
+    const offlineNote = (latest.payload || {}) as Partial<SecretaryNote>;
+
+    if (resolution === 'server') {
+      await removeSyncQueueItems(matching.map((item) => item.id));
+      const nextWorkspace = { ...workspace, secretaryNotes: workspace.secretaryNotes.map((note) => note.id === noteId ? serverNote : note) };
+      setWorkspace(nextWorkspace);
+      await saveWorkspaceCache(`${currentUser.id}_${currentUser.churchId || 'platform'}`, nextWorkspace);
+      await refreshQueueState(currentUser.churchId);
+      setSecretaryConflictNotice('Kept the server copy. Your offline version was left available in this review until you dismissed it.');
+      return;
+    }
+
+    let content = offlineNote.content || '';
+    if (resolution === 'combine' && serverNote.content && content && serverNote.content !== content) {
+      if (!content.includes(serverNote.content)) content = `${serverNote.content}\\n\\n--- Offline edits ---\\n${content}`;
+    } else if (resolution === 'combine' && !content) {
+      content = serverNote.content || '';
+    }
+    const rebasedNote: SecretaryNote & { baseVersion: number } = {
+      ...serverNote,
+      ...offlineNote,
+      id: noteId,
+      churchId: workspace.church.id,
+      authorUserId: offlineNote.authorUserId || currentUser.id,
+      content,
+      version: serverNote.version + 1,
+      baseVersion: serverNote.version,
+      updatedAt: new Date().toISOString(),
+      syncStatus: 'pending',
+    };
+    await removeSyncQueueItems(matching.map((item) => item.id));
+    await enqueueSyncMutation({
+      ...latest,
+      id: latest.id,
+      payload: rebasedNote,
+      version: rebasedNote.version,
+      status: 'pending',
+      errorMessage: undefined,
+      queuedAt: new Date().toISOString(),
+    });
+    const nextWorkspace = {
+      ...workspace,
+      secretaryNotes: workspace.secretaryNotes.map((note) => note.id === noteId ? rebasedNote : note),
+    };
+    setWorkspace(nextWorkspace);
+    await saveWorkspaceCache(`${currentUser.id}_${currentUser.churchId || 'platform'}`, nextWorkspace);
+    await refreshQueueState(currentUser.churchId);
+    void syncNow().catch((error) => setSyncNotice(error?.message || 'Could not synchronize the resolved note yet.'));
   };
 
   const handleCreateAnnouncement = async (data: Partial<Announcement>) => {
@@ -1475,6 +1539,8 @@ export default function App() {
                 <SecretaryWorkspaceModule
                   church={church}
                   notes={workspace.secretaryNotes}
+                  noteConflicts={pendingQueue.filter((item) => item.entityType === 'secretary_note' && item.status === 'error' && /server secretary note v\\d+ is newer than your offline edit/i.test(item.errorMessage || ''))}
+                  onResolveNoteConflict={handleResolveSecretaryNoteConflict}
                   minutes={workspace.meetingMinutes}
                   canApproveMinutes={currentUser.role === 'PASTOR' || currentUser.role === 'CHURCH_ADMIN'}
                   onSaveNote={handleSaveNote}
