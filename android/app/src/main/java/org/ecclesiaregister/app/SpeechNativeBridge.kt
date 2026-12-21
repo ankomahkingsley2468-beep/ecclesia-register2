@@ -2,6 +2,14 @@ package org.ecclesiaregister.app
 
 import android.app.Activity
 import android.Manifest
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.content.pm.PackageManager
 import android.media.AudioFormat
 import android.media.AudioRecord
@@ -69,6 +77,14 @@ class SpeechNativeBridge(
         @Volatile var paused: Boolean = false,
         val pcm: ByteArrayOutputStream = ByteArrayOutputStream()
     )
+
+    private val platformSpeechHandler = Handler(Looper.getMainLooper())
+    private var platformRecognizer: SpeechRecognizer? = null
+    private var platformRequestId: String? = null
+    private var platformLanguage: String = "en-GH"
+    private var platformCommittedText: String = ""
+    @Volatile private var platformPaused = false
+    @Volatile private var platformStopRequested = false
 
     private val recordingLock = Any()
     private var activeRecording: RecordingSession? = null
@@ -243,6 +259,166 @@ class SpeechNativeBridge(
                 synchronized(recordingLock) { if (activeRecording?.requestId == requestId) activeRecording = null }
             }
         }.start()
+    }
+
+    /**
+     * Uses Android's on-device streaming recognizer when the OS has an offline
+     * language pack. Partial hypotheses are emitted while speech is in progress.
+     * Whisper.cpp remains the offline fallback when this capability is absent.
+     */
+    @JavascriptInterface
+    fun isOnDeviceRecognitionAvailable(): Boolean {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            SpeechRecognizer.isOnDeviceRecognitionAvailable(activity)
+    }
+
+    @JavascriptInterface
+    fun startPlatformRecognition(requestId: String, language: String) {
+        if (!requestId.matches(Regex("[A-Za-z0-9_-]{1,80}"))) {
+            notifyCaptureState(requestId, false, "Invalid recognition request.")
+            return
+        }
+        if (language != "en-GH" && language != "en-US") {
+            notifyCaptureState(requestId, false, "The on-device live recognizer is currently configured for English. Use the multilingual Whisper path for experimental Akan/Twi transcription.")
+            return
+        }
+        if (!isOnDeviceRecognitionAvailable()) {
+            notifyCaptureState(requestId, false, "This Android device does not have an on-device English speech-recognition service available.")
+            return
+        }
+        platformSpeechHandler.post {
+            try {
+                stopPlatformRecognizerInternal()
+                platformRequestId = requestId
+                platformLanguage = language
+                platformCommittedText = ""
+                platformPaused = false
+                platformStopRequested = false
+                val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(activity)
+                platformRecognizer = recognizer
+                recognizer.setRecognitionListener(object : RecognitionListener {
+                    override fun onReadyForSpeech(params: Bundle?) {
+                        if (platformRequestId == requestId) notifyCaptureState(requestId, true, null)
+                    }
+                    override fun onBeginningOfSpeech() = Unit
+                    override fun onRmsChanged(rmsdB: Float) = Unit
+                    override fun onBufferReceived(buffer: ByteArray?) = Unit
+                    override fun onEndOfSpeech() = Unit
+                    override fun onEvent(eventType: Int, params: Bundle?) = Unit
+                    override fun onPartialResults(partialResults: Bundle?) {
+                        if (platformRequestId != requestId || platformPaused || platformStopRequested) return
+                        val hypothesis = partialResults
+                            ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                            ?.firstOrNull()?.trim().orEmpty()
+                        val visible = listOf(platformCommittedText, hypothesis)
+                            .filter { it.isNotBlank() }.joinToString(" ")
+                        if (visible.isNotBlank()) notifyPartial(requestId, visible)
+                    }
+                    override fun onResults(results: Bundle?) {
+                        if (platformRequestId != requestId) return
+                        val segment = results
+                            ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                            ?.firstOrNull()?.trim().orEmpty()
+                        if (segment.isNotBlank()) {
+                            platformCommittedText = listOf(platformCommittedText, segment)
+                                .filter { it.isNotBlank() }.joinToString(" ")
+                        }
+                        if (platformStopRequested) {
+                            val finalText = platformCommittedText.trim()
+                            if (finalText.isNotBlank()) notifyTranscript(requestId, true, finalText, null)
+                            else notifyTranscript(requestId, false, null, "No recognizable speech was detected.")
+                            stopPlatformRecognizerInternal()
+                        } else if (!platformPaused) {
+                            if (platformCommittedText.isNotBlank()) notifyPartial(requestId, platformCommittedText)
+                            startPlatformRecognizerInternal(requestId)
+                        }
+                    }
+                    override fun onError(error: Int) {
+                        if (platformRequestId != requestId) return
+                        if (platformStopRequested) {
+                            val finalText = platformCommittedText.trim()
+                            if (finalText.isNotBlank()) notifyTranscript(requestId, true, finalText, null)
+                            else notifyTranscript(requestId, false, null, "No recognizable speech was detected.")
+                            stopPlatformRecognizerInternal()
+                            return
+                        }
+                        if (platformPaused) return
+                        // Short no-match/silence boundaries are normal in continuous dictation.
+                        if (error == SpeechRecognizer.ERROR_NO_MATCH ||
+                            error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                            startPlatformRecognizerInternal(requestId)
+                        } else {
+                            notifyTranscript(requestId, false, null, "On-device speech recognition stopped (error $error).")
+                            stopPlatformRecognizerInternal()
+                        }
+                    }
+                })
+                startPlatformRecognizerInternal(requestId)
+            } catch (error: Exception) {
+                notifyCaptureState(requestId, false, error.message ?: "Could not start Android on-device speech recognition.")
+                stopPlatformRecognizerInternal()
+            }
+        }
+    }
+
+    private fun startPlatformRecognizerInternal(requestId: String) {
+        if (platformRequestId != requestId || platformPaused || platformStopRequested) return
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, platformLanguage)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, platformLanguage)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+        }
+        platformRecognizer?.startListening(intent)
+    }
+
+    @JavascriptInterface
+    fun stopPlatformRecognition(requestId: String) {
+        platformSpeechHandler.post {
+            if (platformRequestId != requestId) return@post
+            platformStopRequested = true
+            platformPaused = false
+            try { platformRecognizer?.stopListening() } catch (_: Exception) {
+                val finalText = platformCommittedText.trim()
+                if (finalText.isNotBlank()) notifyTranscript(requestId, true, finalText, null)
+                else notifyTranscript(requestId, false, null, "No recognizable speech was detected.")
+                stopPlatformRecognizerInternal()
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun pausePlatformRecognition(requestId: String) {
+        platformSpeechHandler.post {
+            if (platformRequestId != requestId || platformStopRequested) return@post
+            platformPaused = true
+            try { platformRecognizer?.stopListening() } catch (_: Exception) { }
+            notifyCaptureState(requestId, true, null)
+        }
+    }
+
+    @JavascriptInterface
+    fun resumePlatformRecognition(requestId: String) {
+        platformSpeechHandler.post {
+            if (platformRequestId != requestId || platformStopRequested) return@post
+            platformPaused = false
+            try { startPlatformRecognizerInternal(requestId) } catch (error: Exception) {
+                notifyTranscript(requestId, false, null, error.message ?: "Could not resume live speech recognition.")
+                stopPlatformRecognizerInternal()
+            }
+        }
+    }
+
+    private fun stopPlatformRecognizerInternal() {
+        try { platformRecognizer?.cancel() } catch (_: Exception) { }
+        try { platformRecognizer?.destroy() } catch (_: Exception) { }
+        platformRecognizer = null
+        platformRequestId = null
+        platformPaused = false
+        platformStopRequested = false
+        platformCommittedText = ""
     }
 
     @JavascriptInterface
