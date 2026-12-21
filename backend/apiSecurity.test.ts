@@ -1002,6 +1002,8 @@ test('canonical Android download link redirects only to the latest verified dire
   const previousRepo = process.env.GITHUB_RELEASE_REPO;
   process.env.GITHUB_RELEASE_REPO = 'invalid/repo/config';
   try {
+    // Keep the test isolated from any release rows created by the fixture seed.
+    ctx.db.prepare('DELETE FROM app_releases').run();
     ctx.db.prepare(`
       INSERT INTO app_releases (
         id, platform, version, min_supported_version, release_date, release_notes,
@@ -1015,7 +1017,7 @@ test('canonical Android download link redirects only to the latest verified dire
     );
 
     const response = await fetch(`${ctx.baseUrl}/api/public/download/android`, { redirect: 'manual' });
-    assert.equal(response.status, 302);
+    assert.equal(response.status, 302, await response.clone().text());
     assert.equal(
       response.headers.get('location'),
       'https://github.com/example/ecclesia/releases/download/v9.9.9/Ecclesia-Register-arm64-v8a.apk'
