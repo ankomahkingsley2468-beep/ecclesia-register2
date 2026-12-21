@@ -667,6 +667,26 @@ export function createApp(options: CreateAppOptions) {
     });
   });
 
+  app.get('/api/public/download/android', (_req, res) => {
+    const rel = db.prepare(
+      "SELECT download_url, file_name FROM app_releases WHERE platform = 'android' AND is_verified = 1 ORDER BY created_at DESC LIMIT 1"
+    ).get() as { download_url?: string; file_name?: string } | undefined;
+    const rawUrl = rel?.download_url?.trim() || '';
+    let target: URL;
+    try {
+      target = new URL(rawUrl);
+    } catch {
+      res.status(503).json({ error: 'The latest verified Android APK download is not configured yet.' });
+      return;
+    }
+    if (target.protocol !== 'https:' || !/\\.apk$/i.test(target.pathname)) {
+      res.status(503).json({ error: 'The latest verified Android release does not contain a direct APK download URL.' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.redirect(302, target.toString());
+  });
+
   app.get('/api/releases/manifest/:platform', (req, res) => {
     const platform = req.params.platform === 'windows' ? 'windows' : 'android';
     const rel = db
