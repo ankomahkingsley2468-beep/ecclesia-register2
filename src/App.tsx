@@ -914,6 +914,9 @@ export default function App() {
       churchId: workspace.church.id,
       authorUserId: offlineNote.authorUserId || currentUser.id,
       content,
+      history: [...(serverNote.history || []), ...(offlineNote.history || [])].filter((entry, index, all) =>
+        all.findIndex((candidate) => candidate.timestamp === entry.timestamp && candidate.summary === entry.summary) === index
+      ),
       version: serverNote.version + 1,
       baseVersion: serverNote.version,
       updatedAt: new Date().toISOString(),
