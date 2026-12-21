@@ -667,29 +667,57 @@ export function createApp(options: CreateAppOptions) {
     });
   });
 
-  app.get('/api/public/download/android', (_req, res) => {
-    const rel = db.prepare(
-      "SELECT download_url, file_name FROM app_releases WHERE platform = 'android' AND is_verified = 1 ORDER BY created_at DESC LIMIT 1"
-    ).get() as { download_url?: string; file_name?: string } | undefined;
-    const rawUrl = rel?.download_url?.trim() || '';
+  app.get('/api/public/download/android', async (_req, res) => {
+    // Prefer the latest published GitHub Release. Publishing a GitHub Release is
+    // the explicit release gate; CI artifacts from ordinary branch builds are
+    // never exposed by this canonical public URL.
+    const releaseRepo = (process.env.GITHUB_RELEASE_REPO || 'ankomahkingsley2468-beep/ecclesia-register2').trim();
+    let rawUrl = '';
+    try {
+      if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(releaseRepo)) {
+        throw new Error('Invalid GITHUB_RELEASE_REPO configuration.');
+      }
+      const githubResponse = await fetch(`https://api.github.com/repos/${releaseRepo}/releases/latest`, {
+        headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Ecclesia-Register-release-resolver' },
+        signal: AbortSignal.timeout(6000),
+      });
+      if (githubResponse.ok) {
+        const release = await githubResponse.json() as {
+          assets?: Array<{ name?: string; browser_download_url?: string }>;
+        };
+        const assets = release.assets || [];
+        const apk = assets.find((asset) => /arm64-v8a/i.test(asset.name || '') && /\.apk$/i.test(asset.name || ''))
+          || assets.find((asset) => /\.apk$/i.test(asset.name || ''));
+        rawUrl = apk?.browser_download_url?.trim() || '';
+      }
+    } catch {
+      // Fall through to the database's most recently verified release record.
+    }
+
+    if (!rawUrl) {
+      const rel = db.prepare(
+        "SELECT download_url FROM app_releases WHERE platform = 'android' AND is_verified = 1 ORDER BY created_at DESC LIMIT 1"
+      ).get() as { download_url?: string } | undefined;
+      rawUrl = rel?.download_url?.trim() || '';
+    }
+
     let target: URL;
     try {
       target = new URL(rawUrl);
     } catch {
-      res.status(503).json({ error: 'The latest verified Android APK download is not configured yet.' });
+      res.status(503).json({ error: 'No latest approved, verified Android APK is currently available.' });
       return;
     }
     if (
       target.protocol !== 'https:' ||
-      !target.hostname.toLowerCase().endsWith('github.com') ||
+      target.hostname.toLowerCase() !== 'github.com' ||
       !target.pathname.includes('/releases/download/') ||
       !/\.apk$/i.test(target.pathname)
     ) {
       res.status(503).json({ error: 'The latest verified Android release does not contain a trusted direct APK download URL.' });
       return;
     }
-    // A stable URL must resolve against the latest release at click time.
-    // Avoid intermediary caches retaining an older release after publication.
+    // Never cache a version-specific redirect under this permanent URL.
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
