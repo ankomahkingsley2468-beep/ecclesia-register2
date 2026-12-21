@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.5] - 2026-12-21
+- Prevented repeated offline edits to the same Secretary Note from creating duplicate sync queue entries.
+- Paused automatic retries for known Secretary Note version conflicts while preserving unrelated retry behavior.
+- Added side-by-side review of phone and server note copies, with keep-phone, keep-server, and combine actions.
+- Rebased approved offline note resolutions on the latest server version and archived the offline copy before accepting the server copy.
+- Preserved existing app identity, church data, and permanent Android signing configuration.
+
 ## [1.0.4] - 2026-12-21
 - Added Android on-device streaming English dictation with interim transcript updates; retained offline Whisper fallback.
 - Added separate Website, Open Ecclesia / Sign in, and latest Android download share links.
