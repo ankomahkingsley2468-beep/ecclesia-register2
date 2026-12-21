@@ -258,7 +258,7 @@ export default function App() {
             } else if (item.entityType === 'secretary_note') {
               // For an unresolved version conflict, keep the server snapshot visible for comparison.
               // The offline payload remains untouched in the durable queue until the user chooses.
-              if (item.status === 'error' && /server secretary note v\\d+ is newer than your offline edit/i.test(item.errorMessage || '')) {
+              if (item.status === 'error' && /server secretary note v\d+ is newer than your offline edit/i.test(item.errorMessage || '')) {
                 continue;
               }
               if (item.operation === 'delete') {
@@ -529,7 +529,7 @@ export default function App() {
     if (!currentUser?.churchId || (isOffline && !forceOnline)) return;
     const queue = (await getSyncQueue(currentUser.churchId)).filter((item) => !(
       item.entityType === 'secretary_note' && item.status === 'error' &&
-      /server secretary note v\\d+ is newer than your offline edit/i.test(item.errorMessage || '')
+      /server secretary note v\d+ is newer than your offline edit/i.test(item.errorMessage || '')
     ));
     if (!getAuthToken()) {
       if (queue.length > 0) {
@@ -1549,7 +1549,7 @@ export default function App() {
                 <SecretaryWorkspaceModule
                   church={church}
                   notes={workspace.secretaryNotes}
-                  noteConflicts={pendingQueue.filter((item) => item.entityType === 'secretary_note' && item.status === 'error' && /server secretary note v\\d+ is newer than your offline edit/i.test(item.errorMessage || ''))}
+                  noteConflicts={pendingQueue.filter((item) => item.entityType === 'secretary_note' && item.status === 'error' && /server secretary note v\d+ is newer than your offline edit/i.test(item.errorMessage || ''))}
                   onResolveNoteConflict={handleResolveSecretaryNoteConflict}
                   minutes={workspace.meetingMinutes}
                   canApproveMinutes={currentUser.role === 'PASTOR' || currentUser.role === 'CHURCH_ADMIN'}
