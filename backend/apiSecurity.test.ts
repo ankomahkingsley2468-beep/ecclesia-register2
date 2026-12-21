@@ -996,3 +996,40 @@ test('Synchronization conflicts, duplicate submissions, and unauthorized mutatio
     await ctx.cleanup();
   }
 });
+
+test('canonical Android download link redirects only to the latest verified direct APK', async () => {
+  const ctx = await startTestServer();
+  const previousRepo = process.env.GITHUB_RELEASE_REPO;
+  process.env.GITHUB_RELEASE_REPO = 'invalid/repo/config';
+  try {
+    ctx.db.prepare(`
+      INSERT INTO app_releases (
+        id, platform, version, min_supported_version, release_date, release_notes,
+        download_url, file_name, sha256, is_verified, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      'release-test-android', 'android', '9.9.9', '9.9.9',
+      '2026-12-21', 'Test release',
+      'https://github.com/example/ecclesia/releases/download/v9.9.9/Ecclesia-Register-arm64-v8a.apk',
+      'Ecclesia-Register-arm64-v8a.apk', 'a'.repeat(64), 1, '2026-12-21T00:00:00.000Z'
+    );
+
+    const response = await fetch(`${ctx.baseUrl}/api/public/download/android`, { redirect: 'manual' });
+    assert.equal(response.status, 302);
+    assert.equal(
+      response.headers.get('location'),
+      'https://github.com/example/ecclesia/releases/download/v9.9.9/Ecclesia-Register-arm64-v8a.apk'
+    );
+    assert.match(response.headers.get('cache-control') || '', /no-store/);
+
+    ctx.db.prepare('UPDATE app_releases SET download_url = ? WHERE id = ?')
+      .run('https://example.invalid/not-an-apk.apk', 'release-test-android');
+    const rejected = await fetch(`${ctx.baseUrl}/api/public/download/android`, { redirect: 'manual' });
+    assert.equal(rejected.status, 503);
+  } finally {
+    if (previousRepo === undefined) delete process.env.GITHUB_RELEASE_REPO;
+    else process.env.GITHUB_RELEASE_REPO = previousRepo;
+    await ctx.cleanup();
+  }
+});
+
