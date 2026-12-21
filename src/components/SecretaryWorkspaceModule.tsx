@@ -250,6 +250,7 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
           setInterimText(text);
         }
       },
+      onNotice: (msg) => setFeedback(msg),
       onError: (msg) => {
         setSpeechNotice(msg);
         sessionRef.current = null;
