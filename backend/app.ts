@@ -679,11 +679,20 @@ export function createApp(options: CreateAppOptions) {
       res.status(503).json({ error: 'The latest verified Android APK download is not configured yet.' });
       return;
     }
-    if (target.protocol !== 'https:' || !/\\.apk$/i.test(target.pathname)) {
-      res.status(503).json({ error: 'The latest verified Android release does not contain a direct APK download URL.' });
+    if (
+      target.protocol !== 'https:' ||
+      !target.hostname.toLowerCase().endsWith('github.com') ||
+      !target.pathname.includes('/releases/download/') ||
+      !/\.apk$/i.test(target.pathname)
+    ) {
+      res.status(503).json({ error: 'The latest verified Android release does not contain a trusted direct APK download URL.' });
       return;
     }
-    res.setHeader('Cache-Control', 'public, max-age=300');
+    // A stable URL must resolve against the latest release at click time.
+    // Avoid intermediary caches retaining an older release after publication.
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
     res.redirect(302, target.toString());
   });
 
