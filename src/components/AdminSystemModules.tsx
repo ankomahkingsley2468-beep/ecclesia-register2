@@ -550,7 +550,6 @@ interface ChurchSettingsPanelProps {
 
 export const ChurchSettingsPanel: React.FC<ChurchSettingsPanelProps> = ({
   church,
-  releases,
   onSaveSettings,
   onOpenDownloadPage,
 }) => {
