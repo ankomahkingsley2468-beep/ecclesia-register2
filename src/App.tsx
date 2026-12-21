@@ -47,7 +47,7 @@ import type {
   SyncQueueItem,
   UserAccount,
 } from './types/church';
-import { ApiHttpError, apiRequest, getAuthToken, setAuthToken } from './services/apiClient';
+import { ApiHttpError, apiRequest, getAuthToken, resolveApiUrl, setAuthToken } from './services/apiClient';
 import {
   enqueueSyncMutation,
   getSyncQueue,
@@ -178,6 +178,15 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     return params.get('download') === '1' || window.location.pathname === '/download';
   });
+
+  // Permanent public URLs are version-independent. /open renders the normal
+  // authentication screen; /download/android forwards directly to the API's
+  // current verified-release redirect (never to a version-specific asset).
+  useEffect(() => {
+    if (window.location.pathname === '/download/android') {
+      window.location.replace(resolveApiUrl('/api/public/download/android'));
+    }
+  }, []);
 
   // Offline-first state
   const [simulatedOffline, setSimulatedOffline] = useState<boolean>(() => localStorage.getItem('ecclesia_sim_offline') === 'true');
