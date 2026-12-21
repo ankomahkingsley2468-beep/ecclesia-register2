@@ -41,13 +41,26 @@
 - Avoid adding large runtime dependencies until device compatibility, package size, and maintenance cost are justified.
 - Preserve stable APIs and isolate platform-specific behavior behind explicit interfaces.
 
-## 7. Quality and Accessibility
+## 7. Performance Engineering and Selective Rust Use
+- Keep the current React + TypeScript application, Node.js/TypeScript services, Kotlin Android integration, and SQLite/Turso data architecture as the default architecture. **Do not rewrite or replace these languages or frameworks with Rust.**
+- Rust is an approved additional language for narrowly scoped, performance-critical native components only when profiling demonstrates a material CPU, memory, latency, or energy bottleneck that cannot be adequately addressed within the existing implementation.
+- Before introducing Rust, record a reproducible baseline and benchmark the proposed workload on representative supported devices/targets. Define measurable acceptance thresholds and compare the Rust implementation against the existing implementation. If the expected improvement is not material, do not add Rust.
+- Appropriate candidate workloads, subject to measurement, include CPU-intensive audio/DSP or audio decoding/transforms; large-scale data transformation, compression, hashing, or encryption; computationally expensive report aggregation; and high-volume synchronization diff/merge computation. These are candidates, not authorization to rewrite existing features or move business rules wholesale.
+- Keep UI, navigation, forms, accessibility, application workflows, authentication/session handling, authorization, business rules, API orchestration, and ordinary CRUD in React/TypeScript or the existing Node.js/TypeScript services. Keep Android lifecycle, permissions, notifications, downloads, printing, WebView bridges, and platform APIs in Kotlin. Keep database schema, migrations, and ordinary SQL queries in the existing database layer.
+- Integrate Rust behind a small, versioned, documented interface. On Android use the Android NDK with a stable JNI/FFI boundary (or an established safe binding such as UniFFI where suitable); on Windows use a compatible native library boundary. For Node.js use a maintained Node-API binding only when a backend workload is proven to need it. Do not introduce Rust/WASM into the WebView or browser path by default.
+- Preserve support for all existing targets and ABIs. A Rust component must provide compatible builds for every affected supported target (including Android arm64-v8a, armeabi-v7a, and x86_64 where that target is shipped) or retain a tested fallback. Never silently drop an ABI or platform.
+- Rust components must not own or migrate the user's database, change data formats, bypass existing authentication/authorization, or alter signing/package identities. Preserve existing APIs and persisted data formats unless a separately approved specification explicitly requires a compatible migration.
+- Keep Rust dependencies minimal and audited; pin toolchain and crate versions, review licenses and supply-chain risks, prohibit unsafe code unless specifically justified and reviewed, and define clear error propagation, cancellation, memory ownership, thread/lifecycle, and resource-release behavior across FFI.
+- Add unit, integration, cross-target build, regression, and benchmark tests. Test fallback behavior when the native library is unavailable or fails. Measure binary/package-size impact, startup time, memory, battery/thermal impact, and performance on representative hardware.
+- Rust adoption must be incremental, feature-scoped, reversible, and governed by the same Spec Kit approval, minimal-diff, branch, test, and release-signing rules as every other change. Never start a broad language migration without explicit user approval.
+
+## 8. Quality and Accessibility
 - Test requirements, not merely whether a screen renders.
 - Test offline playback, interruption/restart, audio focus, Android lifecycle, model download failure, low-storage behavior, and fallback to device TTS.
 - Measure model size, startup time, generation speed, memory use, battery impact, and intelligibility on representative Android hardware.
 - Provide clear labels, progress, preview controls, and accessible playback controls; never show fake or nonfunctional options.
 
-## 8. Quality-Gated Delivery and Release Controls
+## 9. Quality-Gated Delivery and Release Controls
 - Run the repository's existing tests, type checks, and relevant Android build checks; add focused tests for new behavior.
 - Fix failures and rerun affected checks before reporting completion.
 - Work on feature branches. Do not merge to `main`, deploy production, publish a public release, or distribute a signed release APK without explicit user approval.
