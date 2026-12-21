@@ -59,6 +59,11 @@ declare global {
       stopRecording: (requestId: string) => void;
       pauseRecording: (requestId: string) => void;
       resumeRecording: (requestId: string) => void;
+      isOnDeviceRecognitionAvailable?: () => boolean;
+      startPlatformRecognition?: (requestId: string, language: string) => void;
+      stopPlatformRecognition?: (requestId: string) => void;
+      pausePlatformRecognition?: (requestId: string) => void;
+      resumePlatformRecognition?: (requestId: string) => void;
     };
     __ecclesiaSpeechModelResult?: (payload: string) => void;
     __ecclesiaSpeechModelProgress?: (payload: string) => void;
@@ -203,7 +208,7 @@ export interface SpeechSessionHandle {
   stop: () => void;
   pause?: () => void;
   resume?: () => void;
-  engineUsed: 'web_speech_api' | 'local_whisper_cpp' | 'local_audio_recorder';
+  engineUsed: 'web_speech_api' | 'local_whisper_cpp' | 'local_android_streaming' | 'local_audio_recorder';
 }
 
 export function isWebSpeechSupported(): boolean {
@@ -437,13 +442,29 @@ export function startLiveDictation(opts: {
     let stopped = false;
     let startRequested = false;
     let nativeStarted = false;
+    let platformStarted = false;
     let ended = false;
     let cumulativePartial = '';
-    const finish = () => { if (!ended) { ended = true; opts.onEnd(); } };
+    const finish = () => {
+      if (!ended) {
+        ended = true;
+        androidTranscriptionWaiters.delete(requestId);
+        androidPartialWaiters.delete(requestId);
+        androidPartialErrorWaiters.delete(requestId);
+        androidCaptureStateWaiters.delete(requestId);
+        opts.onEnd();
+      }
+    };
 
     androidPartialWaiters.set(requestId, (transcript) => {
-      cumulativePartial = mergeTranscriptWindows(cumulativePartial, transcript);
-      opts.onTranscript(cumulativePartial, false);
+      if (platformStarted) {
+        // Android on-device recognizer returns a full interim hypothesis, not a
+        // new audio segment. Replace the interim text instead of overlap-merging it.
+        opts.onTranscript(transcript, false);
+      } else {
+        cumulativePartial = mergeTranscriptWindows(cumulativePartial, transcript);
+        opts.onTranscript(cumulativePartial, false);
+      }
     });
     androidPartialErrorWaiters.set(requestId, (message) => opts.onNotice?.(message));
     androidTranscriptionWaiters.set(requestId, (result) => {
@@ -458,11 +479,34 @@ export function startLiveDictation(opts: {
 
     void (async () => {
       try {
+        // Prefer the Android OS on-device streaming recognizer for English. It
+        // emits interim hypotheses during speech, without waiting for a Whisper
+        // audio window or downloading a Whisper model first.
+        if (opts.language !== 'ak-TW' &&
+            bridge.isOnDeviceRecognitionAvailable?.() &&
+            bridge.startPlatformRecognition &&
+            bridge.stopPlatformRecognition) {
+          startRequested = true;
+          const platformStart = await new Promise<{ ok: boolean; error?: string }>((resolve) => {
+            androidCaptureStateWaiters.set(requestId, resolve);
+            bridge.startPlatformRecognition!(requestId, 'en-US');
+          });
+          if (platformStart.ok) {
+            platformStarted = true;
+            nativeStarted = true;
+            opts.onStateChange?.('recording');
+            if (stopped) {
+              opts.onStateChange?.('transcribing');
+              bridge.stopPlatformRecognition(requestId);
+            }
+            return;
+          }
+          androidCaptureStateWaiters.delete(requestId);
+          opts.onNotice?.(platformStart.error || 'On-device live recognition is unavailable; switching to the offline Whisper engine.');
+        }
+
         await ensureAndroidModel(nativeModelId);
         if (stopped) {
-          androidTranscriptionWaiters.delete(requestId);
-          androidPartialWaiters.delete(requestId);
-          androidPartialErrorWaiters.delete(requestId);
           finish();
           return;
         }
@@ -494,18 +538,25 @@ export function startLiveDictation(opts: {
         stopped = true;
         if (nativeStarted) {
           opts.onStateChange?.('transcribing');
-          bridge.stopRecording(requestId);
+          if (platformStarted && bridge.stopPlatformRecognition) bridge.stopPlatformRecognition(requestId);
+          else bridge.stopRecording(requestId);
         } else if (!startRequested) {
           // Model verification/download is still running; startup will observe stopped and exit.
         }
       },
       pause: () => {
-        if (!stopped && nativeStarted) bridge.pauseRecording(requestId);
+        if (!stopped && nativeStarted) {
+          if (platformStarted && bridge.pausePlatformRecognition) bridge.pausePlatformRecognition(requestId);
+          else bridge.pauseRecording(requestId);
+        }
       },
       resume: () => {
-        if (!stopped && nativeStarted) bridge.resumeRecording(requestId);
+        if (!stopped && nativeStarted) {
+          if (platformStarted && bridge.resumePlatformRecognition) bridge.resumePlatformRecognition(requestId);
+          else bridge.resumeRecording(requestId);
+        }
       },
-      engineUsed: 'local_whisper_cpp',
+      engineUsed: platformStarted ? 'local_android_streaming' : 'local_whisper_cpp',
     };
   }
 
