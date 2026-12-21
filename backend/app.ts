@@ -648,70 +648,23 @@ export function createApp(options: CreateAppOptions) {
     });
   });
 
-  app.get('/api/public/releases', async (_req, res) => {
+  app.get('/api/public/releases', (_req, res) => {
     const rows = db.prepare('SELECT * FROM app_releases ORDER BY created_at DESC').all() as any[];
-    const releases = rows.map((r) => ({
-      id: r.id,
-      platform: r.platform,
-      version: r.version,
-      minSupportedVersion: r.min_supported_version,
-      releaseDate: r.release_date,
-      releaseNotes: r.release_notes,
-      downloadUrl: r.download_url,
-      fileName: r.file_name,
-      sha256: r.sha256,
-      isVerified: Boolean(r.is_verified),
-      createdAt: r.created_at,
-    }));
-
-    // Keep the public release catalogue aligned with the latest published
-    // GitHub Release, just like the permanent download redirects.
-    const releaseRepo = (process.env.GITHUB_RELEASE_REPO || 'ankomahkingsley2468-beep/ecclesia-register2').trim();
-    try {
-      if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(releaseRepo)) {
-        throw new Error('Invalid GITHUB_RELEASE_REPO configuration.');
-      }
-      const githubResponse = await fetch(`https://api.github.com/repos/${releaseRepo}/releases/latest`, {
-        headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Ecclesia-Register-release-catalogue' },
-        signal: AbortSignal.timeout(6000),
-      });
-      if (githubResponse.ok) {
-        const latest = await githubResponse.json() as {
-          tag_name?: string; body?: string; published_at?: string;
-          assets?: Array<{ name?: string; browser_download_url?: string; digest?: string }>;
-        };
-        const version = (latest.tag_name || '').replace(/^v/i, '');
-        const releaseDate = (latest.published_at || '').slice(0, 10);
-        const assetFor = (platform: 'android' | 'windows') => platform === 'android'
-          ? (latest.assets || []).find((asset) => /arm64-v8a/i.test(asset.name || '') && /\.apk$/i.test(asset.name || ''))
-            || (latest.assets || []).find((asset) => /\.apk$/i.test(asset.name || ''))
-          : (latest.assets || []).find((asset) => /ChurchManagement-Setup.*\.exe$/i.test(asset.name || ''));
-        for (const platform of ['android', 'windows'] as const) {
-          const asset = assetFor(platform);
-          const assetUrl = asset?.browser_download_url?.trim() || '';
-          if (!version || !asset?.name || !assetUrl) continue;
-          const existingIndex = releases.findIndex((item) => item.platform === platform);
-          const dynamicRelease = {
-            id: `github-${latest.tag_name}-${platform}`,
-            platform,
-            version,
-            minSupportedVersion: version,
-            releaseDate,
-            releaseNotes: latest.body || '',
-            downloadUrl: assetUrl,
-            fileName: asset.name,
-            sha256: asset.digest || '',
-            isVerified: true,
-            createdAt: latest.published_at || '',
-          };
-          if (existingIndex >= 0) releases.splice(existingIndex, 1);
-          releases.unshift(dynamicRelease);
-        }
-      }
-    } catch {
-      // Existing verified database entries remain available if GitHub is offline.
-    }
-    res.json({ releases });
+    res.json({
+      releases: rows.map((r) => ({
+        id: r.id,
+        platform: r.platform,
+        version: r.version,
+        minSupportedVersion: r.min_supported_version,
+        releaseDate: r.release_date,
+        releaseNotes: r.release_notes,
+        downloadUrl: r.download_url,
+        fileName: r.file_name,
+        sha256: r.sha256,
+        isVerified: Boolean(r.is_verified),
+        createdAt: r.created_at,
+      })),
+    });
   });
 
   app.get('/api/public/download/android', async (_req, res) => {
