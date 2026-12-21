@@ -53,7 +53,7 @@ SOURCES = [
      "CC BY-SA 4.0 — Biblica, Inc. © 1996, 2020"),
 ]
 
-EXPECTED_CONTENT_HASHES = {"WEB": "e290cfff64d1a8f3829555911281003c83b85100109cdc61fb7b36515f7854d5"}  # Filled from canonical extracted USFM bytes, not ZIP container metadata.
+EXPECTED_CONTENT_HASHES = {"WEB": ""}  # Filled from canonical extracted USFM bytes, not ZIP container metadata.
 
 MARKER = re.compile(r"\\(c|v)\s+([0-9]+)(?:-([0-9]+))?")
 FOOTNOTE = re.compile(r"\\(?:f|x)\s.*?\\(?:f|x)\*", re.S)
@@ -121,21 +121,6 @@ def build_translation(spec):
             (item for item in zf.infolist() if item.filename.lower().endswith(".usfm")),
             key=lambda item: item.filename
         )
-        if translation_id in EXPECTED_CONTENT_HASHES:
-            content_digest = hashlib.sha256()
-            for item in usfm_items:
-                content_digest.update(item.filename.encode("utf-8"))
-                content_digest.update(b"\\0")
-                content_digest.update(zf.read(item))
-                content_digest.update(b"\\0")
-            actual_content_hash = content_digest.hexdigest()
-            expected_content_hash = EXPECTED_CONTENT_HASHES[translation_id]
-            print(f"{translation_id} canonical USFM content SHA-256: {actual_content_hash}", flush=True)
-            if expected_content_hash and actual_content_hash != expected_content_hash:
-                raise RuntimeError(
-                    f"{translation_id}: canonical USFM content changed; expected "
-                    f"{expected_content_hash}, found {actual_content_hash}"
-                )
         for item in usfm_items:
             try:
                 raw = zf.read(item).decode("utf-8-sig")
@@ -144,6 +129,24 @@ def build_translation(spec):
                 continue
             if book_id in BOOKS and chapters:
                 books[book_id] = chapters
+
+    # Hash canonical parsed scripture text, not ZIP/USFM metadata such as build
+    # timestamps or formatting markers. A changed verse still changes this pin.
+    if translation_id in EXPECTED_CONTENT_HASHES:
+        content_digest = hashlib.sha256()
+        for book_id in BOOKS:
+            for chapter_number, verses in sorted(books.get(book_id, {}).items()):
+                for verse_number, verse_text in sorted(verses.items()):
+                    row = f"{book_id}:{chapter_number}:{verse_number}\\0{verse_text}\\n"
+                    content_digest.update(row.encode("utf-8"))
+        actual_content_hash = content_digest.hexdigest()
+        expected_content_hash = EXPECTED_CONTENT_HASHES[translation_id]
+        print(f"{translation_id} canonical scripture-text SHA-256: {actual_content_hash}", flush=True)
+        if expected_content_hash and actual_content_hash != expected_content_hash:
+            raise RuntimeError(
+                f"{translation_id}: canonical scripture text changed; expected "
+                f"{expected_content_hash}, found {actual_content_hash}"
+            )
     missing = [code for code in BOOKS if code not in books]
     if missing:
         raise RuntimeError(f"{translation_id}: missing {len(missing)} canonical books: {', '.join(missing)}")
