@@ -26,6 +26,7 @@ import type {
 } from '../types/church';
 import { ChurchLogoMark, ChurchLogoModal } from './ChurchLogoMark';
 import { QrCodeBlock } from './QrCodeBlock';
+import { resolveApiUrl } from '../services/apiClient';
 
 interface SyncDashboardProps {
   isOffline: boolean;
@@ -559,7 +560,7 @@ export const ChurchSettingsPanel: React.FC<ChurchSettingsPanelProps> = ({
   const [feedback, setFeedback] = useState('');
 
   const androidLatest = releases.find((r) => r.platform === 'android');
-  const appDownloadUrl = typeof window !== 'undefined' ? `${window.location.origin}/?download=1` : '/?download=1';
+  const appDownloadUrl = resolveApiUrl('/api/public/download/android');
 
   return (
     <div className="space-y-6">
