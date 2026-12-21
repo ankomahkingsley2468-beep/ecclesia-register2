@@ -185,6 +185,8 @@ export default function App() {
   useEffect(() => {
     if (window.location.pathname === '/download/android') {
       window.location.replace(resolveApiUrl('/api/public/download/android'));
+    } else if (window.location.pathname === '/download/windows') {
+      window.location.replace(resolveApiUrl('/api/public/download/windows'));
     }
   }, []);
 
