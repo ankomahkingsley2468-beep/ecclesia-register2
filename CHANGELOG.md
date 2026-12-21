@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.4] - 2026-12-21
+- Added Android on-device streaming English dictation with interim transcript updates; retained offline Whisper fallback.
+- Added separate Website, Open Ecclesia / Sign in, and latest Android download share links.
+- Added stable latest Windows installer download route.
+- Made permanent Android and Windows download URLs resolve to the latest approved GitHub Release assets.
+- Preserved existing Android package identity and permanent release signing configuration.
+
 ## [1.0.0] - 2026-12-07
 - Initial full-stack release of Ecclesia Register multi-church management ecosystem.
 - Added multi-church onboarding, strict church isolation, and role-based access control across 7 role tiers.
