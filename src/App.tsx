@@ -186,6 +186,7 @@ export default function App() {
   const [pendingQueue, setPendingQueue] = useState<SyncQueueItem[]>([]);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [syncNotice, setSyncNotice] = useState<string>('');
+  const [secretaryConflictNotice, setSecretaryConflictNotice] = useState<string>('');
   const [authNotice, setAuthNotice] = useState<string>('');
   const sessionBootstrapRef = useRef(false);
 
@@ -529,8 +530,13 @@ export default function App() {
       for (const r of issues) {
         await markSyncItemError(r.id, r.message || (r.status === 'conflict' ? 'Sync conflict detected' : 'Sync error'));
       }
-      if (issues.length > 0) {
-        setSyncNotice(issues[0].message || `${issues.length} offline item(s) require attention before sync can complete.`);
+      const secretaryIssues = issues.filter((result) => queue.some((item) => item.id === result.id && item.entityType === 'secretary_note'));
+      const otherIssues = issues.filter((result) => !secretaryIssues.some((secretaryIssue) => secretaryIssue.id === result.id));
+      if (secretaryIssues.length > 0) {
+        setSecretaryConflictNotice(secretaryIssues[0].message || 'A Secretary note has a newer server version. Review both copies before resolving the conflict.');
+      }
+      if (otherIssues.length > 0) {
+        setSyncNotice(otherIssues[0].message || `${otherIssues.length} offline item(s) require attention before sync can complete.`);
       }
     }
     await loadWorkspace(currentUser);
@@ -1144,6 +1150,14 @@ export default function App() {
         </header>
 
         <main className="flex-1 p-4 lg:p-8 max-w-7xl w-full mx-auto">
+          {activeNav === 'secretary' && secretaryConflictNotice && (
+            <div className="mb-4 p-3 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-200 flex items-center justify-between gap-2" role="alert">
+              <span>{secretaryConflictNotice}</span>
+              <button type="button" onClick={() => setSecretaryConflictNotice('')} aria-label="Dismiss Secretary note conflict notice">
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
           {syncNotice && (
             <div className="mb-4 p-3 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-200 flex items-center justify-between gap-2" role="status">
               <span>{syncNotice}</span>
