@@ -490,7 +490,7 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
                   const phoneContent = offlineNote.content || '';
                   const serverContent = serverNote.content || '';
                   const resolvedContent = choice === 'combine' && serverContent && phoneContent && !phoneContent.includes(serverContent)
-                    ? `${serverContent}\\n\\n--- Offline edits ---\\n${phoneContent}`
+                    ? `${serverContent}\n\n--- Offline edits ---\n${phoneContent}`
                     : (phoneContent || serverContent);
                   const rebasedActiveNote = {
                     ...serverNote,
