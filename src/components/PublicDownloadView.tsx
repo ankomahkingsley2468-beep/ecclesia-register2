@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, Monitor, ShieldCheck, Smartphone } from 'lucide-react';
-import { apiRequest } from '../services/apiClient';
+import { apiRequest, getApiBaseUrl } from '../services/apiClient';
 import { QrCodeBlock } from './QrCodeBlock';
 import type { AppRelease } from '../types/church';
 
@@ -21,7 +21,7 @@ export const PublicDownloadView: React.FC<PublicDownloadViewProps> = ({ onBack }
 
   const androidLatest = releases.find((r) => r.platform === 'android');
   const windowsLatest = releases.find((r) => r.platform === 'windows');
-  const websiteUrl = window.location.origin;
+  const websiteUrl = getApiBaseUrl() || window.location.origin;
   const openEcclesiaUrl = `${websiteUrl}/open`;
   const downloadUrl = `${websiteUrl}/download/android`;
   const windowsDownloadUrl = `${websiteUrl}/download/windows`;
