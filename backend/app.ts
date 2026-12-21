@@ -667,6 +667,18 @@ export function createApp(options: CreateAppOptions) {
     });
   });
 
+  // Public, version-independent links. These server redirects happen before
+  // the SPA loads, so APK/EXE downloads start without an intermediate page.
+  app.get('/download/android', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.redirect(302, '/api/public/download/android');
+  });
+
+  app.get('/download/windows', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.redirect(302, '/api/public/download/windows');
+  });
+
   app.get('/api/public/download/android', async (_req, res) => {
     // Prefer the latest published GitHub Release. Publishing a GitHub Release is
     // the explicit release gate; CI artifacts from ordinary branch builds are
