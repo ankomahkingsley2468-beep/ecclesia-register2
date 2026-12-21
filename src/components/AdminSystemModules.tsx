@@ -559,7 +559,6 @@ export const ChurchSettingsPanel: React.FC<ChurchSettingsPanelProps> = ({
   const [showShareModal, setShowShareModal] = useState(false);
   const [feedback, setFeedback] = useState('');
 
-  const androidLatest = releases.find((r) => r.platform === 'android');
   const websiteUrl = getApiBaseUrl() || window.location.origin;
   const openEcclesiaUrl = `${websiteUrl}/open`;
   const appDownloadUrl = `${websiteUrl}/download/android`;
