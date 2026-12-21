@@ -484,9 +484,25 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
               setConflictActionError('');
               try {
                 await onResolveNoteConflict(item.entityId, choice);
-                if (choice === 'server' && serverNote) setActiveNote(serverNote);
-                else if (choice === 'device') setActiveNote(offlineNote);
-                else if (serverNote) setActiveNote({ ...serverNote, ...offlineNote, content: [serverNote.content, offlineNote.content].filter(Boolean).filter((value, index, all) => all.indexOf(value) === index).join('\n\n--- Offline edits ---\n') });
+                if (choice === 'server' && serverNote) {
+                  setActiveNote(serverNote);
+                } else if (serverNote) {
+                  const phoneContent = offlineNote.content || '';
+                  const serverContent = serverNote.content || '';
+                  const resolvedContent = choice === 'combine' && serverContent && phoneContent && !phoneContent.includes(serverContent)
+                    ? `${serverContent}\\n\\n--- Offline edits ---\\n${phoneContent}`
+                    : (phoneContent || serverContent);
+                  const rebasedActiveNote = {
+                    ...serverNote,
+                    ...offlineNote,
+                    content: resolvedContent,
+                    version: serverNote.version + 1,
+                    baseVersion: serverNote.version,
+                    history: [...(serverNote.history || []), ...(offlineNote.history || [])],
+                    syncStatus: 'pending' as const,
+                  };
+                  setActiveNote(rebasedActiveNote);
+                }
               } catch (error: any) {
                 setConflictActionError(error?.message || 'Could not resolve this note yet. Your copies remain saved.');
               } finally {
