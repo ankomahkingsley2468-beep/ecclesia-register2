@@ -724,6 +724,57 @@ export function createApp(options: CreateAppOptions) {
     res.redirect(302, target.toString());
   });
 
+  app.get('/api/public/download/windows', async (_req, res) => {
+    const releaseRepo = (process.env.GITHUB_RELEASE_REPO || 'ankomahkingsley2468-beep/ecclesia-register2').trim();
+    let rawUrl = '';
+    try {
+      if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(releaseRepo)) {
+        throw new Error('Invalid GITHUB_RELEASE_REPO configuration.');
+      }
+      const githubResponse = await fetch(`https://api.github.com/repos/${releaseRepo}/releases/latest`, {
+        headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Ecclesia-Register-release-resolver' },
+        signal: AbortSignal.timeout(6000),
+      });
+      if (githubResponse.ok) {
+        const release = await githubResponse.json() as {
+          assets?: Array<{ name?: string; browser_download_url?: string }>;
+        };
+        const installer = (release.assets || []).find((asset) =>
+          /ChurchManagement-Setup.*\.exe$/i.test(asset.name || '')
+        );
+        rawUrl = installer?.browser_download_url?.trim() || '';
+      }
+    } catch {
+      // Fall through to the most recently verified Windows release record.
+    }
+    if (!rawUrl) {
+      const rel = db.prepare(
+        "SELECT download_url FROM app_releases WHERE platform = 'windows' AND is_verified = 1 ORDER BY created_at DESC LIMIT 1"
+      ).get() as { download_url?: string } | undefined;
+      rawUrl = rel?.download_url?.trim() || '';
+    }
+    let target: URL;
+    try {
+      target = new URL(rawUrl);
+    } catch {
+      res.status(503).json({ error: 'No latest approved, verified Windows installer is currently available.' });
+      return;
+    }
+    if (
+      target.protocol !== 'https:' ||
+      target.hostname.toLowerCase() !== 'github.com' ||
+      !target.pathname.includes('/releases/download/') ||
+      !/\.exe$/i.test(target.pathname)
+    ) {
+      res.status(503).json({ error: 'The latest verified Windows release does not contain a trusted installer URL.' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    res.redirect(302, target.toString());
+  });
+
   app.get('/api/releases/manifest/:platform', (req, res) => {
     const platform = req.params.platform === 'windows' ? 'windows' : 'android';
     const rel = db
