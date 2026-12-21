@@ -877,6 +877,7 @@ export default function App() {
     resolution: 'device' | 'server' | 'combine'
   ): Promise<void> => {
     if (!currentUser?.churchId || !workspace.church) throw new Error('Your church workspace is not ready.');
+    if (isOffline) throw new Error('Connect to the internet before resolving this conflict so the latest server copy can be checked. Your offline copy is still saved.');
     const queue = await getSyncQueue(currentUser.churchId);
     const matching = queue.filter((item) => item.entityType === 'secretary_note' && item.entityId === noteId);
     if (matching.length === 0) throw new Error('The offline note changes could not be found. They have not been deleted.');
