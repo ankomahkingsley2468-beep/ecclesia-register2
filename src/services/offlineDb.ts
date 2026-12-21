@@ -125,25 +125,74 @@ async function readLocalIdbQueue(churchId?: string): Promise<SyncQueueItem[]> {
   }
 }
 
-export async function enqueueSyncMutation(item: SyncQueueItem): Promise<void> {
+
+/** Collapse repeated edits to the same Secretary note into one durable queue item.
+ * The earliest baseVersion is retained so the server can detect concurrent edits;
+ * the newest payload wins, and an existing error remains blocked for review.
+ */
+export function coalesceSecretaryNoteQueueItems(items: SyncQueueItem[]): SyncQueueItem[] {
+  const groups = new Map<string, SyncQueueItem[]>();
+  const others: SyncQueueItem[] = [];
+  for (const item of items) {
+    if (item.entityType !== 'secretary_note' || item.operation === 'delete') {
+      others.push(item);
+      continue;
+    }
+    const key = `${item.churchId}:${item.entityId}`;
+    groups.set(key, [...(groups.get(key) || []), item]);
+  }
+  for (const group of groups.values()) {
+    const ordered = [...group].sort((a, b) => a.queuedAt.localeCompare(b.queuedAt));
+    const first = ordered[0];
+    const latest = ordered[ordered.length - 1];
+    const firstPayload = (first.payload || {}) as Record<string, unknown>;
+    const latestPayload = (latest.payload || {}) as Record<string, unknown>;
+    const hasError = ordered.find((item) => item.status === 'error');
+    others.push({
+      ...latest,
+      id: first.id,
+      queuedAt: first.queuedAt,
+      payload: {
+        ...latestPayload,
+        ...(firstPayload.baseVersion !== undefined ? { baseVersion: firstPayload.baseVersion } : {}),
+      },
+      status: hasError ? 'error' : 'pending',
+      ...(hasError?.errorMessage ? { errorMessage: hasError.errorMessage } : {}),
+    });
+  }
+  return others.sort((a, b) => a.queuedAt.localeCompare(b.queuedAt));
+}
+
+async function persistQueueItem(item: SyncQueueItem): Promise<void> {
   try {
     const db = await openOfflineDb();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_QUEUE, 'readwrite');
       tx.objectStore(STORE_QUEUE).put(item);
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
+      tx.onerror = () => reject(tx.error || new Error('Could not persist sync queue item.'));
     });
   } catch {
     const current = await readLocalIdbQueue();
-    const filtered = current.filter((x) => x.id !== item.id);
-    localStorage.setItem('ecclesia_sync_queue', JSON.stringify([...filtered, item]));
+    localStorage.setItem('ecclesia_sync_queue', JSON.stringify([...current.filter((x) => x.id !== item.id), item]));
   }
+  await desktopSyncFetch('/api/desktop/sync-queue', { method: 'POST', body: JSON.stringify({ item }) });
+}
 
-  await desktopSyncFetch('/api/desktop/sync-queue', {
-    method: 'POST',
-    body: JSON.stringify({ item }),
-  });
+export async function enqueueSyncMutation(item: SyncQueueItem): Promise<void> {
+  if (item.entityType === 'secretary_note' && item.operation !== 'delete') {
+    const existing = (await getSyncQueue(item.churchId)).filter((queued) =>
+      queued.entityType === 'secretary_note' && queued.entityId === item.entityId && queued.operation !== 'delete'
+    );
+    if (existing.length > 0) {
+      const merged = coalesceSecretaryNoteQueueItems([...existing, item])[0];
+      const obsoleteIds = existing.map((queued) => queued.id).filter((id) => id !== merged.id);
+      await removeSyncQueueItems(obsoleteIds);
+      await persistQueueItem(merged);
+      return;
+    }
+  }
+  await persistQueueItem(item);
 }
 
 export async function getSyncQueue(churchId?: string): Promise<SyncQueueItem[]> {
@@ -161,7 +210,16 @@ export async function getSyncQueue(churchId?: string): Promise<SyncQueueItem[]> 
   for (const item of localItems) {
     if (!byId.has(item.id)) byId.set(item.id, item);
   }
-  return Array.from(byId.values()).sort((a, b) => a.queuedAt.localeCompare(b.queuedAt));
+  const combined = Array.from(byId.values()).sort((a, b) => a.queuedAt.localeCompare(b.queuedAt));
+  const compacted = coalesceSecretaryNoteQueueItems(combined);
+  const compactedIds = new Set(compacted.map((item) => item.id));
+  const obsoleteIds = combined.filter((item) => !compactedIds.has(item.id)).map((item) => item.id);
+  if (obsoleteIds.length > 0) {
+    await removeSyncQueueItems(obsoleteIds);
+    const canonicalNotes = compacted.filter((item) => item.entityType === 'secretary_note');
+    for (const item of canonicalNotes) await persistQueueItem(item);
+  }
+  return compacted;
 }
 
 export async function removeSyncQueueItems(ids: string[]): Promise<void> {
