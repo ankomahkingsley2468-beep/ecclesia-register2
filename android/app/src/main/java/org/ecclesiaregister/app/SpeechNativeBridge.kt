@@ -84,6 +84,7 @@ class SpeechNativeBridge(
     private var platformLanguage: String = "en-GH"
     private var platformCommittedText: String = ""
     @Volatile private var platformPaused = false
+    @Volatile private var platformReady = false
     @Volatile private var platformStopRequested = false
 
     private val recordingLock = Any()
@@ -293,12 +294,16 @@ class SpeechNativeBridge(
                 platformLanguage = language
                 platformCommittedText = ""
                 platformPaused = false
+                platformReady = false
                 platformStopRequested = false
                 val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(activity)
                 platformRecognizer = recognizer
                 recognizer.setRecognitionListener(object : RecognitionListener {
                     override fun onReadyForSpeech(params: Bundle?) {
-                        if (platformRequestId == requestId) notifyCaptureState(requestId, true, null)
+                        if (platformRequestId == requestId) {
+                            platformReady = true
+                            notifyCaptureState(requestId, true, null)
+                        }
                     }
                     override fun onBeginningOfSpeech() = Unit
                     override fun onRmsChanged(rmsdB: Float) = Unit
@@ -335,6 +340,11 @@ class SpeechNativeBridge(
                     }
                     override fun onError(error: Int) {
                         if (platformRequestId != requestId) return
+                        if (!platformReady && !platformStopRequested) {
+                            notifyCaptureState(requestId, false, "Android on-device English recognition could not start (error $error). Falling back to offline Whisper.")
+                            stopPlatformRecognizerInternal()
+                            return
+                        }
                         if (platformStopRequested) {
                             val finalText = platformCommittedText.trim()
                             if (finalText.isNotBlank()) notifyTranscript(requestId, true, finalText, null)
@@ -371,7 +381,16 @@ class SpeechNativeBridge(
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
         }
-        platformRecognizer?.startListening(intent)
+        try {
+            platformRecognizer?.startListening(intent)
+        } catch (error: Exception) {
+            if (!platformReady) {
+                notifyCaptureState(requestId, false, error.message ?: "Android on-device recognition could not start.")
+            } else {
+                notifyTranscript(requestId, false, null, error.message ?: "Android on-device recognition could not continue.")
+            }
+            stopPlatformRecognizerInternal()
+        }
     }
 
     @JavascriptInterface
@@ -417,6 +436,7 @@ class SpeechNativeBridge(
         platformRecognizer = null
         platformRequestId = null
         platformPaused = false
+        platformReady = false
         platformStopRequested = false
         platformCommittedText = ""
     }
