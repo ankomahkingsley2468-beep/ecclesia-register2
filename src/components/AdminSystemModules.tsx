@@ -26,7 +26,7 @@ import type {
 } from '../types/church';
 import { ChurchLogoMark, ChurchLogoModal } from './ChurchLogoMark';
 import { QrCodeBlock } from './QrCodeBlock';
-import { resolveApiUrl } from '../services/apiClient';
+import { getApiBaseUrl, resolveApiUrl } from '../services/apiClient';
 
 interface SyncDashboardProps {
   isOffline: boolean;
