@@ -218,7 +218,13 @@ export default function App() {
     async (user: UserAccount) => {
       setLoadingWorkspace(true);
       const cacheKey = `${user.id}_${user.churchId || 'platform'}`;
+      // Paint the last known workspace from IndexedDB before waiting for the network.
+      // The subsequent online snapshot still wins, with queued offline edits merged below.
       try {
+        const cachedSnapshot = await loadWorkspaceCache<WorkspaceState>(cacheKey);
+        if (cachedSnapshot) {
+          setWorkspace((current) => current.church ? current : { ...EMPTY_WORKSPACE, ...cachedSnapshot });
+        }
         if (!isOffline) {
           const data = await apiRequest<WorkspaceState>('/api/workspace');
           // Merge any unsynced offline records from IndexedDB so nothing disappears before sync completes
@@ -410,6 +416,15 @@ export default function App() {
 
     const existingToken = getAuthToken();
     if (existingToken && !isOffline) {
+      // Warm the authenticated shell from the last saved local profile/cache while
+      // the server validates the session. A 401 still clears the optimistic profile.
+      void (async () => {
+        const cachedUser = await loadMeta<UserAccount>('last_offline_user');
+        if (!cachedUser) return;
+        setCurrentUser(cachedUser);
+        const cachedWorkspace = await loadWorkspaceCache<WorkspaceState>(`${cachedUser.id}_${cachedUser.churchId || 'platform'}`);
+        if (cachedWorkspace) setWorkspace((current) => current.church ? current : { ...EMPTY_WORKSPACE, ...cachedWorkspace });
+      })();
       apiRequest<{ user: UserAccount; church: Church | null }>('/api/auth/me')
         .then(async (res) => {
           setCurrentUser(res.user);
@@ -423,6 +438,8 @@ export default function App() {
         .catch(async (err) => {
           if (err instanceof ApiHttpError && (err.status === 401 || err.status === 403)) {
             setAuthToken(null);
+            setCurrentUser(null);
+            setWorkspace(EMPTY_WORKSPACE);
             await saveMeta('last_offline_user', null);
             return;
           }
