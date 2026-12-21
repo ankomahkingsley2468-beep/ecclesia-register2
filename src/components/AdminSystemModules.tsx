@@ -560,7 +560,18 @@ export const ChurchSettingsPanel: React.FC<ChurchSettingsPanelProps> = ({
   const [feedback, setFeedback] = useState('');
 
   const androidLatest = releases.find((r) => r.platform === 'android');
-  const appDownloadUrl = resolveApiUrl('/api/public/download/android');
+  const websiteUrl = window.location.origin;
+  const openEcclesiaUrl = `${websiteUrl}/open`;
+  const appDownloadUrl = `${websiteUrl}/download/android`;
+
+  const copyShareUrl = async (url: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setFeedback(`${label} link copied.`);
+    } catch {
+      setFeedback(`Could not copy the ${label.toLowerCase()} link. Select and copy its address manually.`);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -658,30 +669,43 @@ export const ChurchSettingsPanel: React.FC<ChurchSettingsPanelProps> = ({
       />
 
       {showShareModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4" role="dialog" aria-modal="true" aria-label="Share Member App Download Link">
-          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-4 text-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4" role="dialog" aria-modal="true" aria-label="Share Ecclesia links">
+          <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-4 text-xs max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold">Official Member App Download Link</h3>
+              <h3 className="text-base font-bold">Share Ecclesia Register</h3>
               <button type="button" onClick={() => setShowShareModal(false)} aria-label="Close"><X className="w-4 h-4" /></button>
             </div>
             <p className="text-slate-600 dark:text-slate-400">
-              Share this official app download link (distinct from church-specific invitation links). Current Android version: <strong>v{androidLatest?.version || '1.0.0'}</strong>
+              Choose the correct link for what you want the recipient to do. The download link always resolves to the latest approved Android release.
             </p>
-            <div className="flex justify-center">
-              <QrCodeBlock value={appDownloadUrl} size={140} downloadFileName="member-app-download-qr.png" />
-            </div>
-            <input readOnly value={appDownloadUrl} aria-label="App download URL" className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 font-mono" />
-            <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => { navigator.clipboard?.writeText(appDownloadUrl); setFeedback('Copied official app download link.'); }} className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-slate-900 text-white font-semibold">
-                <Copy className="w-3.5 h-3.5" /> Copy Link
-              </button>
-              <button type="button" onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent(`Download Ecclesia Register Member App (v${androidLatest?.version || '1.0.0'}): ${appDownloadUrl}`)}`, '_blank')} className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-emerald-700 text-white font-semibold">
-                <Share2 className="w-3.5 h-3.5" /> WhatsApp
-              </button>
-              <button type="button" onClick={() => { setShowShareModal(false); onOpenDownloadPage(); }} className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 font-semibold">
-                Open Download Page
-              </button>
-            </div>
+
+            <section className="rounded-lg border border-slate-200 dark:border-slate-700 p-3 space-y-2">
+              <h4 className="font-bold">1. Website</h4>
+              <p className="text-slate-500">Browse the Ecclesia Register website.</p>
+              <input readOnly value={websiteUrl} aria-label="Website link" className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 font-mono" />
+              <button type="button" onClick={() => void copyShareUrl(websiteUrl, 'Website')} className="px-3 py-2 rounded-lg bg-slate-900 text-white font-semibold"><Copy className="inline w-3.5 h-3.5 mr-1" />Copy Website Link</button>
+            </section>
+
+            <section className="rounded-lg border border-slate-200 dark:border-slate-700 p-3 space-y-2">
+              <h4 className="font-bold">2. Open Ecclesia / Sign in</h4>
+              <p className="text-slate-500">Recipients sign in with their registered account. Ecclesia opens the interface assigned to their server-verified role.</p>
+              <input readOnly value={openEcclesiaUrl} aria-label="Open Ecclesia sign-in link" className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 font-mono" />
+              <button type="button" onClick={() => void copyShareUrl(openEcclesiaUrl, 'Open Ecclesia')} className="px-3 py-2 rounded-lg bg-slate-900 text-white font-semibold"><Copy className="inline w-3.5 h-3.5 mr-1" />Copy Open Link</button>
+            </section>
+
+            <section className="rounded-lg border border-amber-300 dark:border-amber-800 p-3 space-y-2">
+              <h4 className="font-bold">3. Download Android App</h4>
+              <p className="text-slate-500">Directly downloads the latest verified signed APK. Current published version: v{androidLatest?.version || 'Not yet published'}.</p>
+              <div className="flex justify-center">
+                <QrCodeBlock value={appDownloadUrl} size={140} downloadFileName="member-app-latest-download-qr.png" />
+              </div>
+              <input readOnly value={appDownloadUrl} aria-label="Latest Android download link" className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 font-mono" />
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={() => void copyShareUrl(appDownloadUrl, 'Android download')} className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-slate-900 text-white font-semibold"><Copy className="w-3.5 h-3.5" />Copy Download Link</button>
+                <button type="button" onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent(`Download the latest Ecclesia Register Android app: ${appDownloadUrl}`)}`, '_blank', 'noopener,noreferrer')} className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-emerald-700 text-white font-semibold"><Share2 className="w-3.5 h-3.5" />WhatsApp</button>
+              </div>
+            </section>
+            <button type="button" onClick={() => { setShowShareModal(false); onOpenDownloadPage(); }} className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 font-semibold">Open Download Information Page</button>
           </div>
         </div>
       )}
