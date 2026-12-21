@@ -2,7 +2,7 @@ name: Android APK Release Build
 
 on:
   push:
-    branches: [main, 'integration/android-whisper-reconcile-20261211', 'fix/android-live-transcription-model-downloads-20261215', 'repair/all-reported-issues-20261215', 'restore/full-react-android-release-20261216', 'feature/offline-bible-experience-20261217', 'feature/spec-kit-ai-bible-narration', 'feat/five-ai-narrators-validation', 'fix/logo-session-and-secretary-exports-20261220', 'perf/direct-download-startup-live-dictation-20261221']
+    branches: [main, 'integration/android-whisper-reconcile-20261211', 'fix/android-live-transcription-model-downloads-20261215', 'repair/all-reported-issues-20261215', 'restore/full-react-android-release-20261216', 'feature/offline-bible-experience-20261217', 'feature/spec-kit-ai-bible-narration', 'feat/five-ai-narrators-validation', 'fix/logo-session-and-secretary-exports-20261220', 'perf/direct-download-startup-live-dictation-20261221', 'perf/secretary-note-conflict-recovery-20261221']
     paths:
       - 'android/**'
       - 'src/**'
