@@ -198,11 +198,7 @@ export async function enqueueSyncMutation(item: SyncQueueItem): Promise<void> {
 export async function getSyncQueue(churchId?: string): Promise<SyncQueueItem[]> {
   const localItems = await readLocalIdbQueue(churchId);
   const sqliteData = await desktopSyncFetch('/api/desktop/sync-queue');
-  if (!sqliteData || !Array.isArray(sqliteData.items)) {
-    return localItems;
-  }
-
-  const sqliteItems = (sqliteData.items as SyncQueueItem[]).filter((i) =>
+  const sqliteItems = (sqliteData && Array.isArray(sqliteData.items) ? sqliteData.items as SyncQueueItem[] : []).filter((i) =>
     churchId ? i.churchId === churchId : true
   );
   const byId = new Map<string, SyncQueueItem>();
