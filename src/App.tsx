@@ -256,6 +256,11 @@ export default function App() {
             } else if (item.entityType === 'transaction' && !merged.transactions.some((t) => t.id === p.id)) {
               merged.transactions = [p, ...merged.transactions];
             } else if (item.entityType === 'secretary_note') {
+              // For an unresolved version conflict, keep the server snapshot visible for comparison.
+              // The offline payload remains untouched in the durable queue until the user chooses.
+              if (item.status === 'error' && /server secretary note v\\d+ is newer than your offline edit/i.test(item.errorMessage || '')) {
+                continue;
+              }
               if (item.operation === 'delete') {
                 merged.secretaryNotes = merged.secretaryNotes.filter((n) => n.id !== item.entityId);
               } else {
