@@ -881,12 +881,17 @@ export default function App() {
     const offlineNote = (latest.payload || {}) as Partial<SecretaryNote>;
 
     if (resolution === 'server') {
+      await saveMeta(`secretary_conflict_archive_${noteId}`, {
+        serverNote,
+        offlineNote: (matching[matching.length - 1].payload || {}) as Partial<SecretaryNote>,
+        archivedAt: new Date().toISOString(),
+      });
       await removeSyncQueueItems(matching.map((item) => item.id));
       const nextWorkspace = { ...workspace, secretaryNotes: workspace.secretaryNotes.map((note) => note.id === noteId ? serverNote : note) };
       setWorkspace(nextWorkspace);
       await saveWorkspaceCache(`${currentUser.id}_${currentUser.churchId || 'platform'}`, nextWorkspace);
       await refreshQueueState(currentUser.churchId);
-      setSecretaryConflictNotice('Kept the server copy. Your offline version was left available in this review until you dismissed it.');
+      setSecretaryConflictNotice('Kept the server copy. Your offline version was safely archived on this device for recovery.');
       return;
     }
 
