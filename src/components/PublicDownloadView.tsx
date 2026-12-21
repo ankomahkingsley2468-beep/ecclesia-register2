@@ -24,6 +24,7 @@ export const PublicDownloadView: React.FC<PublicDownloadViewProps> = ({ onBack }
   const websiteUrl = window.location.origin;
   const openEcclesiaUrl = `${websiteUrl}/open`;
   const downloadUrl = `${websiteUrl}/download/android`;
+  const windowsDownloadUrl = `${websiteUrl}/download/windows`;
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 p-6">
@@ -110,12 +111,12 @@ export const PublicDownloadView: React.FC<PublicDownloadViewProps> = ({ onBack }
                 <p>3. Optimized for 8 GB RAM laptops; preserves local SQLite data on upgrades.</p>
               </div>
               <a
-                href={windowsLatest?.downloadUrl || '/api/releases/manifest/windows'}
+                href={windowsDownloadUrl}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center justify-center w-full px-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
               >
-                Download Windows Installer (v{windowsLatest?.version || 'Not yet published'})
+                Download Windows Installer directly (v{windowsLatest?.version || 'Latest approved release'})
               </a>
             </div>
           </div>
