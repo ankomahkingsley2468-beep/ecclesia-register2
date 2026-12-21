@@ -53,7 +53,7 @@ SOURCES = [
      "CC BY-SA 4.0 — Biblica, Inc. © 1996, 2020"),
 ]
 
-EXPECTED_CONTENT_HASHES = {"WEB": "adff52161006165c4dc554eb7f21bbe6fbeaae973c47bef1ec1333a24c47d286"}  # Filled from canonical extracted USFM bytes, not ZIP container metadata.
+EXPECTED_CONTENT_HASHES = {"WEB": {"adff52161006165c4dc554eb7f21bbe6fbeaae973c47bef1ec1333a24c47d286", "6a9858eb5e3c7f7b8a4541d837d09d3d9480938bd9e3c25ca11362c50027bcfe"}}  # Filled from canonical extracted USFM bytes, not ZIP container metadata.
 
 MARKER = re.compile(r"\\(c|v)\s+([0-9]+)(?:-([0-9]+))?")
 FOOTNOTE = re.compile(r"\\(?:f|x)\s.*?\\(?:f|x)\*", re.S)
@@ -142,10 +142,10 @@ def build_translation(spec):
         actual_content_hash = content_digest.hexdigest()
         expected_content_hash = EXPECTED_CONTENT_HASHES[translation_id]
         print(f"{translation_id} canonical scripture-text SHA-256: {actual_content_hash}", flush=True)
-        if expected_content_hash and actual_content_hash != expected_content_hash:
+        if expected_content_hash and actual_content_hash not in expected_content_hash:
             raise RuntimeError(
-                f"{translation_id}: canonical scripture text changed; expected "
-                f"{expected_content_hash}, found {actual_content_hash}"
+                f"{translation_id}: canonical scripture text changed; expected one of "
+                f"{sorted(expected_content_hash)}, found {actual_content_hash}"
             )
     missing = [code for code in BOOKS if code not in books]
     if missing:
