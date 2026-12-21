@@ -482,6 +482,9 @@ export function startLiveDictation(opts: {
         // Prefer the Android OS on-device streaming recognizer for English. It
         // emits interim hypotheses during speech, without waiting for a Whisper
         // audio window or downloading a Whisper model first.
+        if (opts.language === 'ak-TW') {
+          opts.onNotice?.('Akan/Twi currently uses the multilingual Whisper fallback. Its partial results may be slower; Twi streaming support still requires a validated Akan/Twi model.');
+        }
         if (opts.language !== 'ak-TW' &&
             bridge.isOnDeviceRecognitionAvailable?.() &&
             bridge.startPlatformRecognition &&
@@ -495,6 +498,7 @@ export function startLiveDictation(opts: {
             platformStarted = true;
             nativeStarted = true;
             opts.onStateChange?.('recording');
+            opts.onNotice?.('Live on-device English transcription is active. Interim words will appear while you speak.');
             if (stopped) {
               opts.onStateChange?.('transcribing');
               bridge.stopPlatformRecognition(requestId);
