@@ -53,7 +53,9 @@ SOURCES = [
      "CC BY-SA 4.0 — Biblica, Inc. © 1996, 2020"),
 ]
 
-EXPECTED_CONTENT_HASHES = {"WEB": ""}  # Filled from canonical extracted USFM bytes, not ZIP container metadata.\n\nMARKER = re.compile(r"\\(c|v)\s+([0-9]+)(?:-([0-9]+))?")
+EXPECTED_CONTENT_HASHES = {"WEB": ""}  # Filled from canonical extracted USFM bytes, not ZIP container metadata.
+
+MARKER = re.compile(r"\\(c|v)\s+([0-9]+)(?:-([0-9]+))?")
 FOOTNOTE = re.compile(r"\\(?:f|x)\s.*?\\(?:f|x)\*", re.S)
 HEADING = re.compile(r"\\(?:s[1-5]?|r|d|sp|sr|qa|qc)\s*[^\n]*", re.I)
 INLINE = re.compile(r"\\(?:\+?[a-zA-Z][a-zA-Z0-9-]*)(?:\s+[^\\\n]*)?(?:\\\*)?")
