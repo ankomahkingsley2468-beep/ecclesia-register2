@@ -41,6 +41,18 @@ Do not skip compatibility, privacy, licensing, signing, or test gates for conven
 - For “App not installed” / “Package conflicts” errors, diagnose signer fingerprint, package ID, version code, and APK variant first. Never recommend uninstalling the user's existing app or deleting its data as the routine fix.
 - Keep key material and passwords out of Git, artifacts, and logs; clean temporary decoded files in CI.
 
+## Language and selective Rust adoption policy
+
+- Preserve the existing React + TypeScript frontend, Node.js/TypeScript backend, Kotlin Android layer, and SQLite/Turso database. Rust is an additional option, not a replacement or rewrite mandate.
+- Add Rust only for a narrowly scoped native component after profiling identifies a meaningful CPU, memory, latency, or energy bottleneck and reproducible benchmarks show a material improvement over the existing implementation.
+- Candidate areas to evaluate (not automatic commitments): CPU-intensive audio/DSP processing; compression, hashing, encryption or other heavy data transforms; expensive report aggregation; and high-volume synchronization diff/merge computation.
+- Do not move UI, navigation, authentication, authorization, business rules, API orchestration, ordinary CRUD, Android lifecycle/permissions/notifications/downloads/printing/WebView integration, database schema/migrations, or ordinary SQL into Rust. Keep these in their existing TypeScript/React, Node.js/TypeScript, Kotlin, and database layers.
+- Expose Rust through a small documented stable FFI boundary: Android NDK/JNI (or suitable established bindings), compatible Windows native library integration, or Node-API for a proven backend need. Do not add Rust/WASM to the browser/WebView by default.
+- Preserve every shipped platform and ABI, including Android arm64-v8a, armeabi-v7a and x86_64 where supported. Provide compatible native builds or a tested fallback; never silently drop a target.
+- Rust must not take ownership of user data, change persisted formats, bypass security checks, or change app/package/signing identities. Keep dependencies minimal, pinned and license-audited; review unsafe code and FFI resource/error/lifecycle handling.
+- Require before/after benchmarks, unit and integration tests, cross-target build checks, regression tests, fallback tests, and measurement of package size, startup, memory, battery and thermal impact. If improvement is not material, do not introduce Rust.
+- Keep Rust adoption incremental, feature-scoped, reversible, and subject to the same user approval, minimal-change, Spec Kit, branch, permanent-key signing, and no-merge/no-deploy rules. No broad rewrite without explicit approval.
+
 ## CLI bootstrap for a local clone
 
 The connected GitHub file-editing session can commit and verify Spec Kit artifacts, but it cannot execute a shell command inside the user's local repository. Therefore the official Specify CLI bootstrap has **not** been run from this session.
