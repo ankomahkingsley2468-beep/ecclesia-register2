@@ -419,11 +419,15 @@ export default function App() {
       // Warm the authenticated shell from the last saved local profile/cache while
       // the server validates the session. A 401 still clears the optimistic profile.
       void (async () => {
+        setLoadingWorkspace(true);
         const cachedUser = await loadMeta<UserAccount>('last_offline_user');
-        if (!cachedUser) return;
-        setCurrentUser(cachedUser);
+        if (!cachedUser) { setLoadingWorkspace(false); return; }
         const cachedWorkspace = await loadWorkspaceCache<WorkspaceState>(`${cachedUser.id}_${cachedUser.churchId || 'platform'}`);
-        if (cachedWorkspace) setWorkspace((current) => current.church ? current : { ...EMPTY_WORKSPACE, ...cachedWorkspace });
+        if (cachedWorkspace) {
+          setWorkspace((current) => current.church ? current : { ...EMPTY_WORKSPACE, ...cachedWorkspace });
+          setCurrentUser(cachedUser);
+        }
+        setLoadingWorkspace(false);
       })();
       apiRequest<{ user: UserAccount; church: Church | null }>('/api/auth/me')
         .then(async (res) => {
