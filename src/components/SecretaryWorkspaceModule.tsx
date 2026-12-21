@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Cpu, Download, FileText, Mic, MicOff, Pause, Play, Pin, Plus, Printer, Search, ShieldCheck, Trash2 } from 'lucide-react';
-import type { Church, MeetingMinute, SecretaryNote } from '../types/church';
+import type { Church, MeetingMinute, SecretaryNote, SyncQueueItem } from '../types/church';
 import type { WhisperModelInfo } from '../types/electron';
 import { exportToDocx, exportToPdf, printSecretaryNote } from '../utils/exportService';
 import {
@@ -18,6 +18,8 @@ import {
 interface SecretaryWorkspaceModuleProps {
   church: Church;
   notes: SecretaryNote[];
+  noteConflicts: SyncQueueItem[];
+  onResolveNoteConflict: (noteId: string, resolution: 'device' | 'server' | 'combine') => Promise<void>;
   minutes: MeetingMinute[];
   canApproveMinutes: boolean;
   onSaveNote: (note: Partial<SecretaryNote>) => Promise<SecretaryNote | void>;
@@ -29,6 +31,8 @@ interface SecretaryWorkspaceModuleProps {
 export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> = ({
   church,
   notes,
+  noteConflicts,
+  onResolveNoteConflict,
   minutes,
   canApproveMinutes,
   onSaveNote,
@@ -83,6 +87,8 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
   const [feedback, setFeedback] = useState('');
   const [savingNote, setSavingNote] = useState(false);
   const [savingMinute, setSavingMinute] = useState(false);
+  const [resolvingConflictId, setResolvingConflictId] = useState<string | null>(null);
+  const [conflictActionError, setConflictActionError] = useState('');
   const sessionRef = useRef<SpeechSessionHandle | null>(null);
 
   const refreshDesktopModels = useCallback(async () => {
@@ -461,6 +467,49 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
 
   return (
     <div className="space-y-6">
+
+      {noteConflicts.length > 0 && (
+        <section className="rounded-xl border border-amber-400 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-800 p-4 space-y-3" role="alert">
+          <div>
+            <h3 className="font-bold text-amber-950 dark:text-amber-100">Secretary note needs your review</h3>
+            <p className="text-xs text-amber-900 dark:text-amber-200">Both copies are preserved. Choose which version to keep, or combine their text. Sync will remain paused for this note until you choose.</p>
+          </div>
+          {conflictActionError && <p className="text-xs text-red-700 dark:text-red-300">{conflictActionError}</p>}
+          {noteConflicts.map((item) => {
+            const serverNote = notes.find((note) => note.id === item.entityId);
+            const offlineNote = (item.payload || {}) as Partial<SecretaryNote>;
+            const busy = resolvingConflictId === item.entityId;
+            const resolve = async (choice: 'device' | 'server' | 'combine') => {
+              setResolvingConflictId(item.entityId);
+              setConflictActionError('');
+              try {
+                await onResolveNoteConflict(item.entityId, choice);
+                if (choice === 'server' && serverNote) setActiveNote(serverNote);
+                else if (choice === 'device') setActiveNote(offlineNote);
+                else if (serverNote) setActiveNote({ ...serverNote, ...offlineNote, content: [serverNote.content, offlineNote.content].filter(Boolean).filter((value, index, all) => all.indexOf(value) === index).join('\n\n--- Offline edits ---\n') });
+              } catch (error: any) {
+                setConflictActionError(error?.message || 'Could not resolve this note yet. Your copies remain saved.');
+              } finally {
+                setResolvingConflictId(null);
+              }
+            };
+            return (
+              <div key={item.id} className="rounded-lg border border-amber-300 dark:border-amber-800 bg-white dark:bg-slate-900 p-3 space-y-3">
+                <div className="font-semibold text-sm">{offlineNote.title || serverNote?.title || 'Secretary note'}</div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                  <div className="min-w-0"><div className="font-semibold mb-1">Your phone's offline copy</div><p className="whitespace-pre-wrap break-words text-slate-700 dark:text-slate-300 max-h-32 overflow-auto">{offlineNote.content || '(No text)'}</p></div>
+                  <div className="min-w-0"><div className="font-semibold mb-1">Server's latest copy {serverNote ? '(v' + serverNote.version + ')' : ''}</div><p className="whitespace-pre-wrap break-words text-slate-700 dark:text-slate-300 max-h-32 overflow-auto">{serverNote?.content || '(Server copy not available in the current workspace. Refresh before resolving.)'}</p></div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" disabled={busy || !serverNote} onClick={() => resolve('device')} className="px-3 py-2 rounded-lg bg-slate-900 text-white dark:bg-amber-400 dark:text-slate-950 text-xs font-semibold disabled:opacity-50">{busy ? 'Saving…' : 'Keep my phone version'}</button>
+                  <button type="button" disabled={busy || !serverNote} onClick={() => resolve('server')} className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold disabled:opacity-50">Keep server version</button>
+                  <button type="button" disabled={busy || !serverNote} onClick={() => resolve('combine')} className="px-3 py-2 rounded-lg border border-amber-500 text-amber-900 dark:text-amber-200 text-xs font-semibold disabled:opacity-50">Combine both</button>
+                </div>
+              </div>
+            );
+          })}
+        </section>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">Church Secretary, Digital Notepad & WhisperFlow Speech</h2>
