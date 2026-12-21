@@ -43,7 +43,7 @@ export function getAuthToken(): string | null {
 }
 
 const configuredApiBaseUrl = import.meta.env.VITE_API_BASE_URL || '';
-let apiBaseUrl = configuredApiBaseUrl.replace(/\\/+$/, '');
+let apiBaseUrl = configuredApiBaseUrl.replace(/\/+$/, '');
 
 export function setApiBaseUrl(url: string): void {
   apiBaseUrl = url ? url.replace(/\/+$/, '') : '';
