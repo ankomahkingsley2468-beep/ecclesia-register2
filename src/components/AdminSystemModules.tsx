@@ -676,7 +676,7 @@ export const ChurchSettingsPanel: React.FC<ChurchSettingsPanelProps> = ({
               <button type="button" onClick={() => setShowShareModal(false)} aria-label="Close"><X className="w-4 h-4" /></button>
             </div>
             <p className="text-slate-600 dark:text-slate-400">
-              Choose the correct link for what you want the recipient to do. The download link always resolves to the latest approved Android release.
+              Choose the correct link for what you want the recipient to do. The download link checks the latest approved Android release when the recipient opens it.
             </p>
 
             <section className="rounded-lg border border-slate-200 dark:border-slate-700 p-3 space-y-2">
@@ -695,7 +695,7 @@ export const ChurchSettingsPanel: React.FC<ChurchSettingsPanelProps> = ({
 
             <section className="rounded-lg border border-amber-300 dark:border-amber-800 p-3 space-y-2">
               <h4 className="font-bold">3. Download Android App</h4>
-              <p className="text-slate-500">Directly downloads the latest verified signed APK. Current published version: v{androidLatest?.version || 'Not yet published'}.</p>
+              <p className="text-slate-500">Directly downloads the latest verified signed APK. The server selects the current approved release when clicked.</p>
               <div className="flex justify-center">
                 <QrCodeBlock value={appDownloadUrl} size={140} downloadFileName="member-app-latest-download-qr.png" />
               </div>
