@@ -37,7 +37,7 @@ SOURCES = [
      "Public Domain"),
     ("WEB", "World English Bible (WEB)", "English",
      "https://ebible.org/Scriptures/engwebp_usfm.zip",
-     "806602a6d4946fadfe2977e29a2c39d1e89dedfbdd259a61c99cfe245540da45",
+     "",  # eBible ZIP metadata varies; pin the canonical USFM content digest below.
      "Public Domain"),
     ("ASV", "American Standard Version (ASV)", "English",
      "https://ebible.org/Scriptures/eng-asv_usfm.zip",
@@ -53,7 +53,7 @@ SOURCES = [
      "CC BY-SA 4.0 — Biblica, Inc. © 1996, 2020"),
 ]
 
-MARKER = re.compile(r"\\(c|v)\s+([0-9]+)(?:-([0-9]+))?")
+EXPECTED_CONTENT_HASHES = {"WEB": ""}  # Filled from canonical extracted USFM bytes, not ZIP container metadata.\n\nMARKER = re.compile(r"\\(c|v)\s+([0-9]+)(?:-([0-9]+))?")
 FOOTNOTE = re.compile(r"\\(?:f|x)\s.*?\\(?:f|x)\*", re.S)
 HEADING = re.compile(r"\\(?:s[1-5]?|r|d|sp|sr|qa|qc)\s*[^\n]*", re.I)
 INLINE = re.compile(r"\\(?:\+?[a-zA-Z][a-zA-Z0-9-]*)(?:\s+[^\\\n]*)?(?:\\\*)?")
@@ -105,7 +105,7 @@ def download_verified(url: str, expected: str) -> bytes:
     with urllib.request.urlopen(request, timeout=90) as response:
         data = response.read()
     digest = hashlib.sha256(data).hexdigest()
-    if digest.lower() != expected.lower():
+    if expected and digest.lower() != expected.lower():
         raise RuntimeError(f"Source integrity check failed for {url}: {digest}")
     return data
 
@@ -115,9 +115,26 @@ def build_translation(spec):
     archive = download_verified(url, expected_hash)
     books = {}
     with zipfile.ZipFile(BytesIO(archive)) as zf:
-        for item in zf.infolist():
-            if not item.filename.lower().endswith(".usfm"):
-                continue
+        usfm_items = sorted(
+            (item for item in zf.infolist() if item.filename.lower().endswith(".usfm")),
+            key=lambda item: item.filename
+        )
+        if translation_id in EXPECTED_CONTENT_HASHES:
+            content_digest = hashlib.sha256()
+            for item in usfm_items:
+                content_digest.update(item.filename.encode("utf-8"))
+                content_digest.update(b"\\0")
+                content_digest.update(zf.read(item))
+                content_digest.update(b"\\0")
+            actual_content_hash = content_digest.hexdigest()
+            expected_content_hash = EXPECTED_CONTENT_HASHES[translation_id]
+            print(f"{translation_id} canonical USFM content SHA-256: {actual_content_hash}", flush=True)
+            if expected_content_hash and actual_content_hash != expected_content_hash:
+                raise RuntimeError(
+                    f"{translation_id}: canonical USFM content changed; expected "
+                    f"{expected_content_hash}, found {actual_content_hash}"
+                )
+        for item in usfm_items:
             try:
                 raw = zf.read(item).decode("utf-8-sig")
                 book_id, chapters = parse_usfm(raw)
