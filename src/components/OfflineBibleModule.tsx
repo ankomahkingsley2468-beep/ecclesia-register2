@@ -240,30 +240,7 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
   const narrationEngineRef = useRef<'neural' | 'system' | 'kokoro' | null>(null);
   const previewActiveRef = useRef(false);
 
-  // Preload the optional AI engines away from the first Listen tap. The TinyVoca
-  // worker is retained between chapters so its parsed model and phonemizer stay warm.
-  useEffect(() => {
-    if (!neuralModelInstalled || selectedNarratorId !== 'tiny-voca-en-q8-js-v1' || typeof Worker === 'undefined') return;
-    if (neuralWorkerRef.current) return;
-    let worker: Worker | null = null;
-    try {
-      worker = new Worker(new URL('../workers/tinyVoca.worker.ts', import.meta.url), { type: 'module' });
-      neuralWorkerRef.current = worker;
-      worker.onmessage = (event: MessageEvent) => {
-        if (event.data?.type === 'error') setFeedback(event.data.message || 'The neural narrator could not be prepared. Device Voice remains available.');
-      };
-      worker.onerror = () => setFeedback('The neural narrator could not be prepared. Device Voice remains available.');
-      worker.postMessage({ type: 'load', modelUrl: '/models/tiny-voca-js.gguf' });
-    } catch {
-      setFeedback('The neural narrator could not be prepared on this device. Device Voice remains available.');
-    }
-    return () => {
-      if (worker && neuralWorkerRef.current === worker) {
-        worker.terminate();
-        neuralWorkerRef.current = null;
-      }
-    };
-  }, [neuralModelInstalled, selectedNarratorId]);
+  // AI models are initialized only after an explicit preview or narration action.
 
   // Do not initialize the large native Kokoro model when the Bible screen mounts.
   // The model is loaded only after the user explicitly starts a preview or narration.
