@@ -60,6 +60,17 @@ Provide a curated set of legally distributable Christian/nature backgrounds (e.g
 ### Custom theme
 Allow a custom solid colour or gradient, user-selected wallpaper where supported, and background opacity.
 
+
+### Christian photographic wallpapers — expanded approved scope
+- Replace the current gradient-only wallpaper placeholders with a curated library of **at least 20 additional distinct Christian photographic/art wallpapers**, in addition to the existing six theme choices where those remain useful.
+- The visual direction is the user's supplied references: a cross integrated into dramatic stone/rock scenery; a cross silhouetted against a glowing or storm-lit sky; a cross on a hill framed by trees and daylight; a cross on a mountain beneath moody clouds; and reverent Jesus-centred artwork. Expand with varied, tasteful Christian imagery such as sunrise/sunset crosses, open Bibles, peaceful landscapes, worship/prayer scenes and nature. Avoid duplicating the same image with minor colour changes.
+- Wallpapers must be actual image assets, not CSS gradients or geometric cross approximations. Use appropriately licensed/redistributable assets for bundled content; optimize resolution, file size and formats for Android/WebView performance. Retain attribution/licence notices as required. Do not scrape or bundle copyrighted Google Images results.
+- Add a clearly labelled **Find more Christian wallpapers** action that opens a Google Images search for Christian wallpapers in the external browser. Explain that users can choose and download an image there; the app must not silently scrape Google or imply third-party images are licensed for redistribution.
+- Add **Choose from my gallery** using Android's system photo picker (or a secure browser file picker fallback on non-Android targets). Let the user preview, apply, replace and clear their selected image. Request access only to the selected image; do not request broad photo-library permission when the platform picker can avoid it.
+- The chosen wallpaper must appear as the Bible reader background and be persisted locally across restarts. Keep it separate from bundled wallpapers and gradients. Handle cancellation, unsupported file types, oversized images, decode failures, rotation/cropping and missing files gracefully; store a managed app-private copy so the selection survives temporary picker URI access.
+- Maintain scripture readability using a configurable overlay/opacity and automatic contrast safeguards. Controls must remain usable over light and dark images. Keep wallpaper selection, gradient editor and solid-colour themes as distinct options.
+- Add tests for bundled asset catalogue uniqueness/licence metadata, image selection validation, persistence/restore, picker cancellation, broken-image fallback, and contrast/overlay behavior. Verify that at least 20 distinct actual wallpaper images are available and that the reference-inspired styles are represented.
+
 ### Opacity
 Provide a 0–100% slider with live preview. Use a legible overlay/backdrop strategy and preserve contrast. Opacity must not make scripture unreadable.
 
