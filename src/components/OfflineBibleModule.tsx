@@ -3,6 +3,7 @@ import { BookOpen, Bookmark, CheckCircle2, Copy, Search, SlidersHorizontal, Spli
 import { DEFAULT_BIBLE_TRANSLATIONS, searchBibleVerses, type BibleTranslation } from '../data/bibleData';
 import type { BibleBookmark, BibleNote } from '../types/church';
 import { resolveBibleNarrator } from '../services/bibleNarrationCoordinator';
+import { BIBLE_READING_FONTS, BIBLE_SOLID_THEMES, BIBLE_WALLPAPERS, DEFAULT_BIBLE_APPEARANCE, bibleBackgroundStyle, normalizeBibleAppearance } from '../services/bibleAppearance';
 
 type NeuralModelApi = {
   status: () => string;
@@ -101,7 +102,14 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
 
   const [selectedBookName, setSelectedBookName] = useState<string>(lastPos?.book || 'Psalms');
   const [selectedChapterNum, setSelectedChapterNum] = useState<number>(lastPos?.chapter || 23);
-  const [fontSize, setFontSize] = useState<number>(16);
+  const [appearance, setAppearance] = useState(() => {
+    try { return normalizeBibleAppearance(JSON.parse(localStorage.getItem('ecclesia_bible_appearance_v1') || 'null')); }
+    catch { return DEFAULT_BIBLE_APPEARANCE; }
+  });
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const fontOption = BIBLE_READING_FONTS.find((font) => font.id === appearance.fontId) || BIBLE_READING_FONTS[0];
+  const updateAppearance = (patch: Partial<typeof DEFAULT_BIBLE_APPEARANCE>) => setAppearance((current) => normalizeBibleAppearance({ ...current, ...patch }));
+  useEffect(() => { try { localStorage.setItem('ecclesia_bible_appearance_v1', JSON.stringify(appearance)); } catch { setFeedback('Bible settings could not be saved on this device.'); } }, [appearance]);
   const [searchQuery, setSearchQuery] = useState('');
   const [noteInputs, setNoteInputs] = useState<Record<string, string>>({});
   const [feedback, setFeedback] = useState('');
@@ -121,7 +129,10 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
   const [neuralModelBusy, setNeuralModelBusy] = useState(false);
   const [neuralModelProgress, setNeuralModelProgress] = useState({ downloadedBytes: 0, totalBytes: 7988384 });
   const [allowMobileModelData, setAllowMobileModelData] = useState(false);
-  const [neuralVoice, setNeuralVoice] = useState<'F2' | 'M2'>('M2');
+  const [neuralVoice, setNeuralVoice] = useState<'F2' | 'M2'>(() => {
+    try { return localStorage.getItem('ecclesia_neural_voice') === 'F2' ? 'F2' : 'M2'; } catch { return 'M2'; }
+  });
+  useEffect(() => { try { localStorage.setItem('ecclesia_neural_voice', neuralVoice); } catch { /* storage may be unavailable */ } }, [neuralVoice]);
   const [kokoroInstalled, setKokoroInstalled] = useState(false);
   const [kokoroBusy, setKokoroBusy] = useState(false);
   const [kokoroProgress, setKokoroProgress] = useState({ downloadedBytes: 0, totalBytes: 349886476 });
@@ -752,6 +763,7 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs">
+          <button type="button" onClick={() => setSettingsOpen((open) => !open)} className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-600 px-3 py-2 font-semibold text-cyan-800 dark:text-cyan-200"><SlidersHorizontal className="w-3.5 h-3.5" /> Bible Settings</button>
           <button
             type="button"
             onClick={() => setCompareMode(!compareMode)}
@@ -774,6 +786,7 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
         </div>
       )}
 
+      {settingsOpen && <>
       <section className="rounded-xl border border-violet-200 dark:border-violet-900 bg-white dark:bg-slate-900 p-4 space-y-3 text-xs" aria-label="Five offline Kokoro AI Bible voices">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -888,9 +901,31 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
           )}
         </div>
       </section>
+      </>}
+
+      {settingsOpen && (
+        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-5" aria-label="Bible settings">
+          <div className="flex items-center justify-between gap-3"><div><h3 className="font-bold text-base">Bible Settings</h3><p className="text-xs text-slate-500">Narration, reading appearance and accessibility.</p></div><button type="button" onClick={() => setSettingsOpen(false)} className="rounded-lg border px-3 py-2 text-xs">Close settings</button></div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="grid gap-1 text-xs font-medium">Narrator engine<select value={selectedNarratorId} onChange={(event) => { const next = event.target.value as typeof selectedNarratorId; setSelectedNarratorId(next); try { localStorage.setItem('ecclesia_bible_narrator', next); } catch { /* storage may be unavailable */ } }} className="rounded-lg border bg-transparent p-2.5"><option value="device-default">Device Voice</option><option value="tiny-voca-en-q8-js-v1">Neural Narrator · TinyVoca</option><option value="kokoro-five-voices">Five AI Voices · Kokoro</option></select></label>
+            <label className="grid gap-1 text-xs font-medium">Narration speed<select value={narrationRate} onChange={(event) => setNarrationRate(Number(event.target.value))} className="rounded-lg border bg-transparent p-2.5"><option value={0.8}>0.8× slower</option><option value={1}>1× normal</option><option value={1.2}>1.2×</option><option value={1.5}>1.5× faster</option></select></label>
+          </div>
+          {selectedNarratorId === 'kokoro-five-voices' && <div className="grid gap-2 sm:grid-cols-[1fr_auto] items-end"><label className="grid gap-1 text-xs font-medium">AI human voice<select value={kokoroVoiceId} onChange={(event) => setKokoroVoiceId(event.target.value)} className="rounded-lg border bg-transparent p-2.5"><option value="af_heart">Heart · Female</option><option value="af_bella">Bella · Female</option><option value="af_nicole">Nicole · Female</option><option value="am_fenrir">Fenrir · Male</option><option value="bf_emma">Emma · Female</option></select></label><button type="button" disabled={!kokoroInstalled} onClick={() => previewNarrator('kokoro')} className="rounded-lg border border-violet-400 px-3 py-2.5 text-xs font-semibold disabled:opacity-40">Preview selected voice</button></div>}
+          {selectedNarratorId === 'tiny-voca-en-q8-js-v1' && <div className="grid gap-2 sm:grid-cols-[1fr_auto] items-end"><label className="grid gap-1 text-xs font-medium">Neural voice<select value={neuralVoice} onChange={(event) => setNeuralVoice(event.target.value as 'F2' | 'M2')} className="rounded-lg border bg-transparent p-2.5"><option value="F2">F2 · Female</option><option value="M2">M2 · Male</option></select></label><button type="button" disabled={!neuralModelInstalled} onClick={() => previewNarrator('neural')} className="rounded-lg border border-cyan-400 px-3 py-2.5 text-xs font-semibold disabled:opacity-40">Preview selected voice</button></div>}
+          <div className="border-t pt-4 space-y-3"><h4 className="font-semibold text-sm">Background theme</h4><div className="flex flex-wrap gap-2"><button type="button" onClick={() => updateAppearance({ themeId: 'paper' })} className="rounded-lg border px-3 py-2 text-xs">Solid colours</button><button type="button" onClick={() => updateAppearance({ themeId: 'gradient' })} className="rounded-lg border px-3 py-2 text-xs">Gradient</button><button type="button" onClick={() => updateAppearance({ themeId: 'wallpaper' })} className="rounded-lg border px-3 py-2 text-xs">Christian wallpapers</button><button type="button" onClick={() => updateAppearance({ themeId: 'custom' })} className="rounded-lg border px-3 py-2 text-xs">Customize</button></div>
+            {(appearance.themeId === 'paper' || BIBLE_SOLID_THEMES.some((theme) => theme.id === appearance.themeId)) && <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">{BIBLE_SOLID_THEMES.map((theme) => <button key={theme.id} type="button" title={theme.label} aria-label={theme.label} onClick={() => updateAppearance({ themeId: theme.id, background: theme.color })} className={`rounded-lg border p-1.5 text-[10px] ${appearance.themeId === theme.id ? 'ring-2 ring-cyan-500' : ''}`}><span className="block h-7 rounded" style={{ background: theme.color }} /><span className="block truncate mt-1">{theme.label}</span></button>)}</div>}
+            {appearance.themeId === 'gradient' && <div className="grid gap-3 sm:grid-cols-2"><label className="grid gap-1 text-xs">First colour<input type="color" value={appearance.background} onChange={(event) => updateAppearance({ background: event.target.value })} className="h-10 w-full rounded border" /></label><label className="grid gap-1 text-xs">Blend colour<input type="color" value={appearance.gradientEnd} onChange={(event) => updateAppearance({ gradientEnd: event.target.value })} className="h-10 w-full rounded border" /></label><label className="sm:col-span-2 grid gap-1 text-xs">Gradient blend position · {appearance.gradientPosition}%<input type="range" min="0" max="100" value={appearance.gradientPosition} onChange={(event) => updateAppearance({ gradientPosition: Number(event.target.value) })} /></label></div>}
+            {appearance.themeId === 'wallpaper' && <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">{BIBLE_WALLPAPERS.map((wallpaper) => <button key={wallpaper.id} type="button" onClick={() => updateAppearance({ wallpaper: wallpaper.id })} className={`rounded-lg border p-2 text-xs ${appearance.wallpaper === wallpaper.id ? 'ring-2 ring-cyan-500' : ''}`}><span className="block h-14 rounded mb-2" style={{ background: wallpaper.background }} />{wallpaper.label}</button>)}</div>}
+            {appearance.themeId === 'custom' && <label className="grid gap-1 text-xs">Custom background colour<input type="color" value={appearance.customBackground} onChange={(event) => updateAppearance({ customBackground: event.target.value })} className="h-10 w-full rounded border" /></label>}
+            <label className="grid gap-1 text-xs">Background opacity · {appearance.opacity}%<input type="range" min="10" max="100" step="1" value={appearance.opacity} onChange={(event) => updateAppearance({ opacity: Number(event.target.value) })} /></label>
+            <div className="rounded-xl border p-3 text-sm" style={{ ...bibleBackgroundStyle(appearance), color: appearance.textColor }}><p style={{ fontFamily: fontOption.family, fontSize: appearance.fontSize }}>“Your word is a lamp to my feet and a light to my path.”</p><span className="text-[10px] opacity-70">Theme preview · Psalm 119:105</span></div>
+          </div>
+          <div className="border-t pt-4 space-y-3"><h4 className="font-semibold text-sm">Reading typography</h4><label className="grid gap-1 text-xs">Reading font · {BIBLE_READING_FONTS.length} choices<select value={appearance.fontId} onChange={(event) => updateAppearance({ fontId: event.target.value })} className="rounded-lg border bg-transparent p-2.5">{BIBLE_READING_FONTS.map((font) => <option key={font.id} value={font.id}>{font.label} · {font.category}</option>)}</select></label><div className="rounded-lg border p-3" style={{ fontFamily: fontOption.family, fontSize: appearance.fontSize, color: appearance.textColor }}>The Lord is my shepherd; I shall not want.</div><label className="grid gap-1 text-xs">Font size · {appearance.fontSize}px<input type="range" min="14" max="32" value={appearance.fontSize} onChange={(event) => updateAppearance({ fontSize: Number(event.target.value) })} /></label><label className="grid gap-1 text-xs">Scripture text colour<input type="color" value={appearance.textColor} onChange={(event) => updateAppearance({ textColor: event.target.value })} className="h-10 w-full rounded border" /></label><p className="text-[11px] text-slate-500">Font availability depends on the Android/WebView system fonts installed on the device; unsupported family names fall back to the closest available system font.</p></div>
+        </section>
+      )}
 
       {/* Navigation & Reader Controls */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 text-xs">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200 dark:border-slate-800 text-xs">
         <select value={translationId} onChange={(e) => setTranslationId(e.target.value)} aria-label="Primary Bible translation" className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2">
           {translations.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
         </select>
@@ -922,7 +957,7 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Scripture Reader */}
-        <div className="lg:col-span-8 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
+        <div className="lg:col-span-8 rounded-xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 space-y-4" style={{ ...bibleBackgroundStyle(appearance), color: appearance.textColor }}>
           <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
             <div className="flex flex-wrap items-center gap-2">
               <button type="button" onClick={openChapterStudy} className="inline-flex items-center gap-2 rounded-lg border border-cyan-600 bg-cyan-50 dark:bg-cyan-950/40 px-3 py-2 text-xs font-semibold text-cyan-800 dark:text-cyan-200" aria-label="Study this chapter">
@@ -961,7 +996,7 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
                   <Square className="w-4 h-4" /> Stop
                 </button>
               ) : (
-                <button type="button" onClick={listenToChapter} className="inline-flex items-center gap-2 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200" aria-label="Listen to this chapter">
+                <button type="button" onClick={() => { try { listenToChapter(); } catch (error) { setFeedback(`Narration could not start. ${error instanceof Error ? error.message : 'Please try Device Voice.'}`); stopChapterNarration(); } }} className="inline-flex items-center gap-2 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200" aria-label="Listen to this chapter">
                   <Volume2 className="w-4 h-4" /> Listen
                 </button>
               )}
@@ -1022,7 +1057,7 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
                   className={`p-3.5 rounded-lg border transition-colors ${narratingVerse === v.verse ? 'bg-cyan-50 dark:bg-cyan-950/40 border-cyan-400' : existingBm ? 'bg-amber-50/70 dark:bg-amber-950/20 border-amber-300 dark:border-amber-800' : 'border-slate-100 dark:border-slate-800'}`}
                 >
                   <div className="flex items-start justify-between gap-3">
-                    <div className="space-y-1.5 flex-1" style={{ fontSize: `${fontSize}px`, lineHeight: 1.65 }}>
+                    <div className="space-y-1.5 flex-1" style={{ fontSize: `${appearance.fontSize}px`, lineHeight: 1.65, fontFamily: fontOption.family, color: appearance.textColor }}>
                       <p className="text-slate-900 dark:text-slate-100">
                         <span className="font-mono text-xs font-bold text-amber-700 dark:text-amber-400 mr-2 tabular-nums">{v.verse}</span>
                         {v.text}
