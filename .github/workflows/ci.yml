@@ -2,7 +2,7 @@ name: Ecclesia Register CI
 
 on:
   push:
-    branches: [main, master, 'fix/android-live-transcription-model-downloads-20261215', 'repair/all-reported-issues-20261215', 'feature/offline-bible-experience-20261217', 'feature/spec-kit-ai-bible-narration', 'feat/five-ai-narrators-validation', 'fix/logo-session-and-secretary-exports-20261220', 'perf/direct-download-startup-live-dictation-20261221', 'perf/secretary-note-conflict-recovery-20261221']
+    branches: [main, master, 'fix/android-live-transcription-model-downloads-20261215', 'repair/all-reported-issues-20261215', 'feature/offline-bible-experience-20261217', 'feature/spec-kit-ai-bible-narration', 'feat/five-ai-narrators-validation', 'fix/logo-session-and-secretary-exports-20261220', 'perf/direct-download-startup-live-dictation-20261221', 'perf/secretary-note-conflict-recovery-20261221', 'feat/bible-reader-professional-narration-themes-20261223']
   pull_request:
   workflow_dispatch:
 
