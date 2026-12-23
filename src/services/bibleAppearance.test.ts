@@ -1,0 +1,42 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  BIBLE_READING_FONTS, BIBLE_SOLID_THEMES, BIBLE_WALLPAPERS,
+  DEFAULT_BIBLE_APPEARANCE, normalizeBibleAppearance, bibleBackgroundStyle
+} from "./bibleAppearance";
+
+test("Bible appearance catalogue provides twelve solid themes and twenty font choices", () => {
+  assert.equal(BIBLE_SOLID_THEMES.length, 12);
+  assert.equal(BIBLE_READING_FONTS.length, 20);
+  assert.equal(new Set(BIBLE_READING_FONTS.map((font) => font.id)).size, 20);
+  assert.ok(BIBLE_SOLID_THEMES.some((theme) => theme.color === "#173d32"));
+  assert.ok(BIBLE_SOLID_THEMES.some((theme) => theme.color === "#142f50"));
+});
+
+test("appearance normalization clamps ranges and rejects unknown options", () => {
+  const normalized = normalizeBibleAppearance({
+    themeId: "gradient", gradientPosition: 120, opacity: -10,
+    fontId: "unknown-font", fontSize: 100, background: "red"
+  });
+  assert.equal(normalized.gradientPosition, 100);
+  assert.equal(normalized.opacity, 0);
+  assert.equal(normalized.fontId, DEFAULT_BIBLE_APPEARANCE.fontId);
+  assert.equal(normalized.fontSize, 32);
+  assert.equal(normalized.background, DEFAULT_BIBLE_APPEARANCE.background);
+});
+
+test("wallpaper selection resolves to a local background without network URLs", () => {
+  assert.ok(BIBLE_WALLPAPERS.length >= 4);
+  const result = bibleBackgroundStyle({ ...DEFAULT_BIBLE_APPEARANCE, themeId: "wallpaper", wallpaper: "cross" });
+  assert.match(result.background, /^linear-gradient/);
+  assert.doesNotMatch(result.background, /https?:/);
+});
+
+test("gradient settings produce the selected blend and colour values", () => {
+  const result = bibleBackgroundStyle({
+    ...DEFAULT_BIBLE_APPEARANCE, themeId: "gradient",
+    background: "#123456", gradientEnd: "#abcdef", gradientPosition: 65
+  });
+  assert.match(result.background, /#123456/);
+  assert.match(result.background, /#abcdef 65%/);
+});
