@@ -25,7 +25,7 @@ type NeuralModelStateEvent = {
 };
 
 type KokoroModelApi = { status: () => string; install: (allowMobileData: boolean) => void; pause: () => void; delete: () => void };
-type KokoroTtsApi = { speak: (text: string, utteranceId: string, rate: number, voiceId: string) => void; stop: () => void };
+type KokoroTtsApi = { speak: (text: string, utteranceId: string, rate: number, voiceId: string) => void; stop: () => void; warmup?: () => void };
 
 interface OfflineBibleModuleProps {
   userId: string;
@@ -215,6 +215,37 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
   const neuralRunIdRef = useRef(0);
   const narrationEngineRef = useRef<'neural' | 'system' | 'kokoro' | null>(null);
   const previewActiveRef = useRef(false);
+
+  // Preload the optional AI engines away from the first Listen tap. The TinyVoca
+  // worker is retained between chapters so its parsed model and phonemizer stay warm.
+  useEffect(() => {
+    if (!neuralModelInstalled || selectedNarratorId !== 'tiny-voca-en-q8-js-v1' || typeof Worker === 'undefined') return;
+    if (neuralWorkerRef.current) return;
+    let worker: Worker;
+    try {
+      worker = new Worker(new URL('../workers/tinyVoca.worker.ts', import.meta.url), { type: 'module' });
+      neuralWorkerRef.current = worker;
+      worker.onmessage = (event: MessageEvent) => {
+        if (event.data?.type === 'error') setFeedback(event.data.message || 'The neural narrator could not be prepared. Device Voice remains available.');
+      };
+      worker.onerror = () => setFeedback('The neural narrator could not be prepared. Device Voice remains available.');
+      worker.postMessage({ type: 'load', modelUrl: '/models/tiny-voca-js.gguf' });
+    } catch {
+      setFeedback('The neural narrator could not be prepared on this device. Device Voice remains available.');
+    }
+    return () => {
+      if (worker && neuralWorkerRef.current === worker) {
+        worker.terminate();
+        neuralWorkerRef.current = null;
+      }
+    };
+  }, [neuralModelInstalled, selectedNarratorId]);
+
+  useEffect(() => {
+    if (kokoroInstalled && selectedNarratorId === 'kokoro-five-voices') {
+      (window as Window & { EcclesiaKokoroTts?: KokoroTtsApi }).EcclesiaKokoroTts?.warmup?.();
+    }
+  }, [kokoroInstalled, selectedNarratorId]);
 
   useEffect(() => {
     const api = (window as Window & { EcclesiaKokoroModel?: KokoroModelApi }).EcclesiaKokoroModel;
@@ -496,9 +527,8 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
   const stopChapterNarration = (stopMediaSession = true) => {
     previewActiveRef.current = false;
     const previousEngine = narrationEngineRef.current;
+    // Keep the loaded worker/model warm for the next chapter; explicit unmount or engine change disposes it.
     neuralWorkerRef.current?.postMessage({ type: 'stop' });
-    neuralWorkerRef.current?.terminate();
-    neuralWorkerRef.current = null;
     if (neuralAudioSourceRef.current) {
       neuralAudioSourceRef.current.onended = null;
       try { neuralAudioSourceRef.current.stop(); } catch { /* already stopped */ }
@@ -536,7 +566,7 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
     }
     if (!neuralModelInstalled || typeof Worker === 'undefined' || typeof AudioContext === 'undefined') { setFeedback('Install the neural narrator model before previewing.'); return; }
     try {
-      const worker = new Worker(new URL('../workers/tinyVoca.worker.ts', import.meta.url), { type: 'module' });
+      const worker = neuralWorkerRef.current ?? new Worker(new URL('../workers/tinyVoca.worker.ts', import.meta.url), { type: 'module' });
       const context = new AudioContext();
       neuralWorkerRef.current = worker; neuralAudioContextRef.current = context;
       neuralRunIdRef.current = 0; previewActiveRef.current = true; narrationEngineRef.current = 'neural';
@@ -647,7 +677,7 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
     if (useNeuralNarrator && neuralApi && typeof Worker !== 'undefined' && typeof AudioContext !== 'undefined') {
       try {
         neuralRunIdRef.current = 0;
-        const worker = new Worker(new URL('../workers/tinyVoca.worker.ts', import.meta.url), { type: 'module' });
+        const worker = neuralWorkerRef.current ?? new Worker(new URL('../workers/tinyVoca.worker.ts', import.meta.url), { type: 'module' });
         const audioContext = new AudioContext();
         neuralWorkerRef.current = worker;
         neuralAudioContextRef.current = audioContext;
