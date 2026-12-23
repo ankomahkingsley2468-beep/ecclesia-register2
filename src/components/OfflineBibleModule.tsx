@@ -1000,11 +1000,6 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
         <select value={activeChapter.chapter} onChange={(e) => persistPosition(activeBook.name, Number(e.target.value))} aria-label="Bible chapter" className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2">
           {activeBook.chapters.map((c) => <option key={c.chapter} value={c.chapter}>Chapter {c.chapter}</option>)}
         </select>
-        <div className="flex items-center gap-2">
-          <span className="text-slate-500">Text Size:</span>
-          <button type="button" onClick={() => setFontSize((s) => Math.max(13, s - 2))} className="px-2.5 py-1.5 rounded border border-slate-300 dark:border-slate-700">A-</button>
-          <button type="button" onClick={() => setFontSize((s) => Math.min(24, s + 2))} className="px-2.5 py-1.5 rounded border border-slate-300 dark:border-slate-700">A+</button>
-        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-4">
