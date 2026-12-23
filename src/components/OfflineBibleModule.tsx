@@ -161,6 +161,7 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
   const neuralAudioSourceRef = useRef<AudioBufferSourceNode | null>(null);
   const neuralRunIdRef = useRef(0);
   const narrationEngineRef = useRef<'neural' | 'system' | 'kokoro' | null>(null);
+  const previewActiveRef = useRef(false);
 
   useEffect(() => {
     const api = (window as Window & { EcclesiaKokoroModel?: KokoroModelApi }).EcclesiaKokoroModel;
@@ -315,6 +316,12 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
         }
         setIsNarrating(true);
       } else if (detail.state === 'done') {
+        if (previewActiveRef.current) {
+          previewActiveRef.current = false; narrationEngineRef.current = null;
+          setIsNarrating(false); setIsNarrationPaused(false); setNarratingVerse(null);
+          (window as Window & { EcclesiaNeuralModel?: NeuralModelApi }).EcclesiaNeuralModel?.stopPlayback();
+          setFeedback('Voice preview finished.'); return;
+        }
         const nextIndex = index + 1;
         if (narrationEngineRef.current === 'kokoro' && !isNarrationPaused && nextIndex < activeChapter.verses.length) {
           const api = (window as Window & { EcclesiaKokoroTts?: KokoroTtsApi }).EcclesiaKokoroTts;
@@ -328,6 +335,7 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
           setFeedback('Finished reading this chapter with the Kokoro offline AI narrator.');
         }
       } else if (detail.state === 'error') {
+        if (previewActiveRef.current) { previewActiveRef.current = false; narrationEngineRef.current = null; setIsNarrating(false); setNarratingVerse(null); setFeedback(detail.message || 'The selected AI voice preview failed.'); return; }
         const native = (window as Window & { EcclesiaTts?: { speak: (text: string, utteranceId: string, rate: number) => void } }).EcclesiaTts;
         const fallbackIndex = Number.isInteger(index) && index >= 0 ? index : Math.max(0, (narratingVerse || 1) - 1);
         narrationEngineRef.current = 'system';
@@ -424,6 +432,7 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
   };
 
   const stopChapterNarration = (stopMediaSession = true) => {
+    previewActiveRef.current = false;
     const previousEngine = narrationEngineRef.current;
     neuralWorkerRef.current?.postMessage({ type: 'stop' });
     neuralWorkerRef.current?.terminate();
@@ -449,6 +458,44 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
     setIsNarrating(false);
     setIsNarrationPaused(false);
     setNarratingVerse(null);
+  };
+
+  const previewNarrator = (engine: 'kokoro' | 'neural') => {
+    const sample = 'The Lord is my shepherd; I shall not want. Your word is a lamp to my feet and a light to my path.';
+    stopChapterNarration();
+    if (engine === 'kokoro') {
+      const api = (window as Window & { EcclesiaKokoroTts?: KokoroTtsApi }).EcclesiaKokoroTts;
+      if (!kokoroInstalled || !api) { setFeedback('Install the five-voice AI pack before previewing.'); return; }
+      previewActiveRef.current = true; narrationEngineRef.current = 'kokoro';
+      setIsNarrating(true); setIsNarrationPaused(false); setNarratingVerse(null);
+      try { api.speak(sample, '0', narrationRate, kokoroVoiceId); setFeedback(`Previewing ${kokoroVoiceId}.`); }
+      catch (error) { previewActiveRef.current = false; narrationEngineRef.current = null; setIsNarrating(false); setFeedback(error instanceof Error ? error.message : 'Kokoro preview failed.'); }
+      return;
+    }
+    if (!neuralModelInstalled || typeof Worker === 'undefined' || typeof AudioContext === 'undefined') { setFeedback('Install the neural narrator model before previewing.'); return; }
+    try {
+      const worker = new Worker(new URL('../workers/tinyVoca.worker.ts', import.meta.url), { type: 'module' });
+      const context = new AudioContext();
+      neuralWorkerRef.current = worker; neuralAudioContextRef.current = context;
+      neuralRunIdRef.current = 0; previewActiveRef.current = true; narrationEngineRef.current = 'neural';
+      setIsNarrating(true); setIsNarrationPaused(false); setNarratingVerse(null);
+      worker.onmessage = (event: MessageEvent) => {
+        const message = event.data as { type?: string; runId?: number; sampleRate?: number; samples?: ArrayBuffer; message?: string };
+        if (message.runId !== undefined && message.runId !== neuralRunIdRef.current) return;
+        if (message.type === 'ready') { neuralRunIdRef.current += 1; worker.postMessage({ type: 'play', verses: [sample], voice: neuralVoice, speed: narrationRate }); }
+        else if (message.type === 'verse-audio' && message.samples && message.sampleRate) {
+          const samples = new Float32Array(message.samples); const buffer = context.createBuffer(1, samples.length, message.sampleRate);
+          buffer.copyToChannel(samples, 0); const source = context.createBufferSource(); source.buffer = buffer; source.connect(context.destination);
+          source.onended = () => { if (neuralAudioSourceRef.current === source) neuralAudioSourceRef.current = null; worker.postMessage({ type: 'next' }); };
+          neuralAudioSourceRef.current = source; void context.resume().then(() => { if (neuralAudioSourceRef.current === source) source.start(); }).catch(() => { setFeedback('Android audio output could not start.'); stopChapterNarration(); });
+        } else if (message.type === 'complete') {
+          previewActiveRef.current = false; narrationEngineRef.current = null; neuralWorkerRef.current?.terminate(); neuralWorkerRef.current = null;
+          void context.close(); neuralAudioContextRef.current = null; setIsNarrating(false); setIsNarrationPaused(false); setFeedback('Neural voice preview finished.');
+        } else if (message.type === 'error') { previewActiveRef.current = false; stopChapterNarration(); setFeedback(message.message || 'Neural voice preview failed.'); }
+      };
+      worker.onerror = () => { previewActiveRef.current = false; stopChapterNarration(); setFeedback('Neural voice preview could not start.'); };
+      worker.postMessage({ type: 'load', modelUrl: '/models/tiny-voca-js.gguf' });
+    } catch (error) { previewActiveRef.current = false; stopChapterNarration(); setFeedback(error instanceof Error ? error.message : 'Neural preview could not start.'); }
   };
 
   const listenToChapter = () => {
@@ -591,11 +638,13 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
             setIsNarrating(false);
             setIsNarrationPaused(false);
             setNarratingVerse(null);
-            setFeedback('Finished reading this chapter with the offline neural narrator.');
+            setFeedback(previewActiveRef.current ? 'Neural voice preview finished.' : 'Finished reading this chapter with the offline neural narrator.');
+            previewActiveRef.current = false; narrationEngineRef.current = null;
             return;
           }
           if (message.type === 'error') {
-            fallbackToDeviceNarration(`Neural narration failed: ${message.message || 'unknown error'}. Switched to the device voice.`);
+            if (previewActiveRef.current) { previewActiveRef.current = false; stopChapterNarration(); setFeedback(message.message || 'Neural voice preview failed.'); }
+            else fallbackToDeviceNarration(`Neural narration failed: ${message.message || 'unknown error'}. Switched to the device voice.`);
           }
         };
         worker.onerror = () => {
