@@ -271,12 +271,8 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
     };
   }, [neuralModelInstalled, selectedNarratorId]);
 
-  useEffect(() => {
-    if (kokoroInstalled && selectedNarratorId === 'kokoro-five-voices') {
-      (window as Window & { EcclesiaKokoroTts?: KokoroTtsApi }).EcclesiaKokoroTts?.warmup?.();
-    }
-  }, [kokoroInstalled, selectedNarratorId]);
-
+  // Do not initialize the large native Kokoro model when the Bible screen mounts.
+  // The model is loaded only after the user explicitly starts a preview or narration.
   useEffect(() => {
     const api = (window as Window & { EcclesiaKokoroModel?: KokoroModelApi }).EcclesiaKokoroModel;
     if (!api) return;
