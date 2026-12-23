@@ -13,7 +13,11 @@
 - [x] T008 Fix TinyVoca worker voice propagation and playback lifecycle; ensure F2/M2 produce distinct outputs.
 - [x] T009 Add Kokoro speaker preview and TinyVoca voice preview using the actual synthesis paths.
 - [x] T010 Add accurate readiness/health state and actionable error/fallback behavior; never equate downloaded with playback-ready.
-- [ ] T011 Add focused tests for playback transitions, cancellation and fallback; theme/contrast and voice synthesis audits are already covered.
+- [x] T011 Add focused tests for playback transitions, cancellation and fallback; theme/contrast and voice synthesis audits are already covered.
+- [ ] T011a Fix USFM Strong's/morphology metadata leakage and add parser regression fixtures plus whole-corpus text validation.
+- [x] T011b Replace the full-screen native font selector with a compact bounded menu that previews each font in its own typeface.
+- [ ] T011c Profile and reduce neural narrator time-to-first-audio; warm/preflight the selected model and reuse runtime safely.
+- [x] T011d Verify Pause/Resume/Stop controls and add the Study Retake action while retaining the previous score.
 
 ## Phase C — Professional reading UI
 - [x] T012 Move narrator download/selection/voice/speed controls into a dedicated Bible Settings view.
@@ -45,6 +49,10 @@
 
 ## Completion rule
 A task is complete only when the stated behavior is implemented and verified. CI success does not replace real-device playback checks.
+
+## Scripture text integrity evidence
+- Corrected USFM cleaner to preserve the visible lemma from `\\w` and `\\+w` fields while stripping Strong's and morphology attributes and word markers.
+- Added build-time self-test fixtures for both standard and plus-prefixed word markers. Whole-corpus validation remains part of the Bible generation gate; source content and verse-level correctness still require CI verification.
 
 ## Expanded wallpaper implementation evidence
 - Added 20 distinct Christian wallpaper discovery queries in `src/services/bibleWallpaperStorage.ts`, including the user's reference styles (dark stone cross, dramatic sky cross, sunlit hill cross, mountain cross and Jesus-centred artwork).
