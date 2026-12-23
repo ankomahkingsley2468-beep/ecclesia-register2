@@ -27,8 +27,8 @@ android {
         applicationId = "org.ecclesiaregister.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.0.6"
+        versionCode = 8
+        versionName = "1.0.7"
         // ABI selection is controlled by the splits.abi block below.
         externalNativeBuild { cmake { cppFlags += listOf("-std=c++17") } }
 
