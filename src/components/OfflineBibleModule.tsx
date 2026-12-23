@@ -109,7 +109,8 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
   });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const fontOption = BIBLE_READING_FONTS.find((font) => font.id === appearance.fontId) || BIBLE_READING_FONTS[0];
-  const themeContrastRatio = bibleContrastRatio(appearance.textColor, appearance.background);
+  const contrastBackground = appearance.themeId === 'custom' ? appearance.customBackground : appearance.background;
+  const themeContrastRatio = bibleContrastRatio(appearance.textColor, contrastBackground);
   const updateAppearance = (patch: Partial<typeof DEFAULT_BIBLE_APPEARANCE>) => setAppearance((current) => normalizeBibleAppearance({ ...current, ...patch }));
   useEffect(() => { try { localStorage.setItem('ecclesia_bible_appearance_v1', JSON.stringify(appearance)); } catch { setFeedback('Bible settings could not be saved on this device.'); } }, [appearance]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -305,6 +306,15 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
     localStorage.setItem(progressStorageKey, JSON.stringify(next));
     setFeedback(`${chapterProgressKey} marked as completed on this device.`);
   };
+
+  useEffect(() => {
+    const handleMediaWarning = (event: Event) => {
+      const message = (event as CustomEvent<{ message?: string }>).detail?.message;
+      if (message) setFeedback(message);
+    };
+    window.addEventListener('ecclesia-bible-media-state', handleMediaWarning);
+    return () => window.removeEventListener('ecclesia-bible-media-state', handleMediaWarning);
+  }, []);
 
   useEffect(() => {
     const handleKokoroState = (event: Event) => {
