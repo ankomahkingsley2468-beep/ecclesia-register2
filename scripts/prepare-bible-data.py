@@ -53,7 +53,7 @@ SOURCES = [
      "CC BY-SA 4.0 — Biblica, Inc. © 1996, 2020"),
 ]
 
-EXPECTED_CONTENT_HASHES = {"WEB": {"adff52161006165c4dc554eb7f21bbe6fbeaae973c47bef1ec1333a24c47d286", "6a9858eb5e3c7f7b8a4541d837d09d3d9480938bd9e3c25ca11362c50027bcfe"}}  # Filled from canonical extracted USFM bytes, not ZIP container metadata.
+EXPECTED_CONTENT_HASHES = {"WEB": {"7f44aa44437c7bb20d51371b1fb5e42a4ace550e217647003216c00b8d73cc05c"}}  # Canonical cleaned verse text after removing Strong's/morphology markup; not ZIP container metadata.
 
 MARKER = re.compile(r"\\(c|v)\s+([0-9]+)(?:-([0-9]+))?")
 FOOTNOTE = re.compile(r"\\(?:f|x)\s.*?\\(?:f|x)\*", re.S)
