@@ -67,7 +67,11 @@ def clean_verse(value: str) -> str:
     value = FOOTNOTE.sub(" ", value)
     value = re.sub(r"\\fig\b.*?\\fig\*", " ", value, flags=re.S)
     value = HEADING.sub(" ", value)
-    value = re.sub(r"\\w\s+([^|\\]+)\|[^\\]*\\w\*", r"\1", value)
+    # Preserve the visible lemma but discard USFM Strong's/morphology attributes and both \w / \+w marker variants.
+    value = re.sub(r"\\\+?w\s+([^|\\]+)\|[^\\]*(?=\\|$)", r"\1", value)
+    value = re.sub(r"\\\+?w\*?", " ", value)
+    value = re.sub(r'\b(?:strong|x-morph|lemma)\s*=\s*"[^"]*"', " ", value, flags=re.I)
+    value = re.sub(r"(?<![A-Za-z])w\*(?![A-Za-z])", " ", value)
     value = re.sub(r"\\zaln-[se]\b", " ", value)
     value = re.sub(r"\\k-[se]\b", " ", value)
     value = re.sub(r"\\qt-[se]\b", " ", value)
@@ -78,6 +82,19 @@ def clean_verse(value: str) -> str:
     value = value.replace("~", " ").replace("|", " ")
     value = SPACE.sub(" ", value).strip(" \t\r\n,;")
     return value
+
+def validate_clean_verse():
+    """Catch leaked USFM word tags/Strong's metadata before downloading a Bible corpus."""
+    fixtures = [
+        (r'\w unless|strong="G1437" \w* \w one|strong="G5100" \w*', "unless one"),
+        (r'\+w born|strong="G3588" x-morph="N-NSM" \+w* of \+w God|strong="G2316" \+w*', "born of God"),
+    ]
+    for source, expected in fixtures:
+        actual = clean_verse(source)
+        if actual != expected:
+            raise RuntimeError(f"USFM word-marker cleanup failed: expected {expected!r}, got {actual!r}")
+        if re.search(r'\b(?:strong|x-morph|lemma)\s*=', actual, re.I) or re.search(r'\\[+]?w\*?', actual, re.I):
+            raise RuntimeError(f"USFM metadata leaked into reader text: {actual!r}")
 
 def parse_usfm(raw: str) -> tuple[str, dict[int, dict[int, str]]]:
     raw = raw.lstrip("\ufeff").replace("\r\n", "\n")
@@ -192,6 +209,7 @@ def build_translation(spec):
     print(f"Verified {translation_id}: {len(result_books)} books, {sum(len(b['chapters']) for b in result_books)} chapters, {total_verses} verses.", flush=True)
 
 def main():
+    validate_clean_verse()
     for source in SOURCES:
         build_translation(source)
     attribution = """ASANTE TWI BIBLE ATTRIBUTION
