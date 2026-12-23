@@ -30,6 +30,7 @@ test("wallpaper selection resolves to a local background without network URLs", 
   const result = bibleBackgroundStyle({ ...DEFAULT_BIBLE_APPEARANCE, themeId: "wallpaper", wallpaper: "cross" });
   assert.match(result.background, /^linear-gradient/);
   assert.doesNotMatch(result.background, /https?:/);
+  assert.equal(normalizeBibleAppearance({ opacity: 0 }).opacity, 0);
 });
 
 test("gradient settings produce the selected blend and colour values", () => {
@@ -37,6 +38,6 @@ test("gradient settings produce the selected blend and colour values", () => {
     ...DEFAULT_BIBLE_APPEARANCE, themeId: "gradient",
     background: "#123456", gradientEnd: "#abcdef", gradientPosition: 65
   });
-  assert.match(result.background, /#123456/);
-  assert.match(result.background, /#abcdef 65%/);
+  assert.match(result.background, /rgba\\(18,52,86,1\\.00\\)/);
+  assert.match(result.background, /rgba\\(171,205,239,1\\.00\\) 65%/);
 });
