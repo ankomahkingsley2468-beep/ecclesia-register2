@@ -104,6 +104,12 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
       ...(compareMode ? [compareTranslationId] : []),
     ])].filter((id) => Boolean(bundledFiles[id]));
 
+    // Release the previous full corpus before requesting another one. Otherwise
+    // a translation switch temporarily retains both complete datasets during
+    // the next network response/JSON parse on constrained Android WebViews.
+    setBundledTranslations(DEFAULT_BIBLE_TRANSLATIONS);
+    setBibleBundleReady(false);
+
     void (async () => {
       try {
         const loaded: BibleTranslation[] = [];
