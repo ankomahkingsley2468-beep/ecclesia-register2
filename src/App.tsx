@@ -81,7 +81,6 @@ import { AnalyticsReportsModule } from './components/AnalyticsReportsModule';
 import { SecretaryWorkspaceModule } from './components/SecretaryWorkspaceModule';
 import { BibleReaderErrorBoundary } from './components/BibleReaderErrorBoundary';
 
-const OfflineBibleModule = React.lazy(() => import('./components/OfflineBibleModule').then(({ OfflineBibleModule: Component }) => ({ default: Component })));
 import { MemberPortalModule } from './components/MemberPortalModule';
 import {
   BackupRestorePanel,
@@ -90,6 +89,8 @@ import {
   SyncDashboardPanel,
   UserManagementPanel,
 } from './components/AdminSystemModules';
+
+const OfflineBibleModule = React.lazy(() => import('./components/OfflineBibleModule').then(({ OfflineBibleModule: Component }) => ({ default: Component })));
 
 type NavSection =
   | 'dashboard'
