@@ -38,3 +38,10 @@
 4. Implement secure user-gallery selection through Android Photo Picker and a browser file-input fallback. Copy the chosen image into app-private storage, persist its reference, preview/apply/replace/clear it, and handle cancellation, large/invalid files, decode errors and missing files.
 5. Keep custom gallery images, bundled photographic wallpapers, solid themes and configurable gradients as distinct selectable background modes. Apply a readable overlay and contrast safeguards.
 6. Test the actual image assets, picker flow, persistence, fallback and readability; separately document Android hardware validation.
+
+
+## Scripture integrity, fast playback and retake controls
+- Harden USFM word-field cleanup to preserve lemma text and remove Strong's/morphology metadata, with build-time self-tests and whole-corpus artefact checks.
+- Replace the native font select with a bounded, anchored font menu; each row is rendered in its own font family.
+- Trace and profile time-to-first-audio across TinyVoca/Kokoro and device TTS. Warm model/runtime off the UI thread, preflight first audio, reuse initialized engines and keep state truthful.
+- Verify Pause/Resume/Stop cancellation and continuity. Add a Retake action after study scoring while preserving the prior score indicator.
