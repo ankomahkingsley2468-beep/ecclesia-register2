@@ -110,3 +110,13 @@ Persist narrator engine, narrator voice, speech rate, theme, gradient settings, 
 - Improve neural narrator time-to-first-audio: warm the selected engine/model in the background when settings or reader opens, avoid blocking chapter UI, prepare the first verse before showing playback as started, reuse initialized model/runtime between verses, and report real loading/playback state. Keep model download separate from first-play startup.
 - Retain separate Pause, Resume and Stop controls during playback. Stop must cancel current synthesis/audio and reset state; Pause must suspend and Resume continue without restarting the chapter or overlapping audio.
 - After a Study result, show the score and a Retake control. Retaking creates a fresh attempt while retaining the latest score display and existing local progress; no answer state should leak into the new attempt.
+
+
+## 13. Crash containment and Android memory safety (mandatory release gate)
+- Load the Bible reader as a separate lazy-loaded feature chunk so its code and optional engines do not initialize during unrelated app startup.
+- Wrap the Bible reader in a feature-scoped React error boundary. A reader render failure must show a recoverable error state and must not blank or terminate the main Ecclesia Register interface.
+- Never download and parse all large offline translations concurrently in Android WebView. Serialize full-translation fetch/parse operations, cancel pending fetches when the reader unmounts, and measure peak memory on representative lower-memory Android devices.
+- Keep Bible reader failures isolated from church data, authentication, navigation, and other modules. Do not clear local storage or database data as a crash-recovery strategy.
+- Android release validation must include app launch, navigation into the Bible reader, first scripture render, book/chapter navigation, and return to the dashboard. Record Android logcat/WebView renderer failures and memory-pressure events.
+- A successful TypeScript check, web test suite, or APK compilation alone does not satisfy the Bible-open release gate. If physical-device testing is unavailable, state that limitation and do not claim the release is fully verified.
+- Treat any repeatable Bible-open crash, WebView renderer termination, uncaught native exception, or ANR as a release blocker.
