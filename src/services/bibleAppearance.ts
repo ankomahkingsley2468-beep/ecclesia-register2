@@ -88,15 +88,19 @@ export function normalizeBibleAppearance(value: unknown): BibleAppearance {
 }
 
 export function bibleBackgroundStyle(appearance: BibleAppearance): { background: string; backgroundColor: string } {
-  const opacity = appearance.opacity / 100;
+  const alpha = Math.min(1, Math.max(0.1, appearance.opacity / 100));
+  const overlay = `rgba(255,255,255,${(1 - alpha).toFixed(2)})`;
   if (appearance.themeId === "gradient") {
-    return { background: `linear-gradient(135deg, ${appearance.background}, ${appearance.gradientEnd} ${appearance.gradientPosition}%)`, backgroundColor: appearance.background };
+    return { background: `linear-gradient(135deg, ${overlay}, ${overlay}), linear-gradient(135deg, ${appearance.background}, ${appearance.gradientEnd} ${appearance.gradientPosition}%)`, backgroundColor: appearance.background };
   }
   if (appearance.themeId === "wallpaper") {
     const wallpaper = BIBLE_WALLPAPERS.find((item) => item.id === appearance.wallpaper) || BIBLE_WALLPAPERS[0];
-    return { background: wallpaper.background, backgroundColor: appearance.background };
+    const cross = appearance.wallpaper === "cross"
+      ? "linear-gradient(90deg, transparent 47%, rgba(255,255,255,.32) 47%, rgba(255,255,255,.32) 53%, transparent 53%), linear-gradient(0deg, transparent 57%, rgba(255,255,255,.32) 57%, rgba(255,255,255,.32) 62%, transparent 62%), "
+      : "";
+    return { background: `linear-gradient(0deg, ${overlay}, ${overlay}), ${cross}${wallpaper.background}`, backgroundColor: appearance.background };
   }
   const solid = BIBLE_SOLID_THEMES.find((item) => item.id === appearance.themeId);
   const base = appearance.themeId === "custom" ? appearance.customBackground : solid?.color || appearance.background;
-  return { background: `linear-gradient(0deg, ${base}${Math.round(opacity * 255).toString(16).padStart(2, "0")}, ${base}${Math.round(opacity * 255).toString(16).padStart(2, "0")})`, backgroundColor: base };
+  return { background: `linear-gradient(0deg, ${base}${Math.round(alpha * 255).toString(16).padStart(2, "0")}, ${base}${Math.round(alpha * 255).toString(16).padStart(2, "0")})`, backgroundColor: base };
 }
