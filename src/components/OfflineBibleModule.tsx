@@ -837,122 +837,6 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
         </div>
       )}
 
-      {settingsOpen && <>
-      <section className="rounded-xl border border-violet-200 dark:border-violet-900 bg-white dark:bg-slate-900 p-4 space-y-3 text-xs" aria-label="Five offline Kokoro AI Bible voices">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100">Five AI Bible Narrator Voices</h3>
-            <p className="text-slate-500 dark:text-slate-400">One-time 350 MB download · about 700 MB unpacked storage · five English voices · works offline after installation. Twi continues to use the device voice.</p>
-          </div>
-          <span className={kokoroInstalled ? 'text-emerald-700 dark:text-emerald-300 font-semibold' : 'text-slate-500'}>
-            {kokoroInstalled ? 'Installed · model files verified' : 'Not installed'}
-          </span>
-        </div>
-        {kokoroBusy && (
-          <div className="space-y-1">
-            <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-              <div className="h-full bg-violet-600" style={{ width: `${Math.min(100, kokoroProgress.downloadedBytes / Math.max(1, kokoroProgress.totalBytes) * 100)}%` }} />
-            </div>
-            <p className="text-slate-500">{(kokoroProgress.downloadedBytes / 1048576).toFixed(1)} / {(kokoroProgress.totalBytes / 1048576).toFixed(1)} MB</p>
-          </div>
-        )}
-        <div className="flex flex-wrap items-center gap-3">
-          <label className="inline-flex items-center gap-2 text-slate-600 dark:text-slate-300">
-            AI voice
-            <select value={kokoroVoiceId} onChange={(event) => setKokoroVoiceId(event.target.value)} className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1" aria-label="Select Kokoro AI Bible voice">
-              <option value="af_heart">Heart · Female</option>
-              <option value="af_bella">Bella · Female</option>
-              <option value="af_nicole">Nicole · Female</option>
-              <option value="am_fenrir">Fenrir · Male</option>
-              <option value="bf_emma">Emma · Female</option>
-            </select>
-          </label>
-          {kokoroInstalled ? (
-            <button type="button" onClick={() => (window as Window & { EcclesiaKokoroModel?: KokoroModelApi }).EcclesiaKokoroModel?.delete()} className="rounded-lg border border-rose-300 px-3 py-2 font-semibold text-rose-700 dark:text-rose-300">Remove AI voice pack</button>
-          ) : kokoroBusy ? (
-            <button type="button" onClick={() => (window as Window & { EcclesiaKokoroModel?: KokoroModelApi }).EcclesiaKokoroModel?.pause()} className="rounded-lg border border-amber-300 px-3 py-2 font-semibold text-amber-700 dark:text-amber-300">Pause download</button>
-          ) : (
-            <button type="button" onClick={() => {
-              const api = (window as Window & { EcclesiaKokoroModel?: KokoroModelApi }).EcclesiaKokoroModel;
-              if (api) api.install(allowMobileModelData);
-              else setFeedback('The Kokoro AI voice pack can be installed from the Android app. Device voice remains available.');
-            }} className="rounded-lg border border-violet-500 px-3 py-2 font-semibold text-violet-800 dark:text-violet-200">Download five AI voices (Wi-Fi)</button>
-          )}
-          <label className="inline-flex items-center gap-2 text-slate-600 dark:text-slate-300">
-            <input type="checkbox" checked={allowMobileModelData} onChange={(event) => setAllowMobileModelData(event.target.checked)} />
-            Allow mobile-data download
-          </label>
-        </div>
-      </section>
-
-      <section className="rounded-xl border border-cyan-200 dark:border-cyan-900 bg-white dark:bg-slate-900 p-4 space-y-3 text-xs" aria-label="Offline neural narrator model">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100">Offline English Neural Narrator</h3>
-            <p className="text-slate-500 dark:text-slate-400">Optional 7.99 MB model · two English voices · downloaded once for offline use. Twi continues to use the available device voice.</p>
-          </div>
-          <span className={neuralModelInstalled ? 'text-emerald-700 dark:text-emerald-300 font-semibold' : 'text-slate-500'}>
-            {neuralModelInstalled ? 'Installed · offline ready' : 'Not installed'}
-          </span>
-        </div>
-        {neuralModelBusy && (
-          <div className="space-y-1">
-            <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-              <div className="h-full bg-cyan-600" style={{ width: `${Math.min(100, neuralModelProgress.downloadedBytes / Math.max(1, neuralModelProgress.totalBytes) * 100)}%` }} />
-            </div>
-            <p className="text-slate-500">{(neuralModelProgress.downloadedBytes / 1048576).toFixed(1)} / {(neuralModelProgress.totalBytes / 1048576).toFixed(1)} MB</p>
-          </div>
-        )}
-        <div className="flex flex-wrap items-center gap-3">
-          <label className="inline-flex items-center gap-2 text-slate-600 dark:text-slate-300">
-            Narrator
-            <select
-              value={selectedNarratorId}
-              onChange={(event) => {
-                const next = event.target.value === 'tiny-voca-en-q8-js-v1' || event.target.value === 'kokoro-five-voices' ? event.target.value : 'device-default';
-                setSelectedNarratorId(next);
-                try { localStorage.setItem('ecclesia_bible_narrator', next); } catch { /* storage may be unavailable */ }
-                if (next === 'tiny-voca-en-q8-js-v1' && !neuralModelInstalled) {
-                  setFeedback('Download the optional English narrator model before selecting it for playback. Until then, the device voice is used.');
-                }
-              }}
-              className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1"
-              aria-label="Bible narrator"
-            >
-              <option value="device-default">Device voice · default</option>
-              <option value="tiny-voca-en-q8-js-v1">TinyVoca AI · English only</option>
-              <option value="kokoro-five-voices">Kokoro AI · five English voices</option>
-            </select>
-          </label>
-          {neuralModelInstalled ? (
-            <button type="button" onClick={() => (window as Window & { EcclesiaNeuralModel?: NeuralModelApi }).EcclesiaNeuralModel?.delete()} className="rounded-lg border border-rose-300 px-3 py-2 font-semibold text-rose-700 dark:text-rose-300">Remove narrator model</button>
-          ) : neuralModelBusy ? (
-            <button type="button" onClick={() => (window as Window & { EcclesiaNeuralModel?: NeuralModelApi }).EcclesiaNeuralModel?.pause()} className="rounded-lg border border-amber-300 px-3 py-2 font-semibold text-amber-700 dark:text-amber-300">Pause download</button>
-          ) : (
-            <button type="button" onClick={() => {
-              const api = (window as Window & { EcclesiaNeuralModel?: NeuralModelApi }).EcclesiaNeuralModel;
-              if (api) api.install(allowMobileModelData);
-              else setFeedback('Neural model downloads are available in the Android app. Device voice remains available here.');
-            }} className="rounded-lg border border-cyan-500 px-3 py-2 font-semibold text-cyan-800 dark:text-cyan-200">Download narrator (Wi-Fi)</button>
-          )}
-          {neuralModelInstalled && (
-            <label className="inline-flex items-center gap-2 text-slate-600 dark:text-slate-300">
-              English voice
-              <select value={neuralVoice} onChange={(event) => setNeuralVoice(event.target.value as 'F2' | 'M2')} className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1">
-                <option value="F2">F2 · Female</option>
-                <option value="M2">M2 · Male</option>
-              </select>
-            </label>
-          )}
-          {!neuralModelInstalled && (
-            <label className="inline-flex items-center gap-2 text-slate-600 dark:text-slate-300">
-              <input type="checkbox" checked={allowMobileModelData} onChange={(event) => setAllowMobileModelData(event.target.checked)} />
-              Allow mobile-data download
-            </label>
-          )}
-        </div>
-      </section>
-      </>}
 
       {settingsOpen && (
         <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-5" aria-label="Bible settings">
@@ -963,6 +847,21 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
           </div>
           {selectedNarratorId === 'kokoro-five-voices' && <div className="grid gap-2 sm:grid-cols-[1fr_auto] items-end"><label className="grid gap-1 text-xs font-medium">AI human voice<select value={kokoroVoiceId} onChange={(event) => setKokoroVoiceId(event.target.value)} className="rounded-lg border bg-transparent p-2.5"><option value="af_heart">Heart · Female</option><option value="af_bella">Bella · Female</option><option value="af_nicole">Nicole · Female</option><option value="am_fenrir">Fenrir · Male</option><option value="bf_emma">Emma · Female</option></select></label><button type="button" disabled={!kokoroInstalled} onClick={() => previewNarrator('kokoro')} className="rounded-lg border border-violet-400 px-3 py-2.5 text-xs font-semibold disabled:opacity-40">Preview selected voice</button></div>}
           {selectedNarratorId === 'tiny-voca-en-q8-js-v1' && <div className="grid gap-2 sm:grid-cols-[1fr_auto] items-end"><label className="grid gap-1 text-xs font-medium">Neural voice<select value={neuralVoice} onChange={(event) => setNeuralVoice(event.target.value as 'F2' | 'M2')} className="rounded-lg border bg-transparent p-2.5"><option value="F2">F2 · Female</option><option value="M2">M2 · Male</option></select></label><button type="button" disabled={!neuralModelInstalled} onClick={() => previewNarrator('neural')} className="rounded-lg border border-cyan-400 px-3 py-2.5 text-xs font-semibold disabled:opacity-40">Preview selected voice</button></div>}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="rounded-xl border border-violet-200 dark:border-violet-900 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2"><strong className="text-xs">Five AI human voices</strong><span className="text-[11px] text-emerald-600">{kokoroInstalled ? 'Model verified' : kokoroBusy ? 'Downloading' : 'Not installed'}</span></div>
+              <p className="text-[11px] text-slate-500">350 MB download · about 700 MB unpacked · English offline narration.</p>
+              {kokoroBusy && <div className="h-1.5 rounded bg-slate-100 overflow-hidden"><div className="h-full bg-violet-600" style={{ width: `${Math.min(100, kokoroProgress.downloadedBytes / Math.max(1, kokoroProgress.totalBytes) * 100)}%` }} /></div>}
+              {kokoroInstalled ? <button type="button" onClick={() => (window as Window & { EcclesiaKokoroModel?: KokoroModelApi }).EcclesiaKokoroModel?.delete()} className="rounded-lg border border-rose-300 px-3 py-2 text-xs text-rose-700">Remove voice pack</button> : kokoroBusy ? <button type="button" onClick={() => (window as Window & { EcclesiaKokoroModel?: KokoroModelApi }).EcclesiaKokoroModel?.pause()} className="rounded-lg border px-3 py-2 text-xs">Pause download</button> : <button type="button" onClick={() => (window as Window & { EcclesiaKokoroModel?: KokoroModelApi }).EcclesiaKokoroModel?.install(allowMobileModelData)} className="rounded-lg border border-violet-500 px-3 py-2 text-xs">Download five voices</button>}
+            </div>
+            <div className="rounded-xl border border-cyan-200 dark:border-cyan-900 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2"><strong className="text-xs">Neural narrator</strong><span className="text-[11px] text-emerald-600">{neuralModelInstalled ? 'Model verified' : neuralModelBusy ? 'Downloading' : 'Not installed'}</span></div>
+              <p className="text-[11px] text-slate-500">7.99 MB download · two English voices · offline after installation.</p>
+              {neuralModelBusy && <div className="h-1.5 rounded bg-slate-100 overflow-hidden"><div className="h-full bg-cyan-600" style={{ width: `${Math.min(100, neuralModelProgress.downloadedBytes / Math.max(1, neuralModelProgress.totalBytes) * 100)}%` }} /></div>}
+              {neuralModelInstalled ? <button type="button" onClick={() => (window as Window & { EcclesiaNeuralModel?: NeuralModelApi }).EcclesiaNeuralModel?.delete()} className="rounded-lg border border-rose-300 px-3 py-2 text-xs text-rose-700">Remove neural model</button> : neuralModelBusy ? <button type="button" onClick={() => (window as Window & { EcclesiaNeuralModel?: NeuralModelApi }).EcclesiaNeuralModel?.pause()} className="rounded-lg border px-3 py-2 text-xs">Pause download</button> : <button type="button" onClick={() => (window as Window & { EcclesiaNeuralModel?: NeuralModelApi }).EcclesiaNeuralModel?.install(allowMobileModelData)} className="rounded-lg border border-cyan-500 px-3 py-2 text-xs">Download neural model</button>}
+            </div>
+          </div>
+          <label className="inline-flex items-center gap-2 text-xs text-slate-500"><input type="checkbox" checked={allowMobileModelData} onChange={(event) => setAllowMobileModelData(event.target.checked)} /> Allow model downloads over mobile data</label>
           <div className="border-t pt-4 space-y-3"><h4 className="font-semibold text-sm">Background theme</h4><div className="flex flex-wrap gap-2"><button type="button" onClick={() => updateAppearance({ themeId: 'paper' })} className="rounded-lg border px-3 py-2 text-xs">Solid colours</button><button type="button" onClick={() => updateAppearance({ themeId: 'gradient' })} className="rounded-lg border px-3 py-2 text-xs">Gradient</button><button type="button" onClick={() => updateAppearance({ themeId: 'wallpaper' })} className="rounded-lg border px-3 py-2 text-xs">Christian wallpapers</button><button type="button" onClick={() => updateAppearance({ themeId: 'custom' })} className="rounded-lg border px-3 py-2 text-xs">Customize</button></div>
             {(appearance.themeId === 'paper' || BIBLE_SOLID_THEMES.some((theme) => theme.id === appearance.themeId)) && <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">{BIBLE_SOLID_THEMES.map((theme) => <button key={theme.id} type="button" title={theme.label} aria-label={theme.label} onClick={() => updateAppearance({ themeId: theme.id, background: theme.color })} className={`rounded-lg border p-1.5 text-[10px] ${appearance.themeId === theme.id ? 'ring-2 ring-cyan-500' : ''}`}><span className="block h-7 rounded" style={{ background: theme.color }} /><span className="block truncate mt-1">{theme.label}</span></button>)}</div>}
             {appearance.themeId === 'gradient' && <div className="grid gap-3 sm:grid-cols-2"><label className="grid gap-1 text-xs">First colour<input type="color" value={appearance.background} onChange={(event) => updateAppearance({ background: event.target.value })} className="h-10 w-full rounded border" /></label><label className="grid gap-1 text-xs">Blend colour<input type="color" value={appearance.gradientEnd} onChange={(event) => updateAppearance({ gradientEnd: event.target.value })} className="h-10 w-full rounded border" /></label><label className="sm:col-span-2 grid gap-1 text-xs">Gradient blend position · {appearance.gradientPosition}%<input type="range" min="0" max="100" value={appearance.gradientPosition} onChange={(event) => updateAppearance({ gradientPosition: Number(event.target.value) })} /></label></div>}
