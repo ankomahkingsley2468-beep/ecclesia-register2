@@ -1,5 +1,6 @@
 package org.ecclesiaregister.app
 
+import android.app.ActivityManager
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
@@ -7,6 +8,7 @@ import android.media.AudioManager
 import android.media.AudioTrack
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import android.util.Log
 import com.k2fsa.sherpa.onnx.OfflineTts
 import com.k2fsa.sherpa.onnx.OfflineTtsConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsKokoroModelConfig
@@ -37,11 +39,20 @@ class BibleKokoroTtsBridge(
 
     private fun getEngine(): OfflineTts {
         engine?.let { return it }
+        // The Kokoro ONNX model is over 250 MB before native inference buffers.
+        // A small Java heap check alone is insufficient: native allocations can
+        // terminate the whole Android process rather than throw a recoverable error.
         val runtime = Runtime.getRuntime()
         val heapHeadroom = runtime.maxMemory() - (runtime.totalMemory() - runtime.freeMemory())
-        check(heapHeadroom >= 220L * 1024L * 1024L) {
-            "There is not enough free app memory to start this offline AI voice safely. Close other apps or select Device Voice."
+        val activityManager = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val memoryInfo = ActivityManager.MemoryInfo()
+        activityManager?.getMemoryInfo(memoryInfo)
+        val minimumHeapHeadroom = 320L * 1024L * 1024L
+        val minimumSystemMemory = 768L * 1024L * 1024L
+        check(heapHeadroom >= minimumHeapHeadroom && memoryInfo.availMem >= minimumSystemMemory) {
+            "This phone does not currently have enough free memory to start the large offline AI voice safely. Close other apps and try again, or select Device Voice."
         }
+        Log.i("EcclesiaKokoroTTS", "Starting Kokoro with heapHeadroom=$heapHeadroom availableSystemMemory=${memoryInfo.availMem}")
         synchronized(this) {
             engine?.let { return it }
             val required = listOf("model.onnx", "voices.bin", "tokens.txt", "lexicon-us-en.txt", "lexicon-zh.txt")
