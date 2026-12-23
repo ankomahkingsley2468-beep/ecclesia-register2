@@ -25,6 +25,10 @@ export const BIBLE_WALLPAPER_DISCOVERY: readonly BibleWallpaperDiscovery[] = [
   { id: "night-cross", label: "Cross under a starry sky", search: "cross starry night sky Christian wallpaper" },
 ];
 
+export function googleImagesSearchUrl(query: string): string {
+  return "https://www.google.com/search?tbm=isch&q=" + encodeURIComponent(query.trim());
+}
+
 const DB_NAME = "ecclesia-bible-wallpapers";
 const STORE = "images";
 function openDb(): Promise<IDBDatabase> {
