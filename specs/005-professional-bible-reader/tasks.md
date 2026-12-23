@@ -96,3 +96,11 @@ A green web build or debug APK compilation is not evidence that the Bible reader
 - [ ] T043 Verify update compatibility using the existing package ID and permanent signing certificate; confirm church records, Bible notes, bookmarks and progress remain intact.
 - [ ] T044 Generate a release evidence report with commit, workflow/job IDs, test counts, APK hashes, ABI set, signing fingerprint, emulator/device profile and explicit gaps.
 - [ ] T045 Mark candidate BLOCKED/NOT FULLY VERIFIED if the Android Bible-open smoke test or required runtime evidence is missing. Do not publish or merge.
+
+
+## Confirmed user-reported Android runtime incident — 2026-12-23
+- The user confirmed that the previous APK installed as an update over the existing Ecclesia Register installation. The observed failure is reproducible after tapping the Bible section: the whole application closes.
+- This is not currently classified as an installation, package-ID, or signing-certificate failure. Do not instruct the user to uninstall the working existing app or clear application data as a troubleshooting step.
+- Root cause remains unconfirmed until Android runtime evidence is collected. Candidate failure classes include WebView renderer termination/OOM, JavaScript startup/render exception, native bridge failure, and worker/audio initialization faults; distinguish these using timestamp-correlated Logcat, WebView console/renderer callbacks, and a repeatable Bible-open instrumentation test.
+- Sequentially fetching five full translation JSON files is not sufficient memory protection because all parsed corpora are retained together. The remediation must use active-translation and active-chapter loading with a bounded cache, and load comparison data only when requested.
+- Release acceptance is specifically: launch existing installed app, tap Bible, verify scripture appears, navigate a chapter, return to dashboard, reopen Bible, and confirm the process remains alive with no fatal exception, ANR, renderer termination, or OOM. A successful APK build alone is not a fix.
