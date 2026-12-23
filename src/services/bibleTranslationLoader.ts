@@ -25,7 +25,7 @@ export function selectBundledBibleFiles(
 ): BundledBibleSelection[] {
   const ids = [...new Set([primaryId, ...(compareMode ? [compareId] : [])])];
   return ids.flatMap((id) => {
-    if (!(id in BUNDLED_BIBLE_FILES)) return [];
+    if (!Object.prototype.hasOwnProperty.call(BUNDLED_BIBLE_FILES, id)) return [];
     const bundledId = id as BundledBibleId;
     return [{ id: bundledId, file: BUNDLED_BIBLE_FILES[bundledId] }];
   });
