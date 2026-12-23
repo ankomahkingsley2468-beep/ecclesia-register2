@@ -36,3 +36,7 @@ test("comparison disabled ignores a selected bundled comparison translation", ()
     { id: "WEB", file: "web" },
   ]);
 });
+
+test("rejects inherited object property names as custom translation IDs", () => {
+  assert.deepEqual(selectBundledBibleFiles("toString", false, "constructor"), []);
+});
