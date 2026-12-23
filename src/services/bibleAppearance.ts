@@ -71,7 +71,7 @@ export function normalizeBibleAppearance(value: unknown): BibleAppearance {
   const input = value && typeof value === "object" ? value as Partial<BibleAppearance> : {};
   const validFont = BIBLE_READING_FONTS.some((font) => font.id === input.fontId);
   const validTheme = BIBLE_SOLID_THEMES.some((theme) => theme.id === input.themeId) ||
-    ["gradient", "wallpaper", "custom"].includes(input.themeId || "");
+    ["gradient", "wallpaper", "custom", "custom-image"].includes(input.themeId || "");
   const validWallpaper = BIBLE_WALLPAPERS.some((item) => item.id === input.wallpaper);
   const color = (candidate: unknown, fallback: string) =>
     typeof candidate === "string" && /^#[0-9a-f]{6}$/i.test(candidate) ? candidate : fallback;
@@ -109,13 +109,17 @@ export function bibleContrastRatio(textHex: string, backgroundHex: string): numb
   return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
 }
 
-export function bibleBackgroundStyle(appearance: BibleAppearance): { background: string; backgroundColor: string } {
+export function bibleBackgroundStyle(appearance: BibleAppearance, customWallpaperUrl?: string | null): { background: string; backgroundColor: string } {
   const alpha = appearance.opacity / 100;
   if (appearance.themeId === "gradient") {
     return {
       background: `linear-gradient(135deg, ${toRgba(appearance.background, alpha)}, ${toRgba(appearance.gradientEnd, alpha)} ${appearance.gradientPosition}%)`,
       backgroundColor: "transparent",
     };
+  }
+  if (appearance.themeId === "custom-image" && customWallpaperUrl) {
+    const overlay = (1 - alpha).toFixed(2);
+    return { background: `linear-gradient(rgba(255,255,255,${overlay}), rgba(255,255,255,${overlay})), url("${customWallpaperUrl}") center / cover no-repeat`, backgroundColor: "#fffdf7" };
   }
   if (appearance.themeId === "wallpaper") {
     const wallpaper = BIBLE_WALLPAPERS.find((item) => item.id === appearance.wallpaper) || BIBLE_WALLPAPERS[0];
