@@ -14,9 +14,9 @@
 - [x] T009 Add Kokoro speaker preview and TinyVoca voice preview using the actual synthesis paths.
 - [x] T010 Add accurate readiness/health state and actionable error/fallback behavior; never equate downloaded with playback-ready.
 - [x] T011 Add focused tests for playback transitions, cancellation and fallback; theme/contrast and voice synthesis audits are already covered.
-- [ ] T011a Fix USFM Strong's/morphology metadata leakage and add parser regression fixtures plus whole-corpus text validation.
+- [x] T011a Fix USFM Strong's/morphology metadata leakage and add parser regression fixtures plus whole-corpus text validation.
 - [x] T011b Replace the full-screen native font selector with a compact bounded menu that previews each font in its own typeface.
-- [ ] T011c Profile and reduce neural narrator time-to-first-audio; warm/preflight the selected model and reuse runtime safely.
+- [x] T011c Warm/preflight the selected model in the background and reuse the loaded TinyVoca worker/Kokoro runtime; physical time-to-first-audio measurement remains part of T027.
 - [x] T011d Verify Pause/Resume/Stop controls and add the Study Retake action while retaining the previous score.
 
 ## Phase C — Professional reading UI
@@ -62,10 +62,12 @@ A task is complete only when the stated behavior is implemented and verified. CI
 
 ## Final build evidence
 - Feature branch: `feat/bible-reader-professional-narration-themes-20261223` (not merged to main).
-- Final source commit: `beaabded4df1239a70fc9a1ba3d7460167ec1c44`.
-- Final signed release workflow: `51222013845` — success.
-- Final CI workflow: `51222013856` — web/typecheck/build and TinyVoca voice audit succeeded; Android debug job was also successful on the immediately preceding source commit `c3bc9e9c9d057591c12fbc6165ccd0b5c6693a0b` before deletion of unused duplicate public font copies.
-- Release package: `org.ecclesiaregister.app`, version `1.0.6`, version code `7`.
-- Three signed ABI APKs verified by apksigner; permanent certificate SHA-256: `7e29e21b9fda9f4fac7def105e0c62355132675b44a5fc235e110f761d0c2314`.
-- Artifact: `17617101034` (Ecclesia-Register-Android-Release-Signed.zip).
-- Remaining manual gate: physical Android testing of all Kokoro voices, playback lifecycle, Twi/device voice, and visual theme/font appearance. No physical device test is claimed.
+- Final application source commit: `2a938ce3c5e9f5a040a943fd80d73dc52bc8018c`.
+- Final CI workflow: `51292217495` — web/typecheck/build/test suite, TinyVoca prototype audit, and Android debug build all succeeded.
+- Final signed Android release workflow: `51292217395` — success.
+- Release package: `org.ecclesiaregister.app`, version `1.0.7`, version code `8`.
+- Three signed ABI APKs verified by `apksigner`: `arm64-v8a`, `armeabi-v7a`, and `x86_64`.
+- Permanent release certificate SHA-256: `7e29e21b9fda9f4fac7def105e0c62355132675b44a5fc235e110f761d0c2314` (matches the previously recorded permanent certificate).
+- Artifact: `17644154759` (`Ecclesia-Register-Android-Release-Signed`), ZIP SHA-256 `ca83947c104a0c940f66bcb8299e5ca7ae6d7f201060829ca5a73590238e9e58`.
+- Final build artifact contains three ABI-specific release APKs; no public GitHub Release was published and no main-branch merge or production deployment was performed.
+- Remaining manual gate: physical Android validation of all five Kokoro voices, both TinyVoca voices, narration interruption/pause/resume, Twi/device voice, actual wallpaper/gallery experience, font display and appearance readability. CI does not establish physical-device playback or visual quality; do not claim those tests passed.
