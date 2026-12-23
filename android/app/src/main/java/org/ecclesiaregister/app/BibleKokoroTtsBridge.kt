@@ -63,6 +63,26 @@ class BibleKokoroTtsBridge(
         }
     }
 
+    /** Load and initialize the selected offline model before the user's first Listen tap. */
+    @JavascriptInterface
+    fun warmup() {
+        if (closed || engine != null) return
+        try {
+            executor.execute {
+                if (closed || engine != null) return@execute
+                try {
+                    getEngine()
+                    notify("ready", "0", null)
+                } catch (error: Throwable) {
+                    val message = error.message ?: "The selected AI narrator could not be initialized."
+                    notify("error", "0", message)
+                }
+            }
+        } catch (error: Throwable) {
+            notify("error", "0", error.message ?: "The selected AI narrator could not be queued for initialization.")
+        }
+    }
+
     @JavascriptInterface
     fun speak(text: String, utteranceId: String, rate: Float, voiceId: String) {
         if (closed || text.isBlank() || text.length > 4000 || !utteranceId.matches(Regex("[0-9]{1,6}")) ||
