@@ -994,7 +994,7 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
 
       <div className="grid grid-cols-1 gap-4">
         {/* Scripture Reader */}
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 sm:p-4 space-y-3" style={{ ...bibleBackgroundStyle(appearance), color: appearance.textColor }}>
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 sm:p-4 space-y-3" style={{ ...bibleBackgroundStyle(appearance, customWallpaperUrl), color: appearance.textColor }}>
           <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
             <div className="flex flex-wrap items-center gap-2">
               <button type="button" onClick={openChapterStudy} className="inline-flex items-center gap-2 rounded-lg border border-cyan-600 bg-cyan-50 dark:bg-cyan-950/40 px-3 py-2 text-xs font-semibold text-cyan-800 dark:text-cyan-200" aria-label={latestAttempt ? 'Retake this chapter study' : 'Study this chapter'}>
