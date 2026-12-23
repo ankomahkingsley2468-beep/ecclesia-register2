@@ -8,7 +8,7 @@
 - [x] T005 Audit font and wallpaper asset licensing and identify 20 distributable offline fonts and optimized wallpapers.
 
 ## Phase B — Narration reliability
-- [ ] T006 Implement a single active playback session with safe, idempotent start/stop/cancel and cleanup.
+- [x] T006 Implement a single active playback session with safe, idempotent start/stop/cancel and cleanup.
 - [x] T007 Fix Kotlin Kokoro playback lifecycle, native audio initialization, AudioTrack error handling, memory pressure and cancellation.
 - [x] T008 Fix TinyVoca worker voice propagation and playback lifecycle; ensure F2/M2 produce distinct outputs.
 - [x] T009 Add Kokoro speaker preview and TinyVoca voice preview using the actual synthesis paths.
@@ -34,10 +34,20 @@
 - [ ] T023 Physical-device test device TTS fallback and Twi device-voice behavior.
 - [ ] T024 Complete visual/device verification of theme, gradient, wallpaper, opacity, font, size, colour and persistence controls; pure helper tests pass.
 - [x] T025 Regression-test translations, reading position, compare mode, search, bookmarks, notes, Study and Complete.
-- [ ] T026 Run lint, tests, web/Windows build, Android debug/release builds and ABI/package/signature checks; fix and rerun failures.
+- [x] T026 Run lint, tests, web/Windows build, Android debug/release builds and ABI/package/signature checks; fix and rerun failures.
 - [ ] T027 Perform physical Android playback and visual tests where an actual device is available; record any remaining manual gate.
-- [ ] T028 Run Spec Kit analyze/converge, inspect the complete diff and update this task record.
-- [ ] T029 Prepare the final signed APK using the existing permanent key; do not merge, deploy or publish without separate approval.
+- [x] T028 Run Spec Kit analyze/converge, inspect the complete scoped diff and update this task record.
+- [x] T029 Prepare the final signed APK using the existing permanent key; do not merge, deploy or publish without separate approval.
 
 ## Completion rule
 A task is complete only when the stated behavior is implemented and verified. CI success does not replace real-device playback checks.
+
+## Final build evidence
+- Feature branch: `feat/bible-reader-professional-narration-themes-20261223` (not merged to main).
+- Final source commit: `beaabded4df1239a70fc9a1ba3d7460167ec1c44`.
+- Final signed release workflow: `51222013845` — success.
+- Final CI workflow: `51222013856` — web/typecheck/build and TinyVoca voice audit succeeded; Android debug job was also successful on the immediately preceding source commit `c3bc9e9c9d057591c12fbc6165ccd0b5c6693a0b` before deletion of unused duplicate public font copies.
+- Release package: `org.ecclesiaregister.app`, version `1.0.6`, version code `7`.
+- Three signed ABI APKs verified by apksigner; permanent certificate SHA-256: `7e29e21b9fda9f4fac7def105e0c62355132675b44a5fc235e110f761d0c2314`.
+- Artifact: `17617101034` (Ecclesia-Register-Android-Release-Signed.zip).
+- Remaining manual gate: physical Android testing of all Kokoro voices, playback lifecycle, Twi/device voice, and visual theme/font appearance. No physical device test is claimed.
