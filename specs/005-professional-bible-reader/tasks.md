@@ -46,6 +46,12 @@
 ## Completion rule
 A task is complete only when the stated behavior is implemented and verified. CI success does not replace real-device playback checks.
 
+## Expanded wallpaper implementation evidence
+- Added 20 distinct Christian wallpaper discovery queries in `src/services/bibleWallpaperStorage.ts`, including the user's reference styles (dark stone cross, dramatic sky cross, sunlit hill cross, mountain cross and Jesus-centred artwork).
+- Added external Google Images links, explicit user download/selection flow, and app-private IndexedDB persistence for gallery-selected JPG/PNG/WebP images up to 12 MB.
+- Automated tests verify all 20 discovery IDs and search terms are unique and Google Images URLs are safely encoded.
+- The 20 discovery choices are Google search shortcuts, not 20 bundled licensed photo assets. The bundled photographic asset requirement remains open until licensed files are added; do not claim those 20 images are bundled or available offline.
+
 ## Final build evidence
 - Feature branch: `feat/bible-reader-professional-narration-themes-20261223` (not merged to main).
 - Final source commit: `beaabded4df1239a70fc9a1ba3d7460167ec1c44`.
