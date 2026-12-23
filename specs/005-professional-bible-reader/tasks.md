@@ -71,3 +71,14 @@ A task is complete only when the stated behavior is implemented and verified. CI
 - Artifact: `17644154759` (`Ecclesia-Register-Android-Release-Signed`), ZIP SHA-256 `ca83947c104a0c940f66bcb8299e5ca7ae6d7f201060829ca5a73590238e9e58`.
 - Final build artifact contains three ABI-specific release APKs; no public GitHub Release was published and no main-branch merge or production deployment was performed.
 - Remaining manual gate: physical Android validation of all five Kokoro voices, both TinyVoca voices, narration interruption/pause/resume, Twi/device voice, actual wallpaper/gallery experience, font display and appearance readability. CI does not establish physical-device playback or visual quality; do not claim those tests passed.
+
+
+## Phase F — Crash prevention and Android runtime gate
+- [x] T030 Lazy-load the Bible reader module and isolate render failures with a dedicated recoverable error boundary.
+- [x] T031 Replace concurrent full-Bible downloads/parses with sequential, cancellable loading to reduce Android WebView memory spikes.
+- [ ] T032 Add automated Android smoke coverage that launches the installed APK, opens the Bible reader, verifies the reader becomes visible, and returns to the dashboard without process death.
+- [ ] T033 Capture and review Android logcat/WebView renderer diagnostics on representative devices; document actual memory and runtime evidence.
+- [ ] T034 Run all regression tests and a fresh Android build after T030–T031; do not mark the crash fixed until T032–T033 are completed or explicitly recorded as unavailable physical-device checks.
+
+## Mandatory release rule
+A green web build or debug APK compilation is not evidence that the Bible reader opens on Android. The Android Bible-open smoke gate is release-blocking.
