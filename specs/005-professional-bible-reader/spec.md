@@ -100,3 +100,13 @@ Persist narrator engine, narrator voice, speech rate, theme, gradient settings, 
 - Work only on this feature branch. No merge to main, production deployment, or public release without separate approval.
 - Do not package unlicensed models/fonts/wallpapers, commit model binaries, or add a new large dependency without a documented need.
 - Do not claim success based on UI labels or compile-only checks.
+
+
+## 12. Scripture text integrity and reader controls
+- Correct the USFM conversion so visible scripture words are preserved while all structural, word-level, Strong's-number and morphology metadata is removed. The reader must never display fragments such as `strong="G1437"`, `w*`, raw USFM tags, HTML attributes or parser artefacts.
+- Keep each translation's exact source wording; do not paraphrase, modernize or silently rewrite scripture. Validate the pinned source integrity, 66 canonical books, 1,189 chapters, chapter/verse numbering, non-empty verses, and absence of leaked markup across every generated verse in every bundled translation.
+- Add regression fixtures for standard `\\w` and `\\+w` USFM forms, including Strong's and morphology attributes. Fail the Bible-data build if any markup/metadata reaches rendered verse text.
+- Keep the Bible reader scripture-first. Replace the Android full-screen native font selector with a compact anchored menu that scrolls within a bounded height and renders every font option in its actual typeface; preserve keyboard/accessibility support and selected-font preview.
+- Improve neural narrator time-to-first-audio: warm the selected engine/model in the background when settings or reader opens, avoid blocking chapter UI, prepare the first verse before showing playback as started, reuse initialized model/runtime between verses, and report real loading/playback state. Keep model download separate from first-play startup.
+- Retain separate Pause, Resume and Stop controls during playback. Stop must cancel current synthesis/audio and reset state; Pause must suspend and Resume continue without restarting the chapter or overlapping audio.
+- After a Study result, show the score and a Retake control. Retaking creates a fresh attempt while retaining the latest score display and existing local progress; no answer state should leak into the new attempt.
