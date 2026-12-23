@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   BIBLE_READING_FONTS, BIBLE_SOLID_THEMES, BIBLE_WALLPAPERS,
-  DEFAULT_BIBLE_APPEARANCE, normalizeBibleAppearance, bibleBackgroundStyle
+  DEFAULT_BIBLE_APPEARANCE, normalizeBibleAppearance, bibleBackgroundStyle, bibleContrastRatio
 } from "./bibleAppearance";
 
 test("Bible appearance catalogue provides twelve solid themes and twenty font choices", () => {
@@ -40,4 +40,9 @@ test("gradient settings produce the selected blend and colour values", () => {
   });
   assert.match(result.background, /rgba\\(18,52,86,1\\.00\\)/);
   assert.match(result.background, /rgba\\(171,205,239,1\\.00\\) 65%/);
+});
+
+test("text contrast helper flags low contrast and accepts readable black on white", () => {
+  assert.equal(bibleContrastRatio("#000000", "#ffffff"), 21);
+  assert.ok(bibleContrastRatio("#777777", "#ffffff") < 4.5);
 });
