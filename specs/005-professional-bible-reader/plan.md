@@ -29,3 +29,12 @@
 - Do not report five distinct voices until every real speaker ID has been synthesized and compared.
 - Do not claim 20 fonts until 20 distinct licensed font files are bundled and used by the reader.
 - Do not report physical phone validation from CI results.
+
+
+## Expanded Christian wallpaper implementation
+1. Replace CSS-only wallpaper placeholders with a curated, licensed, optimized set of at least 20 distinct photographic/art image assets, retaining the user's existing six choices where suitable.
+2. Include the reference-image styles: cross among dark rocks, cross against dramatic glowing/clouded sky, cross on a sunlit hill framed by trees, cross on a mountain under moody clouds, and reverent Jesus-centred artwork; add varied Christian/nature scenes without repetitive duplicates.
+3. Add an external Google Images discovery action. It opens a prefilled Christian-wallpaper search; users download images themselves. Never scrape Google or bundle third-party results without a verified licence.
+4. Implement secure user-gallery selection through Android Photo Picker and a browser file-input fallback. Copy the chosen image into app-private storage, persist its reference, preview/apply/replace/clear it, and handle cancellation, large/invalid files, decode errors and missing files.
+5. Keep custom gallery images, bundled photographic wallpapers, solid themes and configurable gradients as distinct selectable background modes. Apply a readable overlay and contrast safeguards.
+6. Test the actual image assets, picker flow, persistence, fallback and readability; separately document Android hardware validation.
