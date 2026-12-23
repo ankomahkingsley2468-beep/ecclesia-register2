@@ -112,3 +112,12 @@ A green web build or debug APK compilation is not evidence that the Bible reader
 - Implemented Android WebView diagnostics and renderer recovery in `MainActivity.kt`: JavaScript console errors and main-frame load failures are logged; renderer termination is logged and the activity recreates its WebView instead of leaving the dead renderer attached.
 - Commits: `1db008964f89b562047abb0b493d5ceeeac2dbd6` (bounded Bible data loading), `03d87d6ec16ff0748aae5f61b89c0a44b6c54537` (Android renderer recovery/diagnostics).
 - Verification status at record time: CI and signed Android build workflows were still running. These code changes are implementation, not proof that the user's physical-device crash is resolved. The mandatory emulator/device open → scripture → chapter navigation → dashboard → reopen scenario remains a release gate; do not mark T039/T040/T045 complete without runtime evidence.
+
+
+## Follow-up Android startup hardening (2026-12-23)
+
+- Updated the Bible translation effect to release the previously selected full corpus before fetching/parsing a new selection. This avoids temporarily retaining the old full translation while the next full JSON response is parsed.
+- Removed automatic Kokoro native model warmup on Bible-reader mount. A previously selected and installed large AI model is no longer initialized merely because the user opens the Bible screen; native initialization now occurs only after an explicit voice preview or narration request.
+- Commits: `2bdce14fb53d437ced0786cb6f38715723961123` (release previous translation corpus before loading next selection), `a5cddd71917354dc40e90533790b2f567096d184` (defer Kokoro initialization until explicit playback).
+- The signed APK from commit `03d87d6ec16ff0748aae5f61b89c0a44b6c54537` passed the Android release workflow, verified all three ABI APK signatures against the permanent certificate SHA-256 `7e29e21b9fda9f4fac7def105e0c62355132675b44a5fc235e110f761d0c2314`, and packaged all five offline Bible JSON corpora (about 4.6–5.0 MB each). It predates the two follow-up changes above and is not the final candidate.
+- The new changes have triggered fresh CI and signed-release workflows. Physical-device Bible open/reopen and narration playback evidence is still outstanding; do not mark the release gate complete until that evidence exists.
