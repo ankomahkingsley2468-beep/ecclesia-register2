@@ -967,8 +967,8 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 sm:p-4 space-y-3" style={{ ...bibleBackgroundStyle(appearance), color: appearance.textColor }}>
           <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
             <div className="flex flex-wrap items-center gap-2">
-              <button type="button" onClick={openChapterStudy} className="inline-flex items-center gap-2 rounded-lg border border-cyan-600 bg-cyan-50 dark:bg-cyan-950/40 px-3 py-2 text-xs font-semibold text-cyan-800 dark:text-cyan-200" aria-label="Study this chapter">
-                <SlidersHorizontal className="w-4 h-4" /> Study
+              <button type="button" onClick={openChapterStudy} className="inline-flex items-center gap-2 rounded-lg border border-cyan-600 bg-cyan-50 dark:bg-cyan-950/40 px-3 py-2 text-xs font-semibold text-cyan-800 dark:text-cyan-200" aria-label={latestAttempt ? 'Retake this chapter study' : 'Study this chapter'}>
+                <SlidersHorizontal className="w-4 h-4" /> {latestAttempt ? 'Retake' : 'Study'}
                 {latestAttempt && <span className="rounded-full bg-cyan-700 px-2 py-0.5 text-white">{latestAttempt.score}/{latestAttempt.total}</span>}
               </button>
               <button type="button" onClick={markChapterComplete} disabled={isChapterComplete} className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold ${isChapterComplete ? 'border-emerald-600 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200' : 'border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200'}`} aria-label="Mark this chapter complete">
@@ -1035,7 +1035,7 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
                 </div>
               ))}
               {studySubmitted ? (
-                <p className="font-bold text-sm">Your score: {studyQuestions.filter((question, index) => studyAnswers[index] === question.verse).length}/{studyQuestions.length}</p>
+                <div className="flex flex-wrap items-center gap-3"><p className="font-bold text-sm">Your score: {studyQuestions.filter((question, index) => studyAnswers[index] === question.verse).length}/{studyQuestions.length}</p><button type="button" onClick={openChapterStudy} className="rounded-lg border border-cyan-600 px-4 py-2 text-xs font-semibold text-cyan-800 dark:text-cyan-200">Retake study</button></div>
               ) : (
                 <button type="button" disabled={Object.keys(studyAnswers).length !== studyQuestions.length} onClick={submitChapterStudy} className="rounded-lg bg-cyan-700 px-4 py-2 text-xs font-semibold text-white disabled:opacity-40">Submit study answers</button>
               )}
