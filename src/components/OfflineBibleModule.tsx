@@ -425,7 +425,25 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
           setFeedback('Finished reading this chapter with the Kokoro offline AI narrator.');
         }
       } else if (detail.state === 'error') {
-        if (previewActiveRef.current) { previewActiveRef.current = false; narrationEngineRef.current = null; setIsNarrating(false); setNarratingVerse(null); setFeedback(detail.message || 'The selected AI voice preview failed.'); return; }
+        if (previewActiveRef.current) {
+          previewActiveRef.current = false;
+          const previewText = activeChapter.verses[0]?.text;
+          const previewDeviceVoice = (window as Window & { EcclesiaTts?: { speak: (text: string, utteranceId: string, rate: number) => void } }).EcclesiaTts;
+          if (previewDeviceVoice && previewText) {
+            narrationEngineRef.current = 'system';
+            setIsNarrating(true);
+            setIsNarrationPaused(false);
+            setNarratingVerse(1);
+            setFeedback(`The selected AI voice could not start safely. Previewing with Device Voice instead. ${detail.message || ''}`);
+            previewDeviceVoice.speak(previewText, '0', narrationRate);
+          } else {
+            narrationEngineRef.current = null;
+            setIsNarrating(false);
+            setNarratingVerse(null);
+            setFeedback(detail.message || 'The selected AI voice preview failed. Select Device Voice and try again.');
+          }
+          return;
+        }
         const native = (window as Window & { EcclesiaTts?: { speak: (text: string, utteranceId: string, rate: number) => void } }).EcclesiaTts;
         const fallbackIndex = Number.isInteger(index) && index >= 0 ? index : Math.max(0, (narratingVerse || 1) - 1);
         narrationEngineRef.current = 'system';
