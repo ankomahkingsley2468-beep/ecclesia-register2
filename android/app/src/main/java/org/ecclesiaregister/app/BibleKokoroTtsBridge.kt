@@ -37,6 +37,11 @@ class BibleKokoroTtsBridge(
 
     private fun getEngine(): OfflineTts {
         engine?.let { return it }
+        val runtime = Runtime.getRuntime()
+        val heapHeadroom = runtime.maxMemory() - (runtime.totalMemory() - runtime.freeMemory())
+        check(heapHeadroom >= 220L * 1024L * 1024L) {
+            "There is not enough free app memory to start this offline AI voice safely. Close other apps or select Device Voice."
+        }
         synchronized(this) {
             engine?.let { return it }
             val required = listOf("model.onnx", "voices.bin", "tokens.txt", "lexicon-us-en.txt", "lexicon-zh.txt")
