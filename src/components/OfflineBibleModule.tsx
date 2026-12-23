@@ -844,7 +844,7 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
             <p className="text-slate-500 dark:text-slate-400">One-time 350 MB download · about 700 MB unpacked storage · five English voices · works offline after installation. Twi continues to use the device voice.</p>
           </div>
           <span className={kokoroInstalled ? 'text-emerald-700 dark:text-emerald-300 font-semibold' : 'text-slate-500'}>
-            {kokoroInstalled ? 'Installed · offline ready' : 'Not installed'}
+            {kokoroInstalled ? 'Installed · model files verified' : 'Not installed'}
           </span>
         </div>
         {kokoroBusy && (
@@ -1032,15 +1032,6 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
                   Resume
                 </button>
               ) : null}
-              <label className="inline-flex items-center gap-1 text-xs">
-                <span>Speed</span>
-                <select aria-label="Narration speed" value={narrationRate} onChange={(event) => setNarrationRate(Number(event.target.value))} className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-1.5 py-1">
-                  <option value={0.8}>0.8×</option>
-                  <option value={1}>1×</option>
-                  <option value={1.2}>1.2×</option>
-                  <option value={1.5}>1.5×</option>
-                </select>
-              </label>
               {isNarrating ? (
                 <button type="button" onClick={() => stopChapterNarration()} className="inline-flex items-center gap-2 rounded-lg border border-rose-400 px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300" aria-label="Stop Bible narration">
                   <Square className="w-4 h-4" /> Stop
