@@ -57,53 +57,6 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
   const [bibleBundleReady, setBibleBundleReady] = useState(false);
   const translations = useMemo(() => [...bundledTranslations, ...customTranslations], [bundledTranslations, customTranslations]);
 
-  useEffect(() => {
-    let cancelled = false;
-    const controller = new AbortController();
-    const files = [
-      ['kjv', 'KJV'],
-      ['web', 'WEB'],
-      ['asv', 'ASV'],
-      ['bbe', 'BBE'],
-      ['twi_asante', 'TWI_ASANTE'],
-    ] as const;
-
-    // Keep only one large translation download/JSON parse in flight at a time.
-    // The previous Promise.all path fetched and parsed every full Bible together,
-    // creating an avoidable memory spike in Android WebView on lower-memory phones.
-    void (async () => {
-      try {
-        const complete: BibleTranslation[] = [];
-        for (const [file, expectedId] of files) {
-          const response = await fetch(`${import.meta.env.BASE_URL}bibles/${file}.json`, {
-            signal: controller.signal,
-          });
-          if (!response.ok) throw new Error(`Missing bundled Bible file: ${file}`);
-          const translation = await response.json() as BibleTranslation;
-          if (translation.id !== expectedId || translation.books.length !== 66 ||
-              translation.books.some((book) => book.chapters.length === 0 ||
-                book.chapters.some((chapter) => chapter.verses.length === 0))) {
-            throw new Error(`The bundled ${expectedId} Bible is incomplete or invalid.`);
-          }
-          complete.push(translation);
-        }
-        if (cancelled) return;
-        setBundledTranslations(complete);
-        setCompareTranslationId('TWI_ASANTE');
-        setBibleBundleReady(true);
-      } catch (error) {
-        if (cancelled || controller.signal.aborted) return;
-        setBibleBundleReady(false);
-        setFeedback(`Complete offline Bible bundle could not be loaded. Starter passages remain available. ${error instanceof Error ? error.message : ''}`);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
-  }, []);
-
   const [translationId, setTranslationId] = useState('KJV');
   const [compareMode, setCompareMode] = useState(true);
   const [compareTranslationId, setCompareTranslationId] = useState('TWI_PUBLIC_SAMPLE');
@@ -133,6 +86,62 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [noteInputs, setNoteInputs] = useState<Record<string, string>>({});
   const [feedback, setFeedback] = useState('');
+
+  // Keep the full Bible corpus bounded: load only the selected reading translation
+  // and the selected comparison translation. Starter samples remain as safe fallbacks.
+  useEffect(() => {
+    let cancelled = false;
+    const controller = new AbortController();
+    const bundledFiles: Record<string, string> = {
+      KJV: 'kjv',
+      WEB: 'web',
+      ASV: 'asv',
+      BBE: 'bbe',
+      TWI_ASANTE: 'twi_asante',
+    };
+    const requiredIds = [...new Set([
+      translationId,
+      ...(compareMode ? [compareTranslationId] : []),
+    ])].filter((id) => Boolean(bundledFiles[id]));
+
+    void (async () => {
+      try {
+        const loaded: BibleTranslation[] = [];
+        for (const id of requiredIds) {
+          const file = bundledFiles[id];
+          const response = await fetch(`${import.meta.env.BASE_URL}bibles/${file}.json`, {
+            signal: controller.signal,
+          });
+          if (!response.ok) throw new Error(`Missing bundled Bible file: ${file}`);
+          const translation = await response.json() as BibleTranslation;
+          if (translation.id !== id || !Array.isArray(translation.books) ||
+              translation.books.length !== 66 ||
+              translation.books.some((book) => !Array.isArray(book.chapters) ||
+                book.chapters.length === 0 ||
+                book.chapters.some((chapter) => !Array.isArray(chapter.verses) || chapter.verses.length === 0))) {
+            throw new Error(`The bundled ${id} Bible is incomplete or invalid.`);
+          }
+          loaded.push(translation);
+        }
+        if (cancelled) return;
+        const loadedIds = new Set(loaded.map((item) => item.id));
+        setBundledTranslations([
+          ...DEFAULT_BIBLE_TRANSLATIONS.filter((item) => !loadedIds.has(item.id)),
+          ...loaded,
+        ]);
+        setBibleBundleReady(loaded.some((item) => item.id === translationId));
+      } catch (error) {
+        if (cancelled || controller.signal.aborted) return;
+        setBibleBundleReady(false);
+        setFeedback(`The selected offline Bible could not be loaded. Starter passages remain available. ${error instanceof Error ? error.message : ''}`);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [translationId, compareTranslationId, compareMode]);
   const [customWallpaperUrl, setCustomWallpaperUrl] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
