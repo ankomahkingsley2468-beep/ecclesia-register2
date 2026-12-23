@@ -47,3 +47,13 @@ test("text contrast helper flags low contrast and accepts readable black on whit
   assert.equal(bibleContrastRatio("#000000", "#ffffff"), 21);
   assert.ok(bibleContrastRatio("#777777", "#ffffff") < 4.5);
 });
+
+
+test("custom gallery wallpaper uses the selected local image with a readability overlay", () => {
+  const normalized = normalizeBibleAppearance({ themeId: "custom-image", opacity: 72 });
+  assert.equal(normalized.themeId, "custom-image");
+  const result = bibleBackgroundStyle(normalized, "blob:ecclesia-gallery-wallpaper");
+  assert.match(result.background, /linear-gradient\(rgba\(255,255,255,0\.28\)/);
+  assert.match(result.background, /blob:ecclesia-gallery-wallpaper/);
+  assert.doesNotMatch(result.background, /https?:/);
+});
