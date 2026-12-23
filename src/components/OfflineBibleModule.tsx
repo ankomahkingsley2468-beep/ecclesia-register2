@@ -4,6 +4,7 @@ import { BookOpen, Bookmark, CheckCircle2, Copy, Search, SlidersHorizontal, Spli
 import { DEFAULT_BIBLE_TRANSLATIONS, searchBibleVerses, type BibleTranslation } from '../data/bibleData';
 import type { BibleBookmark, BibleNote } from '../types/church';
 import { resolveBibleNarrator } from '../services/bibleNarrationCoordinator';
+import { BIBLE_WALLPAPER_DISCOVERY, clearCustomBibleWallpaper, loadCustomBibleWallpaper, saveCustomBibleWallpaper } from '../services/bibleWallpaperStorage';
 import { BIBLE_READING_FONTS, BIBLE_SOLID_THEMES, BIBLE_WALLPAPERS, DEFAULT_BIBLE_APPEARANCE, bibleBackgroundStyle, bibleContrastRatio, normalizeBibleAppearance } from '../services/bibleAppearance';
 
 type NeuralModelApi = {
@@ -116,6 +117,51 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [noteInputs, setNoteInputs] = useState<Record<string, string>>({});
   const [feedback, setFeedback] = useState('');
+  const [customWallpaperUrl, setCustomWallpaperUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    let objectUrl: string | null = null;
+    loadCustomBibleWallpaper().then((blob) => {
+      if (!active || !blob) return;
+      objectUrl = URL.createObjectURL(blob);
+      setCustomWallpaperUrl(objectUrl);
+    }).catch(() => {
+      if (active) setFeedback('Your saved gallery wallpaper could not be loaded. Choose the image again from your gallery.');
+    });
+    return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, []);
+  const handleCustomWallpaper = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 12 * 1024 * 1024) {
+      setFeedback('Choose a JPG, PNG or WebP image no larger than 12 MB.');
+      return;
+    }
+    try {
+      const bitmap = await createImageBitmap(file);
+      const validDimensions = bitmap.width >= 320 && bitmap.height >= 320 && bitmap.width <= 12000 && bitmap.height <= 12000;
+      bitmap.close();
+      if (!validDimensions) { setFeedback('This image has unsupported dimensions. Choose a clear image at least 320 × 320 pixels.'); return; }
+      await saveCustomBibleWallpaper(file);
+      setCustomWallpaperUrl((previous) => {
+        if (previous) URL.revokeObjectURL(previous);
+        return URL.createObjectURL(file);
+      });
+      updateAppearance({ themeId: 'custom-image' });
+      setFeedback('Your gallery wallpaper is saved on this device and applied to the Bible reader.');
+    } catch {
+      setFeedback('The selected image could not be saved. Please choose another image and try again.');
+    }
+  };
+  const removeCustomWallpaper = async () => {
+    try {
+      await clearCustomBibleWallpaper();
+      setCustomWallpaperUrl((previous) => { if (previous) URL.revokeObjectURL(previous); return null; });
+      updateAppearance({ themeId: 'paper' });
+      setFeedback('Your custom wallpaper was removed from this device.');
+    } catch { setFeedback('Could not remove the saved wallpaper. Please try again.'); }
+  };
   type StudyQuestion = { verse: number; clue: string; options: number[] };
   type ChapterProgress = { completed: string[]; attempts: { chapterKey: string; score: number; total: number; completedAt: string }[] };
   const progressStorageKey = `ecclesia_bible_progress_v1:${churchId}:${userId}`;
@@ -878,10 +924,11 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
           <div className="border-t pt-4 space-y-3"><h4 className="font-semibold text-sm">Background theme</h4><div className="flex flex-wrap gap-2"><button type="button" onClick={() => updateAppearance({ themeId: 'paper' })} className="rounded-lg border px-3 py-2 text-xs">Solid colours</button><button type="button" onClick={() => updateAppearance({ themeId: 'gradient' })} className="rounded-lg border px-3 py-2 text-xs">Gradient</button><button type="button" onClick={() => updateAppearance({ themeId: 'wallpaper' })} className="rounded-lg border px-3 py-2 text-xs">Christian wallpapers</button><button type="button" onClick={() => updateAppearance({ themeId: 'custom' })} className="rounded-lg border px-3 py-2 text-xs">Customize</button></div>
             {(appearance.themeId === 'paper' || BIBLE_SOLID_THEMES.some((theme) => theme.id === appearance.themeId)) && <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">{BIBLE_SOLID_THEMES.map((theme) => <button key={theme.id} type="button" title={theme.label} aria-label={theme.label} onClick={() => updateAppearance({ themeId: theme.id, background: theme.color })} className={`rounded-lg border p-1.5 text-[10px] ${appearance.themeId === theme.id ? 'ring-2 ring-cyan-500' : ''}`}><span className="block h-7 rounded" style={{ background: theme.color }} /><span className="block truncate mt-1">{theme.label}</span></button>)}</div>}
             {appearance.themeId === 'gradient' && <div className="grid gap-3 sm:grid-cols-2"><label className="grid gap-1 text-xs">First colour<input type="color" value={appearance.background} onChange={(event) => updateAppearance({ background: event.target.value })} className="h-10 w-full rounded border" /></label><label className="grid gap-1 text-xs">Blend colour<input type="color" value={appearance.gradientEnd} onChange={(event) => updateAppearance({ gradientEnd: event.target.value })} className="h-10 w-full rounded border" /></label><label className="sm:col-span-2 grid gap-1 text-xs">Gradient blend position · {appearance.gradientPosition}%<input type="range" min="0" max="100" value={appearance.gradientPosition} onChange={(event) => updateAppearance({ gradientPosition: Number(event.target.value) })} /></label></div>}
-            {appearance.themeId === 'wallpaper' && <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">{BIBLE_WALLPAPERS.map((wallpaper) => <button key={wallpaper.id} type="button" onClick={() => updateAppearance({ wallpaper: wallpaper.id })} className={`rounded-lg border p-2 text-xs ${appearance.wallpaper === wallpaper.id ? 'ring-2 ring-cyan-500' : ''}`}><span className="block h-14 rounded mb-2" style={{ background: wallpaper.background }} />{wallpaper.label}</button>)}</div>}
+            {appearance.themeId === 'wallpaper' && <div className="space-y-3"><div className="grid grid-cols-2 sm:grid-cols-3 gap-2">{BIBLE_WALLPAPERS.map((wallpaper) => <button key={wallpaper.id} type="button" onClick={() => updateAppearance({ wallpaper: wallpaper.id })} className={`rounded-lg border p-2 text-xs ${appearance.wallpaper === wallpaper.id ? 'ring-2 ring-cyan-500' : ''}`}><span className="block h-14 rounded mb-2" style={{ background: wallpaper.background }} />{wallpaper.label}</button>)}</div><div className="rounded-xl border p-3 space-y-3"><h5 className="font-semibold text-sm">Find more Christian wallpapers</h5><p className="text-xs text-slate-500">Choose a style below to open Google Images. Download an image you are permitted to use, then select it from your gallery.</p><div className="grid grid-cols-2 sm:grid-cols-3 gap-2">{BIBLE_WALLPAPER_DISCOVERY.map((item) => <a key={item.id} href={'https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(item.search)} target="_blank" rel="noopener noreferrer" className="rounded-lg border px-2 py-2 text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800">{item.label}<span className="block text-[10px] text-cyan-700 mt-1">Open Google Images ↗</span></a>)}</div></div></div>}
             {appearance.themeId === 'custom' && <label className="grid gap-1 text-xs">Custom background colour<input type="color" value={appearance.customBackground} onChange={(event) => updateAppearance({ customBackground: event.target.value })} className="h-10 w-full rounded border" /></label>}
+            <div className="rounded-xl border p-3 space-y-2"><label className="block text-sm font-semibold">Choose from my gallery</label><p className="text-xs text-slate-500">Select a picture stored on your phone. The app saves a private copy on this device.</p><input type="file" accept="image/jpeg,image/png,image/webp" onChange={handleCustomWallpaper} className="block w-full text-xs file:mr-3 file:rounded-lg file:border file:px-3 file:py-2" />{customWallpaperUrl && <div className="flex items-center gap-3"><img src={customWallpaperUrl} alt="Selected Bible wallpaper preview" className="h-16 w-16 rounded-lg object-cover" /><div className="min-w-0 flex-1 text-xs">Your gallery picture is saved on this device.<button type="button" onClick={removeCustomWallpaper} className="block mt-2 text-rose-700 underline">Remove custom picture</button></div><button type="button" onClick={() => updateAppearance({ themeId: 'custom-image' })} className="rounded-lg border px-3 py-2 text-xs">Apply</button></div>}</div>
             <label className="grid gap-1 text-xs">Background opacity · {appearance.opacity}%<input type="range" min="0" max="100" step="1" value={appearance.opacity} onChange={(event) => updateAppearance({ opacity: Number(event.target.value) })} /></label>
-            <div className="rounded-xl border p-3 text-sm" style={{ ...bibleBackgroundStyle(appearance), color: appearance.textColor }}><p style={{ fontFamily: fontOption.family, fontSize: appearance.fontSize }}>“Your word is a lamp to my feet and a light to my path.”</p><span className="text-[10px] opacity-70">Theme preview · Psalm 119:105</span></div>
+            <div className="rounded-xl border p-3 text-sm" style={{ ...bibleBackgroundStyle(appearance, customWallpaperUrl), color: appearance.textColor }}><p style={{ fontFamily: fontOption.family, fontSize: appearance.fontSize }}>“Your word is a lamp to my feet and a light to my path.”</p><span className="text-[10px] opacity-70">Theme preview · Psalm 119:105</span></div>
             {themeContrastRatio < 4.5 && <p className="text-xs text-amber-700 dark:text-amber-300">Your text/background colours may be difficult to read. Choose a higher-contrast text colour.</p>}
           </div>
           <div className="border-t pt-4 space-y-3"><h4 className="font-semibold text-sm">Reading typography</h4><label className="grid gap-1 text-xs">Reading font · {BIBLE_READING_FONTS.length} choices<select value={appearance.fontId} onChange={(event) => updateAppearance({ fontId: event.target.value })} className="rounded-lg border bg-transparent p-2.5">{BIBLE_READING_FONTS.map((font) => <option key={font.id} value={font.id}>{font.label} · {font.category}</option>)}</select></label><div className="rounded-lg border p-3" style={{ fontFamily: fontOption.family, fontSize: appearance.fontSize, color: appearance.textColor }}>The Lord is my shepherd; I shall not want.</div><label className="grid gap-1 text-xs">Font size · {appearance.fontSize}px<input type="range" min="14" max="32" value={appearance.fontSize} onChange={(event) => updateAppearance({ fontSize: Number(event.target.value) })} /></label><label className="grid gap-1 text-xs">Scripture text colour<input type="color" value={appearance.textColor} onChange={(event) => updateAppearance({ textColor: event.target.value })} className="h-10 w-full rounded border" /></label><p className="text-[11px] text-slate-500">Twenty bundled fonts work offline. Font files are licensed and included with the app.</p></div>
