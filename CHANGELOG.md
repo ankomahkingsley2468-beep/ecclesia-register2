@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.0.7] - 2026-12-23
+- Added 20 curated Christian wallpaper discovery shortcuts that open matching Google Images searches; users choose and download images themselves.
+- Added secure gallery image selection with file-type, size and dimension validation, app-private IndexedDB persistence, preview, apply and remove controls.
+- Added custom photo wallpaper rendering with a readability overlay while preserving separate solid-colour and gradient themes.
+- Preserved existing Bible content, progress, narrator choices, Android identity and permanent release signing configuration.
+
 ## [1.0.5] - 2026-12-21
 - Prevented repeated offline edits to the same Secretary Note from creating duplicate sync queue entries.
 - Paused automatic retries for known Secretary Note version conflicts while preserving unrelated retry behavior.
