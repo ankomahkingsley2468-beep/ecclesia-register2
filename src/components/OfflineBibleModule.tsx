@@ -221,7 +221,7 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
   useEffect(() => {
     if (!neuralModelInstalled || selectedNarratorId !== 'tiny-voca-en-q8-js-v1' || typeof Worker === 'undefined') return;
     if (neuralWorkerRef.current) return;
-    let worker: Worker;
+    let worker: Worker | null = null;
     try {
       worker = new Worker(new URL('../workers/tinyVoca.worker.ts', import.meta.url), { type: 'module' });
       neuralWorkerRef.current = worker;
