@@ -23,7 +23,11 @@
 ## Phase D — Appearance customization
 - [x] T015 Add 12 solid colour themes.
 - [x] T016 Add custom gradient colour selection, blend slider and live preview.
-- [x] T017 Add curated Christian wallpaper themes using optimized, licensed offline assets.
+- [x] T017 Add the initial curated Christian wallpaper theme catalogue.
+- [ ] T017a Add at least 20 additional distinct, real Christian photographic/art wallpaper assets inspired by the user's reference images, with verified redistribution licences and optimized offline packaging.
+- [ ] T017b Add a Find more Christian wallpapers action that opens Google Images without scraping or bundling unlicensed results.
+- [ ] T017c Add secure Android gallery/photo-picker and browser fallback selection; persist a managed app-private copy and support preview/apply/replace/clear.
+- [ ] T017d Keep photo wallpapers separate from gradient themes; add image overlay/contrast protection and invalid/missing-image recovery.
 - [x] T018 Add custom theme and 0–100% opacity control with readability protection.
 - [x] T019 Add 20 distinct licensed local fonts with preview and fallback glyph support.
 - [x] T020 Add font-size and scripture text-colour controls.
