@@ -79,7 +79,9 @@ import { DepartmentsModule } from './components/DepartmentsModule';
 import { EventsAnnouncementsModule } from './components/EventsAnnouncementsModule';
 import { AnalyticsReportsModule } from './components/AnalyticsReportsModule';
 import { SecretaryWorkspaceModule } from './components/SecretaryWorkspaceModule';
-import { OfflineBibleModule } from './components/OfflineBibleModule';
+import { BibleReaderErrorBoundary } from './components/BibleReaderErrorBoundary';
+
+const OfflineBibleModule = React.lazy(() => import('./components/OfflineBibleModule').then(({ OfflineBibleModule: Component }) => ({ default: Component })));
 import { MemberPortalModule } from './components/MemberPortalModule';
 import {
   BackupRestorePanel,
@@ -1643,7 +1645,9 @@ export default function App() {
               )}
 
               {activeNav === 'bible' && (
-                <OfflineBibleModule
+                <BibleReaderErrorBoundary>
+                  <React.Suspense fallback={<div role="status" className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600">Opening the offline Bible reader…</div>}>
+                    <OfflineBibleModule
                   userId={currentUser.id}
                   churchId={workspace.church?.id || currentUser.churchId || 'platform'}
                   bookmarks={workspace.bibleBookmarks}
@@ -1737,8 +1741,10 @@ export default function App() {
                     }
                     await apiRequest('/api/bible/notes', { method: 'POST', body: JSON.stringify(data) });
                     await loadWorkspace(currentUser);
-                  }}
-                />
+                    }}
+                    />
+                  </React.Suspense>
+                </BibleReaderErrorBoundary>
               )}
 
               {activeNav === 'users' && currentUser.role === 'CHURCH_ADMIN' && (
