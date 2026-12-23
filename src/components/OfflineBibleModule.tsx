@@ -127,7 +127,10 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
   const [isNarrating, setIsNarrating] = useState(false);
   const [narratingVerse, setNarratingVerse] = useState<number | null>(null);
   const [isNarrationPaused, setIsNarrationPaused] = useState(false);
-  const [narrationRate, setNarrationRate] = useState(1);
+  const [narrationRate, setNarrationRate] = useState(() => {
+    try { const saved = Number(localStorage.getItem('ecclesia_bible_narration_rate')); return [0.8, 1, 1.2, 1.5].includes(saved) ? saved : 1; } catch { return 1; }
+  });
+  useEffect(() => { try { localStorage.setItem('ecclesia_bible_narration_rate', String(narrationRate)); } catch { /* storage may be unavailable */ } }, [narrationRate]);
   const [neuralModelInstalled, setNeuralModelInstalled] = useState(false);
   const [neuralModelBusy, setNeuralModelBusy] = useState(false);
   const [neuralModelProgress, setNeuralModelProgress] = useState({ downloadedBytes: 0, totalBytes: 7988384 });
