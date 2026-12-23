@@ -43,3 +43,15 @@
 - Replace the native font select with a bounded, anchored font menu; each row is rendered in its own font family.
 - Trace and profile time-to-first-audio across TinyVoca/Kokoro and device TTS. Warm model/runtime off the UI thread, preflight first audio, reuse initialized engines and keep state truthful.
 - Verify Pause/Resume/Stop cancellation and continuity. Add a Retake action after study scoring while preserving the prior score indicator.
+
+
+## Mandatory reliability engineering and verification plan
+- Define the reader as an isolated feature boundary with lazy code loading, a render error boundary, and explicit guards for asynchronous, worker and native failures. Error boundaries do not replace async error handling.
+- Build a typed lifecycle contract for each narration engine and one correlated active session. Use cancellation tokens/session IDs, idempotent cleanup and bounded concurrency.
+- Replace eager whole-corpus loading with on-demand translation/chapter access and bounded caches. Profile heap/native memory, bitmap/audio buffers and model warm-up on low-memory Android.
+- Validate source and generated assets (schema, corpus counts, hash, file size, decodeability, licence metadata and glyph coverage) before they can be marked ready.
+- Add test seams for timeouts, aborts, corrupt files, stale events, denied permissions, no audio output, renderer restart and low-storage conditions.
+- Use atomic persistence and keep the previous valid wallpaper/settings until a new value validates. Preserve all existing church and Bible data.
+- Extend CI with Android emulator instrumentation that launches, opens, navigates, closes/reopens the Bible, checks process survival and scans Logcat for fatal, ANR, renderer and OOM signals.
+- Release evidence must identify exact commit, workflow/job results, test coverage, APK checksums, package ID, ABI set, permanent signing fingerprint, emulator/device profile and manual gaps.
+- Any missing mandatory runtime test means NOT FULLY VERIFIED/BLOCKED; never equate compilation or artifact upload with a verified Android app.
