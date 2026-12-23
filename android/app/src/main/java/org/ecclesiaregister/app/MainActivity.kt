@@ -8,6 +8,7 @@ import android.print.PrintAttributes
 import android.print.PrintManager
 import android.provider.MediaStore
 import android.util.Base64
+import android.util.Log
 import android.widget.Toast
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -16,6 +17,8 @@ import android.os.Bundle
 import android.net.Uri
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
+import android.webkit.ConsoleMessage
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.PermissionRequest
@@ -799,6 +802,37 @@ class MainActivity : ComponentActivity() {
                     return request?.url?.let { assetLoader.shouldInterceptRequest(it) }
                 }
 
+                override fun onRenderProcessGone(
+                    view: WebView,
+                    detail: RenderProcessGoneDetail
+                ): Boolean {
+                    Log.e(
+                        "EcclesiaWebView",
+                        "Bible/app renderer exited; crashed=${detail.didCrash()}, priorityAtExit=${detail.rendererPriorityAtExit()}"
+                    )
+                    (view.parent as? android.view.ViewGroup)?.removeView(view)
+                    view.destroy()
+                    if (webView === view) {
+                        webView = null
+                        runOnUiThread { recreate() }
+                    }
+                    return true
+                }
+
+                override fun onReceivedError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    error: android.webkit.WebResourceError?
+                ) {
+                    if (request?.isForMainFrame == true) {
+                        Log.e(
+                            "EcclesiaWebView",
+                            "Main-frame load failed: code=${error?.errorCode}, description=${error?.description}, url=${request.url}"
+                        )
+                    }
+                    super.onReceivedError(view, request, error)
+                }
+
                 override fun shouldOverrideUrlLoading(
                     view: WebView?,
                     request: WebResourceRequest?
@@ -812,6 +846,16 @@ class MainActivity : ComponentActivity() {
                 }
             }
             webChromeClient = object : WebChromeClient() {
+                override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+                    if (message.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                        Log.e(
+                            "EcclesiaWebView",
+                            "JavaScript error: ${message.message()} at ${message.sourceId()}:${message.lineNumber()}"
+                        )
+                    }
+                    return true
+                }
+
                 override fun onPermissionRequest(request: PermissionRequest) {
                     runOnUiThread {
                         if (request.origin.host != "appassets.androidplatform.net") {
