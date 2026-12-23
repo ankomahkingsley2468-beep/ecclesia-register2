@@ -4,6 +4,10 @@
 - Added 20 curated Christian wallpaper discovery shortcuts that open matching Google Images searches; users choose and download images themselves.
 - Added secure gallery image selection with file-type, size and dimension validation, app-private IndexedDB persistence, preview, apply and remove controls.
 - Added custom photo wallpaper rendering with a readability overlay while preserving separate solid-colour and gradient themes.
+- Fixed USFM word-field parsing so Strong's identifiers and morphology metadata are removed without losing visible scripture words; added parser self-tests and a per-verse markup leak guard.
+- Replaced the full-screen Android font selector with a compact, scrollable font menu that previews each option in its real typeface.
+- Warmed and reused the offline TinyVoca worker between readings and added background Kokoro model initialization to reduce first-play delay.
+- Added Study Retake controls while preserving the previous score.
 - Preserved existing Bible content, progress, narrator choices, Android identity and permanent release signing configuration.
 
 ## [1.0.5] - 2026-12-21
