@@ -1,20 +1,20 @@
-@font-face{font-family:"Bible-Abel";src:url("/fonts/bible/abel.ttf") format("truetype");font-weight:400;font-style:normal;font-display:swap}
-@font-face{font-family:"Bible-Assistant";src:url("/fonts/bible/assistant.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:swap}
-@font-face{font-family:"Bible-Cabin";src:url("/fonts/bible/cabin.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:swap}
-@font-face{font-family:"Bible-Figtree";src:url("/fonts/bible/figtree.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:swap}
-@font-face{font-family:"Bible-Karla";src:url("/fonts/bible/karla.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:swap}
-@font-face{font-family:"Bible-Manrope";src:url("/fonts/bible/manrope.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:swap}
-@font-face{font-family:"Bible-Nunito";src:url("/fonts/bible/nunito.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:swap}
-@font-face{font-family:"Bible-Quicksand";src:url("/fonts/bible/quicksand.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:swap}
-@font-face{font-family:"Bible-Rubik";src:url("/fonts/bible/rubik.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:swap}
-@font-face{font-family:"Bible-Varela";src:url("/fonts/bible/varela.ttf") format("truetype");font-weight:400;font-style:normal;font-display:swap}
-@font-face{font-family:"Bible-ZillaSlab";src:url("/fonts/bible/zillaslab.ttf") format("truetype");font-weight:400;font-style:normal;font-display:swap}
-@font-face{font-family:"Bible-DMSans";src:url("/fonts/bible/dmsans.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:swap}
-@font-face{font-family:"Bible-Urbanist";src:url("/fonts/bible/urbanist.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:swap}
-@font-face{font-family:"Bible-Jost";src:url("/fonts/bible/jost.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:swap}
-@font-face{font-family:"Bible-Lora";src:url("/fonts/bible/lora.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:swap}
-@font-face{font-family:"Bible-CrimsonText";src:url("/fonts/bible/crimsontext.ttf") format("truetype");font-weight:400;font-style:normal;font-display:swap}
-@font-face{font-family:"Bible-LibreBaskerville";src:url("/fonts/bible/librebaskerville.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:swap}
-@font-face{font-family:"Bible-PlayfairDisplay";src:url("/fonts/bible/playfairdisplay.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:swap}
-@font-face{font-family:"Bible-Bitter";src:url("/fonts/bible/bitter.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:swap}
-@font-face{font-family:"Bible-Cardo";src:url("/fonts/bible/cardo.ttf") format("truetype");font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:"Bible-Abel";src:url("../../public/fonts/bible/abel.ttf") format("truetype");font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:"Bible-Assistant";src:url("../../public/fonts/bible/assistant.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:swap}
+@font-face{font-family:"Bible-Cabin";src:url("../../public/fonts/bible/cabin.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:swap}
+@font-face{font-family:"Bible-Figtree";src:url("../../public/fonts/bible/figtree.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:swap}
+@font-face{font-family:"Bible-Karla";src:url("../../public/fonts/bible/karla.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:swap}
+@font-face{font-family:"Bible-Manrope";src:url("../../public/fonts/bible/manrope.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:swap}
+@font-face{font-family:"Bible-Nunito";src:url("../../public/fonts/bible/nunito.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:swap}
+@font-face{font-family:"Bible-Quicksand";src:url("../../public/fonts/bible/quicksand.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:swap}
+@font-face{font-family:"Bible-Rubik";src:url("../../public/fonts/bible/rubik.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:swap}
+@font-face{font-family:"Bible-Varela";src:url("../../public/fonts/bible/varela.ttf") format("truetype");font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:"Bible-ZillaSlab";src:url("../../public/fonts/bible/zillaslab.ttf") format("truetype");font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:"Bible-DMSans";src:url("../../public/fonts/bible/dmsans.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:swap}
+@font-face{font-family:"Bible-Urbanist";src:url("../../public/fonts/bible/urbanist.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:swap}
+@font-face{font-family:"Bible-Jost";src:url("../../public/fonts/bible/jost.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:swap}
+@font-face{font-family:"Bible-Lora";src:url("../../public/fonts/bible/lora.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:swap}
+@font-face{font-family:"Bible-CrimsonText";src:url("../../public/fonts/bible/crimsontext.ttf") format("truetype");font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:"Bible-LibreBaskerville";src:url("../../public/fonts/bible/librebaskerville.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:swap}
+@font-face{font-family:"Bible-PlayfairDisplay";src:url("../../public/fonts/bible/playfairdisplay.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:swap}
+@font-face{font-family:"Bible-Bitter";src:url("../../public/fonts/bible/bitter.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:swap}
+@font-face{font-family:"Bible-Cardo";src:url("../../public/fonts/bible/cardo.ttf") format("truetype");font-weight:400;font-style:normal;font-display:swap}
