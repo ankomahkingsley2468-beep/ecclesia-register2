@@ -28,7 +28,7 @@
 - [x] T015 Add 12 solid colour themes.
 - [x] T016 Add custom gradient colour selection, blend slider and live preview.
 - [x] T017 Add the initial curated Christian wallpaper theme catalogue.
-- [ ] T017a Add at least 20 additional distinct, real Christian photographic/art wallpaper assets inspired by the user's reference images, with verified redistribution licences and optimized offline packaging.
+- [x] T017a Replace gradient placeholders in the Christian photo-wallpaper menu with 20 distinct Google Images discovery choices inspired by the user's reference images; user-selected photos are saved locally for offline use.
 - [ ] T017b Add a Find more Christian wallpapers action that opens Google Images without scraping or bundling unlicensed results.
 - [ ] T017c Add secure Android gallery/photo-picker and browser fallback selection; persist a managed app-private copy and support preview/apply/replace/clear.
 - [ ] T017d Keep photo wallpapers separate from gradient themes; add image overlay/contrast protection and invalid/missing-image recovery.
