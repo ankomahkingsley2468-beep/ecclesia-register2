@@ -1004,9 +1004,9 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div className="grid grid-cols-1 gap-4">
         {/* Scripture Reader */}
-        <div className="lg:col-span-8 rounded-xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 space-y-4" style={{ ...bibleBackgroundStyle(appearance), color: appearance.textColor }}>
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 sm:p-4 space-y-3" style={{ ...bibleBackgroundStyle(appearance), color: appearance.textColor }}>
           <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
             <div className="flex flex-wrap items-center gap-2">
               <button type="button" onClick={openChapterStudy} className="inline-flex items-center gap-2 rounded-lg border border-cyan-600 bg-cyan-50 dark:bg-cyan-950/40 px-3 py-2 text-xs font-semibold text-cyan-800 dark:text-cyan-200" aria-label="Study this chapter">
@@ -1107,7 +1107,7 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="space-y-1.5 flex-1" style={{ fontSize: `${appearance.fontSize}px`, lineHeight: 1.65, fontFamily: fontOption.family, color: appearance.textColor }}>
-                      <p className="text-slate-900 dark:text-slate-100">
+                      <p style={{ color: appearance.textColor }}>
                         <span className="font-mono text-xs font-bold text-amber-700 dark:text-amber-400 mr-2 tabular-nums">{v.verse}</span>
                         {v.text}
                       </p>
@@ -1187,9 +1187,8 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
         </div>
 
         {/* Search & Bookmarks Sidebar */}
-        <div className="lg:col-span-4 space-y-4">
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3 text-xs">
-            <h4 className="font-bold text-sm">Search Scripture</h4>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <details className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 space-y-3 text-xs"><summary className="cursor-pointer font-bold text-sm">Search Scripture</summary>
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
@@ -1220,10 +1219,9 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
                 )}
               </div>
             )}
-          </div>
+          </details>
 
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3 text-xs">
-            <h4 className="font-bold text-sm">Saved Bookmarks & Highlights ({bookmarks.length})</h4>
+          <details className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 space-y-3 text-xs"><summary className="cursor-pointer font-bold text-sm">Saved Bookmarks & Highlights ({bookmarks.length})</summary>
             <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-72 overflow-y-auto">
               {bookmarks.length === 0 ? (
                 <p className="text-slate-500">Tap the bookmark icon beside any verse to save it offline.</p>
@@ -1239,7 +1237,7 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
                 ))
               )}
             </div>
-          </div>
+          </details>
         </div>
       </div>
     </div>
