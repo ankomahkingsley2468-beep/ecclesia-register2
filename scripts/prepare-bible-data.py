@@ -115,6 +115,8 @@ def parse_usfm(raw: str) -> tuple[str, dict[int, dict[int, str]]]:
             chapters.setdefault(number, {})
         elif current_chapter is not None:
             verse_text = clean_verse(segment)
+            if re.search(r'\b(?:strong|x-morph|lemma)\s*=', verse_text, re.I) or re.search(r'\\[a-zA-Z+]', verse_text) or re.search(r'(?<![A-Za-z])w\*(?![A-Za-z])', verse_text):
+                raise RuntimeError(f"{translation_id}/{book_id} {current_chapter}:{number}: USFM markup leaked into scripture text: {verse_text!r}")
             if verse_text:
                 chapters.setdefault(current_chapter, {})[number] = verse_text
     return book_id, chapters
