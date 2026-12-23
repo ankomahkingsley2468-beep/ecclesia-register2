@@ -80,17 +80,29 @@ class BibleNeuralModelBridge(
 
     @JavascriptInterface
     fun startPlayback(title: String, totalVerses: Int) {
-        BibleNarrationMediaService.start(appContext, title, totalVerses)
+        try {
+            BibleNarrationMediaService.start(appContext, title, totalVerses)
+        } catch (error: Throwable) {
+            notifyPlaybackBridgeError(error.message ?: "Background playback controls are unavailable. Audio will continue in the reader.")
+        }
     }
 
     @JavascriptInterface
     fun updatePlayback(verseIndex: Int, playing: Boolean) {
-        BibleNarrationMediaService.update(appContext, verseIndex, playing)
+        try { BibleNarrationMediaService.update(appContext, verseIndex, playing) }
+        catch (error: Throwable) { notifyPlaybackBridgeError(error.message ?: "Could not update background playback controls.") }
     }
 
     @JavascriptInterface
     fun stopPlayback() {
-        BibleNarrationMediaService.stop(appContext)
+        try { BibleNarrationMediaService.stop(appContext) }
+        catch (error: Throwable) { notifyPlaybackBridgeError(error.message ?: "Could not stop background playback controls.") }
+    }
+
+    private fun notifyPlaybackBridgeError(message: String) {
+        val detail = JSONObject().put("state", "media-warning").put("message", message)
+        val script = "window.dispatchEvent(new CustomEvent('ecclesia-bible-media-state',{detail:$detail}));"
+        try { webViewProvider()?.post { webViewProvider()?.evaluateJavascript(script, null) } } catch (_: Throwable) { }
     }
 
     private fun notify(state: String, downloaded: Long, total: Long, message: String?) {
