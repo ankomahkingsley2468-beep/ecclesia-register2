@@ -88,15 +88,27 @@ class BibleTtsNativeBridge(
     @JavascriptInterface
     fun stop() {
         pending.clear()
-        if (ready && available) engine.stop()
+        try {
+            if (ready && available) engine.stop()
+        } catch (error: Throwable) {
+            notifyWeb("error", "", error.message ?: "Device speech could not be stopped cleanly.")
+        }
         notifyWeb("stopped", "", null)
     }
 
     private fun speakNow(item: PendingSpeech) {
-        engine.setSpeechRate(item.rate)
-        val result = engine.speak(item.text, TextToSpeech.QUEUE_ADD, null, item.utteranceId)
-        if (result == TextToSpeech.ERROR) {
-            notifyWeb("error", item.utteranceId, "Could not start device speech.")
+        try {
+            if (!ready || !available) {
+                notifyWeb("error", item.utteranceId, "The device speech engine is not ready.")
+                return
+            }
+            engine.setSpeechRate(item.rate)
+            val result = engine.speak(item.text, TextToSpeech.QUEUE_ADD, null, item.utteranceId)
+            if (result == TextToSpeech.ERROR) {
+                notifyWeb("error", item.utteranceId, "Could not start device speech.")
+            }
+        } catch (error: Throwable) {
+            notifyWeb("error", item.utteranceId, error.message ?: "Device speech playback failed.")
         }
     }
 
@@ -110,6 +122,6 @@ class BibleTtsNativeBridge(
     fun shutdown() {
         pending.clear()
         if (ready && available) engine.stop()
-        engine.shutdown()
+        try { engine.shutdown() } catch (_: Throwable) { }
     }
 }
