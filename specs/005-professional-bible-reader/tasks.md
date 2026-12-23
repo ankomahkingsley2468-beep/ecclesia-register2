@@ -82,3 +82,17 @@ A task is complete only when the stated behavior is implemented and verified. CI
 
 ## Mandatory release rule
 A green web build or debug APK compilation is not evidence that the Bible reader opens on Android. The Android Bible-open smoke gate is release-blocking.
+
+
+## Phase G — Mandatory reliability, resilience and release evidence
+- [ ] T035 Add typed engine lifecycle and correlated narration session IDs; reject stale worker/native callbacks and make start/stop/dispose idempotent.
+- [ ] T036 Add explicit timeout, cancellation, retry/backoff and failure-state tests for translation/model/image/font loading and native bridge calls.
+- [ ] T037 Add translation schema, canonical order/count, verse numbering, hash, corruption and markup validation for every bundled corpus.
+- [ ] T038 Add bounded chapter/translation cache and verify eviction, cancellation, memory release and no duplicate parsed corpora.
+- [ ] T039 Add Android emulator instrumentation test for launch → Bible open → scripture visible → chapter navigation → dashboard → Bible reopen.
+- [ ] T040 Capture Logcat during Android smoke tests and fail on fatal exception, ANR, renderer termination or OOM.
+- [ ] T041 Test background/foreground, rotation/activity recreation, audio focus interruption, rapid taps, offline/slow network, low storage and corrupted/missing assets.
+- [ ] T042 Test picker cancellation, invalid/oversized/corrupt image, transactional wallpaper replacement, font licence/identity/glyph validation and settings recovery.
+- [ ] T043 Verify update compatibility using the existing package ID and permanent signing certificate; confirm church records, Bible notes, bookmarks and progress remain intact.
+- [ ] T044 Generate a release evidence report with commit, workflow/job IDs, test counts, APK hashes, ABI set, signing fingerprint, emulator/device profile and explicit gaps.
+- [ ] T045 Mark candidate BLOCKED/NOT FULLY VERIFIED if the Android Bible-open smoke test or required runtime evidence is missing. Do not publish or merge.
