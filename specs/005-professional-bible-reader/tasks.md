@@ -104,3 +104,11 @@ A green web build or debug APK compilation is not evidence that the Bible reader
 - Root cause remains unconfirmed until Android runtime evidence is collected. Candidate failure classes include WebView renderer termination/OOM, JavaScript startup/render exception, native bridge failure, and worker/audio initialization faults; distinguish these using timestamp-correlated Logcat, WebView console/renderer callbacks, and a repeatable Bible-open instrumentation test.
 - Sequentially fetching five full translation JSON files is not sufficient memory protection because all parsed corpora are retained together. The remediation must use active-translation and active-chapter loading with a bounded cache, and load comparison data only when requested.
 - Release acceptance is specifically: launch existing installed app, tap Bible, verify scripture appears, navigate a chapter, return to dashboard, reopen Bible, and confirm the process remains alive with no fatal exception, ANR, renderer termination, or OOM. A successful APK build alone is not a fix.
+
+
+## Android crash repair implementation record (2026-12-23)
+
+- Implemented selected-translation loading in `src/components/OfflineBibleModule.tsx`: only the active full translation and (when enabled) the selected full comparison translation are fetched and retained. Switching selection rebuilds the retained full-corpus set from the small starter samples plus the newly selected corpus, preventing accumulation of all five full translations.
+- Implemented Android WebView diagnostics and renderer recovery in `MainActivity.kt`: JavaScript console errors and main-frame load failures are logged; renderer termination is logged and the activity recreates its WebView instead of leaving the dead renderer attached.
+- Commits: `1db008964f89b562047abb0b493d5ceeeac2dbd6` (bounded Bible data loading), `03d87d6ec16ff0748aae5f61b89c0a44b6c54537` (Android renderer recovery/diagnostics).
+- Verification status at record time: CI and signed Android build workflows were still running. These code changes are implementation, not proof that the user's physical-device crash is resolved. The mandatory emulator/device open → scripture → chapter navigation → dashboard → reopen scenario remains a release gate; do not mark T039/T040/T045 complete without runtime evidence.
