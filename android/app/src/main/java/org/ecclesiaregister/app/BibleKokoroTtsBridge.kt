@@ -15,8 +15,9 @@ import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
-/** Native offline Kokoro playback using the Sherpa-ONNX runtime already shipped by Ecclesia. */
+/** Offline Kokoro playback. All model/audio operations are serialized on one worker. */
 class BibleKokoroTtsBridge(
     context: Context,
     private val webViewProvider: () -> WebView?
@@ -25,20 +26,23 @@ class BibleKokoroTtsBridge(
     private val modelDir = File(File(appContext.filesDir, "bible-kokoro"), BibleKokoroModelCatalog.MODEL_DIR)
     private val executor = Executors.newSingleThreadExecutor()
     private val cancelled = AtomicBoolean(false)
+    private val requestId = AtomicLong(0L)
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
         if (change <= AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) stop()
     }
     @Volatile private var engine: OfflineTts? = null
     @Volatile private var activeTrack: AudioTrack? = null
+    @Volatile private var closed = false
 
     private fun getEngine(): OfflineTts {
         engine?.let { return it }
         synchronized(this) {
             engine?.let { return it }
-            check(File(modelDir, "model.onnx").isFile && File(modelDir, "voices.bin").isFile &&
-                File(modelDir, "tokens.txt").isFile && File(modelDir, "lexicon-us-en.txt").isFile &&
-                File(modelDir, "lexicon-zh.txt").isFile && File(modelDir, "espeak-ng-data").isDirectory) { "Download the Kokoro AI voice model first." }
+            val required = listOf("model.onnx", "voices.bin", "tokens.txt", "lexicon-us-en.txt", "lexicon-zh.txt")
+            check(required.all { File(modelDir, it).isFile } && File(modelDir, "espeak-ng-data").isDirectory) {
+                "The Kokoro voice pack is incomplete. Remove it and download it again."
+            }
             val kokoro = OfflineTtsKokoroModelConfig(
                 model = File(modelDir, "model.onnx").absolutePath,
                 voices = File(modelDir, "voices.bin").absolutePath,
@@ -47,7 +51,7 @@ class BibleKokoroTtsBridge(
                 lexicon = "${File(modelDir, "lexicon-us-en.txt").absolutePath},${File(modelDir, "lexicon-zh.txt").absolutePath}"
             )
             val config = OfflineTtsConfig(
-                model = OfflineTtsModelConfig(kokoro = kokoro, numThreads = 2, debug = false, provider = "cpu"),
+                model = OfflineTtsModelConfig(kokoro = kokoro, numThreads = 1, debug = false, provider = "cpu"),
                 maxNumSentences = 1
             )
             return OfflineTts(config = config).also { engine = it }
@@ -56,87 +60,112 @@ class BibleKokoroTtsBridge(
 
     @JavascriptInterface
     fun speak(text: String, utteranceId: String, rate: Float, voiceId: String) {
-        if (text.isBlank() || text.length > 4000 || !utteranceId.matches(Regex("[0-9]{1,6}")) ||
+        if (closed || text.isBlank() || text.length > 4000 || !utteranceId.matches(Regex("[0-9]{1,6}")) ||
             BibleKokoroModelCatalog.voices.none { it.id == voiceId }) {
-            notify("error", utteranceId, "Invalid Kokoro narration request.")
+            notify("error", utteranceId, "Kokoro narrator is unavailable or the playback request is invalid.")
             return
         }
-        executor.execute {
-            cancelled.set(false)
-            var track: AudioTrack? = null
-            try {
-                val focus = audioManager.requestAudioFocus(
-                    focusListener,
-                    AudioManager.STREAM_MUSIC,
-                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
-                )
-                check(focus == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) { "Audio focus is unavailable." }
-                val tts = getEngine()
-                val voice = BibleKokoroModelCatalog.voices.first { it.id == voiceId }
-                val sampleRate = tts.sampleRate()
-                val minBuffer = AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT)
-                check(minBuffer > 0) { "This device does not support Kokoro audio playback." }
-                val playbackTrack = AudioTrack.Builder()
-                    .setAudioAttributes(AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .build())
-                    .setAudioFormat(AudioFormat.Builder()
-                        .setSampleRate(sampleRate)
-                        .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
-                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                        .build())
-                    .setBufferSizeInBytes(minBuffer * 2)
-                    .setTransferMode(AudioTrack.MODE_STREAM)
-                    .build()
-                track = playbackTrack
-                activeTrack = playbackTrack
-                playbackTrack.play()
-                notify("started", utteranceId, null)
-                val generated = tts.generateWithCallback(text, voice.speakerId, rate.coerceIn(0.75f, 1.35f)) { samples ->
-                    if (cancelled.get()) 0 else {
-                        var offset = 0
-                        while (offset < samples.size && !cancelled.get()) {
-                            val written = playbackTrack.write(samples, offset, samples.size - offset, AudioTrack.WRITE_BLOCKING)
-                            if (written <= 0) throw IllegalStateException("Kokoro audio output stopped unexpectedly ($written).")
-                            offset += written
+        val thisRequest = requestId.incrementAndGet()
+        cancelled.set(true)
+        try { activeTrack?.pause(); activeTrack?.flush() } catch (_: Exception) { }
+        cancelled.set(false)
+        try {
+            executor.execute {
+                var track: AudioTrack? = null
+                try {
+                    if (closed || thisRequest != requestId.get() || cancelled.get()) return@execute
+                    val focus = audioManager.requestAudioFocus(
+                        focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
+                    )
+                    check(focus == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) { "Audio focus is unavailable. Check another app using audio." }
+                    val tts = getEngine()
+                    check(thisRequest == requestId.get() && !cancelled.get()) { "Playback was cancelled." }
+                    val voice = BibleKokoroModelCatalog.voices.first { it.id == voiceId }
+                    val sampleRate = tts.sampleRate()
+                    val minBuffer = AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT)
+                    check(minBuffer > 0) { "This Android device does not support the Kokoro audio format." }
+                    val playbackTrack = AudioTrack.Builder()
+                        .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                        .setAudioFormat(AudioFormat.Builder().setSampleRate(sampleRate)
+                            .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                        .setBufferSizeInBytes((minBuffer * 2).coerceAtLeast(sampleRate * 2))
+                        .setTransferMode(AudioTrack.MODE_STREAM)
+                        .build()
+                    check(playbackTrack.state == AudioTrack.STATE_INITIALIZED) { "Android could not initialize audio output for the selected narrator." }
+                    track = playbackTrack
+                    activeTrack = playbackTrack
+                    playbackTrack.play()
+                    notify("started", utteranceId, null)
+                    val generated = tts.generateWithCallback(text, voice.speakerId, rate.coerceIn(0.75f, 1.35f)) { samples ->
+                        if (closed || cancelled.get() || thisRequest != requestId.get()) 0 else {
+                            var offset = 0
+                            while (offset < samples.size && !cancelled.get() && thisRequest == requestId.get()) {
+                                val written = playbackTrack.write(samples, offset, samples.size - offset, AudioTrack.WRITE_BLOCKING)
+                                if (written <= 0) throw IllegalStateException("Android audio output stopped unexpectedly ($written).")
+                                offset += written
+                            }
+                            if (cancelled.get() || thisRequest != requestId.get()) 0 else 1
                         }
-                        if (cancelled.get()) 0 else 1
                     }
+                    if (generated.samples.isEmpty() && !cancelled.get() && thisRequest == requestId.get()) {
+                        throw IllegalStateException("The selected Kokoro voice returned no audio. Try another voice or use Device Voice.")
+                    }
+                    if (!cancelled.get() && thisRequest == requestId.get()) {
+                        playbackTrack.stop()
+                        notify("done", utteranceId, null)
+                    } else notify("stopped", utteranceId, null)
+                } catch (error: Throwable) {
+                    val message = when (error) {
+                        is OutOfMemoryError -> "The phone ran out of memory while loading this AI voice. Close other apps or use Device Voice."
+                        else -> error.message ?: "Kokoro narration failed. Use Device Voice and try again."
+                    }
+                    notify(if (cancelled.get() || thisRequest != requestId.get()) "stopped" else "error", utteranceId,
+                        if (cancelled.get() || thisRequest != requestId.get()) null else message)
+                } finally {
+                    try { track?.pause(); track?.flush(); track?.release() } catch (_: Throwable) { }
+                    if (activeTrack === track) activeTrack = null
+                    try { audioManager.abandonAudioFocus(focusListener) } catch (_: Throwable) { }
                 }
-                if (generated.samples.isEmpty() && !cancelled.get()) throw IllegalStateException("Kokoro did not generate audio.")
-                if (!cancelled.get()) {
-                    playbackTrack.stop()
-                    notify("done", utteranceId, null)
-                } else notify("stopped", utteranceId, null)
-            } catch (error: Exception) {
-                notify(if (cancelled.get()) "stopped" else "error", utteranceId,
-                    if (cancelled.get()) null else (error.message ?: "Kokoro narration failed."))
-            } finally {
-                try { track?.release() } catch (_: Exception) { }
-                if (activeTrack === track) activeTrack = null
-                audioManager.abandonAudioFocus(focusListener)
             }
+        } catch (error: Throwable) {
+            notify("error", utteranceId, error.message ?: "Could not queue narrator playback. Restart the Bible reader and try again.")
         }
     }
 
     @JavascriptInterface
     fun stop() {
+        requestId.incrementAndGet()
         cancelled.set(true)
-        try { activeTrack?.pause(); activeTrack?.flush(); activeTrack?.stop() } catch (_: Exception) { }
+        try { activeTrack?.pause(); activeTrack?.flush() } catch (_: Throwable) { }
     }
 
     private fun notify(state: String, utteranceId: String, message: String?) {
         val detail = JSONObject().put("state", state).put("utteranceId", utteranceId)
         if (message != null) detail.put("message", message)
         val script = "window.dispatchEvent(new CustomEvent('ecclesia-kokoro-tts-state',{detail:$detail}));"
-        webViewProvider()?.post { webViewProvider()?.evaluateJavascript(script, null) }
+        try { webViewProvider()?.post { webViewProvider()?.evaluateJavascript(script, null) } } catch (_: Throwable) { }
     }
 
     fun shutdown() {
+        if (closed) return
+        closed = true
         stop()
-        executor.shutdownNow()
-        engine?.release()
-        engine = null
+        try {
+            executor.execute {
+                try { activeTrack?.release() } catch (_: Throwable) { }
+                activeTrack = null
+                try { engine?.release() } catch (_: Throwable) { }
+                engine = null
+                try { audioManager.abandonAudioFocus(focusListener) } catch (_: Throwable) { }
+            }
+            executor.shutdown()
+        } catch (_: Throwable) {
+            try { activeTrack?.release() } catch (_: Throwable) { }
+            try { engine?.release() } catch (_: Throwable) { }
+            activeTrack = null
+            engine = null
+        }
     }
 }
