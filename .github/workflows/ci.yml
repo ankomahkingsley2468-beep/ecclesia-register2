@@ -93,7 +93,7 @@ jobs:
           retention-days: 7
 
   tiny-voca-javascript-prototype-audit:
-    if: github.ref == 'refs/heads/feature/offline-bible-experience-20261217' || github.head_ref == 'feature/offline-bible-experience-20261217'
+    if: github.ref == 'refs/heads/feature/offline-bible-experience-20261217' || github.head_ref == 'feature/offline-bible-experience-20261217' || github.ref == 'refs/heads/feat/bible-reader-professional-narration-themes-20261223' || github.head_ref == 'feat/bible-reader-professional-narration-themes-20261223'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
