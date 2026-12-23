@@ -120,3 +120,96 @@ Persist narrator engine, narrator voice, speech rate, theme, gradient settings, 
 - Android release validation must include app launch, navigation into the Bible reader, first scripture render, book/chapter navigation, and return to the dashboard. Record Android logcat/WebView renderer failures and memory-pressure events.
 - A successful TypeScript check, web test suite, or APK compilation alone does not satisfy the Bible-open release gate. If physical-device testing is unavailable, state that limitation and do not claim the release is fully verified.
 - Treat any repeatable Bible-open crash, WebView renderer termination, uncaught native exception, or ANR as a release blocker.
+
+
+## 14. Engineering quality parameters and failure-prevention contract (mandatory)
+
+This section applies to the Bible reader, all narration engines, Android integration, offline assets, appearance settings, and future changes to this feature. These are acceptance criteria, not optional recommendations.
+
+### 14.1 Architecture and isolation
+- Keep Bible code behind a lazy-loaded feature boundary. Do not import or initialize optional narration runtimes, large Bible datasets, or image decoders on the dashboard/startup path.
+- Keep separate adapters for device TTS, TinyVoca, Kokoro and any future engine. Each adapter must expose explicit lifecycle states: unavailable, not-downloaded, downloaded, initializing, ready, playing, paused, stopping, failed.
+- Use one active narration session at a time. Give every session a unique ID; ignore stale callbacks/events from older sessions. Start, stop, dispose and retry must be idempotent.
+- No unhandled Promise rejection, uncaught exception, native crash, ANR, or renderer termination may escape a Bible feature operation. Catch at the operation boundary and report a typed, user-readable error.
+- A Bible-specific error boundary must protect the rest of Ecclesia Register. It must offer retry and a safe route back; it must not erase, reset or migrate user data.
+- Never use a React error boundary as the only protection for asynchronous work, event handlers, workers, native calls or out-of-memory kills. Those paths require explicit try/catch, error events, cancellation and resource cleanup.
+- Do not put heavy synchronous parsing, model initialization, image decoding or audio generation on the UI thread.
+
+### 14.2 Offline data and memory
+- Validate every bundled translation before exposing it: stable translation ID, expected canonical book order, 66 books, 1,189 chapters, non-empty valid chapter/verse structures, unique book identifiers, valid positive verse numbers, and no raw USFM/HTML/Strong's/morphology artefacts in rendered text.
+- Validate the exact bundled asset manifest and SHA-256 hashes at build time. A missing, truncated, wrong-version or corrupt asset must produce a recoverable data error; never crash or silently claim a complete Bible is available.
+- Load only the active translation and chapter needed for the current screen. Load comparison translations on demand. Do not parse all full translations concurrently or keep duplicate parsed copies unnecessarily.
+- Use bounded caches with explicit eviction. Release temporary buffers, object URLs, decoded bitmaps, audio buffers, workers and native handles when no longer needed.
+- Abort fetches and cancel parsing/worker tasks when the reader closes, translation changes or the request becomes stale. Guard every state update against unmounted components and stale request IDs.
+- Handle low-storage, low-memory, malformed JSON, slow I/O, offline startup, interrupted asset access and partial downloads. Provide retry without destroying valid cached data.
+- Never write large Bible JSON, model archives or audio buffers into synchronous localStorage. Use app-appropriate asynchronous storage and versioned asset management.
+- Measure memory and startup impact on representative low-memory Android hardware. Record before/after baseline and peak memory for opening the reader, changing translation and starting narration. Any OOM or renderer kill is a release blocker.
+
+### 14.3 Async work, lifecycle and concurrency
+- Every network/file/model operation must define timeout, cancellation, stale-result handling and a bounded retry policy. Retries must use backoff and must not create parallel duplicate jobs.
+- Prevent double taps and duplicate start operations while a request is in flight. Show a truthful busy state and keep controls responsive.
+- On app background/foreground, screen lock, audio-focus loss, route changes, chapter changes, navigation away, activity recreation and process recreation, explicitly decide whether to pause, resume, cancel or restore. Never leave zombie workers or audio sessions.
+- Worker/native bridge messages must be schema-validated and correlated to the active session. Unknown, malformed or late messages must be ignored safely and logged without exposing personal data.
+- Native bridges must validate arguments, check runtime availability and permissions, catch platform exceptions, close file descriptors/audio tracks and release resources in finally/teardown paths.
+- Avoid multiple independent warm-up tasks. Warm only the selected or explicitly requested engine; cap concurrency and cancel warm-up when no longer relevant.
+
+### 14.4 Narration/audio acceptance parameters
+- Do not show Ready or Playing until the model is verified, runtime initialized, audio output is available and the first valid audio frame is ready to play.
+- For every advertised voice, test the actual selected speaker/voice ID through the final synthesis path. Do not silently substitute another voice. Persist exact engine and voice IDs, not display labels alone.
+- Audio output must be finite, non-empty, within supported sample-rate/channel/encoding bounds and checked for invalid values before playback. Bound audio buffer duration/size and stream or chunk long readings where supported.
+- Pause must preserve the current session position; Resume must continue the same session; Stop must cancel generation and output, release resources and reset state. Repeated actions must not overlap audio.
+- Handle audio focus, wired/Bluetooth route changes, volume/mute, interruptions, TTS engine missing/unavailable, model corruption, permission denial, unsupported language and no-output-device cases with clear feedback and safe fallback.
+- Device TTS is the fallback when AI narration is unavailable. Do not promise Twi AI narration unless a validated Twi model is actually present; explain when device voice is used.
+- Measure time-to-first-audio, synthesis latency, playback continuity, cancellation latency and memory. Establish device-class baselines and prevent regressions; report measured values rather than invented performance claims.
+
+### 14.5 UI, navigation and accessibility
+- Every interactive control must have a defined action, loading/disabled state, success/failure feedback and accessible name/role/state. No decorative or nonfunctional controls may be presented as working features.
+- All screens must handle loading, empty, offline, permission-denied, unsupported, error and retry states. Errors must not silently disappear.
+- Maintain minimum platform-recommended touch target sizes, keyboard/screen-reader navigation, visible focus, readable contrast and font fallback for Twi/Unicode glyphs.
+- Avoid layout overflow, clipped controls, unbounded menus, text overlap and state loss on rotation or process recreation.
+- Opening/closing the Bible, switching tabs and returning to the dashboard must preserve authentication, church workspace, scroll/navigation state where intended, and all saved data.
+- User-facing errors must not expose stack traces, tokens, file paths, model internals or personal data. Diagnostic logs must redact secrets and sensitive user content.
+
+### 14.6 Gallery, image and font asset validation
+- Validate image MIME type from file content where possible, supported format, dimensions, decoded pixel count and maximum file size before storing. Reject malformed, decompression-bomb, unsupported or corrupt images gracefully.
+- Handle picker cancellation, revoked URI access, missing files, rotation/crop failures and app restart. Store a managed private copy and verify it can be decoded before committing the selected wallpaper setting.
+- Keep wallpaper selection transactional: retain the previous valid wallpaper until the new image has been validated and persisted. On failure, restore the previous valid theme.
+- Font files must have verified source/licence metadata, unique font identity and supported glyph coverage. Validate that every advertised font is actually loaded and rendered; fall back safely when unavailable.
+- Prevent untrusted image/font files from being interpreted as executable content. Do not request broad gallery permissions when a system picker is available.
+
+### 14.7 Persistence and data safety
+- Validate and version appearance/narrator settings. Handle missing, old, corrupt or partially written settings with safe defaults and preserve other valid settings.
+- Write settings atomically where supported. Do not replace the last known-good value until the new value has passed validation.
+- Do not store Bible settings in church financial/member records or mix user scopes. Do not change church database schemas for appearance preferences unless separately specified and approved.
+- Never clear all app data, authentication, Bible notes, bookmarks, progress, church records or offline queues as a crash workaround.
+- Test upgrade from the previous installed release using the same package ID and permanent signing certificate; verify data remains intact and installation is update-compatible.
+
+### 14.8 Required test matrix
+Every change must pass applicable tests across:
+- Android: supported ABI builds, minimum supported Android version, current Android version, low-memory device/emulator, normal device, process background/foreground and activity recreation.
+- Network: online, offline, slow, intermittent, request timeout, interrupted download and retry.
+- Storage: normal, low storage, corrupted/missing asset and app restart.
+- UI: first open, repeated open/close, rapid repeated taps, navigation away during load, translation/book/chapter changes, rotation, dark/light appearance, large font and screen reader.
+- Narration: each advertised engine and voice, first play, repeated play, pause/resume/stop, chapter transition, interruption, background/foreground, route change, unavailable model, corrupt model and fallback.
+- Data: all 66 books and 1,189 chapters per complete translation; representative first/middle/last chapters; search, compare, bookmarks, notes, study, retake and completion.
+- Appearance: all solid themes, gradient extremes, wallpaper apply/replace/clear, picker cancellation and failure, opacity 0/100, every font, text size extremes, text colour and contrast.
+- Regression: login, dashboard, church switching, member/finance/attendance/secretary workflows and offline sync remain unaffected.
+
+### 14.9 CI and release gates
+- CI must run formatting/lint, type checking, unit tests, data-integrity validation, web build, Android debug build and Android release build/signature validation for the scoped change.
+- Add Android instrumentation/Espresso smoke coverage on an emulator: install/launch app, authenticate with a test fixture, open Bible, assert first scripture content is visible, navigate a book/chapter, return to dashboard, reopen Bible, and assert process remains alive.
+- Capture Logcat for fatal exceptions, native crashes, ANRs, WebView renderer exits and out-of-memory events during the smoke test. Fail the job on fatal/ANR/renderer death.
+- Verify APK package ID, version, ABI contents, signing certificate SHA-256 and update compatibility against the permanent release identity. Never use a debug-signed APK as a release candidate.
+- Produce a release evidence report listing commit SHA, workflow IDs, job conclusions, test counts, artifact checksums, signing-certificate fingerprint, device/emulator profile and explicit untested items.
+- Keep the last known-good artifact until the new candidate passes. Do not publish or merge automatically.
+- A successful compile, lint run, web test, debug APK or signed APK upload is not proof of Android runtime correctness. The Bible-open instrumentation smoke test is a mandatory release gate. Physical-device tests must be separately reported; never fabricate them.
+- If the required emulator/device test cannot run, mark the release candidate BLOCKED/NOT FULLY VERIFIED, list the missing evidence and do not claim the crash is fixed.
+
+### 14.10 Acceptance criteria for this crash repair
+- Opening Bible no longer terminates the process or closes the whole app.
+- Bible reader code and optional narrator runtimes are not initialized on unrelated startup paths.
+- Full translation loading does not trigger concurrent whole-corpus memory spikes.
+- Any reader render, data, worker, native bridge or narration failure is contained and provides recovery without losing app data.
+- The automated Android Bible-open smoke test passes twice in the same installed process, including close/reopen navigation.
+- No fatal Logcat entry, ANR, WebView renderer termination or OOM occurs during the test.
+- The same signed release identity can update the prior installed version and preserves existing data.
