@@ -6,6 +6,7 @@ import type { BibleBookmark, BibleNote } from '../types/church';
 import { resolveBibleNarrator } from '../services/bibleNarrationCoordinator';
 import { BIBLE_WALLPAPER_DISCOVERY, googleImagesSearchUrl, clearCustomBibleWallpaper, loadCustomBibleWallpaper, saveCustomBibleWallpaper } from '../services/bibleWallpaperStorage';
 import { BIBLE_READING_FONTS, BIBLE_SOLID_THEMES, DEFAULT_BIBLE_APPEARANCE, bibleBackgroundStyle, bibleContrastRatio, normalizeBibleAppearance } from '../services/bibleAppearance';
+import { selectBundledBibleFiles } from '../services/bibleTranslationLoader';
 
 type NeuralModelApi = {
   status: () => string;
@@ -92,17 +93,11 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
   useEffect(() => {
     let cancelled = false;
     const controller = new AbortController();
-    const bundledFiles: Record<string, string> = {
-      KJV: 'kjv',
-      WEB: 'web',
-      ASV: 'asv',
-      BBE: 'bbe',
-      TWI_ASANTE: 'twi_asante',
-    };
-    const requiredIds = [...new Set([
+    const requiredFiles = selectBundledBibleFiles(
       translationId,
-      ...(compareMode ? [compareTranslationId] : []),
-    ])].filter((id) => Boolean(bundledFiles[id]));
+      compareMode,
+      compareTranslationId,
+    );
 
     // Release the previous full corpus before requesting another one. Otherwise
     // a translation switch temporarily retains both complete datasets during
@@ -113,8 +108,7 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
     void (async () => {
       try {
         const loaded: BibleTranslation[] = [];
-        for (const id of requiredIds) {
-          const file = bundledFiles[id];
+        for (const { id, file } of requiredFiles) {
           const response = await fetch(`${import.meta.env.BASE_URL}bibles/${file}.json`, {
             signal: controller.signal,
           });
