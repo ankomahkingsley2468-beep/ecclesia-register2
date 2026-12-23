@@ -32,12 +32,10 @@
 
 
 ## Expanded Christian wallpaper implementation
-1. Replace CSS-only wallpaper placeholders with a curated, licensed, optimized set of at least 20 distinct photographic/art image assets, retaining the user's existing six choices where suitable.
-2. Include the reference-image styles: cross among dark rocks, cross against dramatic glowing/clouded sky, cross on a sunlit hill framed by trees, cross on a mountain under moody clouds, and reverent Jesus-centred artwork; add varied Christian/nature scenes without repetitive duplicates.
-3. Add an external Google Images discovery action. It opens a prefilled Christian-wallpaper search; users download images themselves. Never scrape Google or bundle third-party results without a verified licence.
-4. Implement secure user-gallery selection through Android Photo Picker and a browser file-input fallback. Copy the chosen image into app-private storage, persist its reference, preview/apply/replace/clear it, and handle cancellation, large/invalid files, decode errors and missing files.
-5. Keep custom gallery images, bundled photographic wallpapers, solid themes and configurable gradients as distinct selectable background modes. Apply a readable overlay and contrast safeguards.
-6. Test the actual image assets, picker flow, persistence, fallback and readability; separately document Android hardware validation.
+1. Replace CSS-only Christian wallpaper placeholders in the photo-wallpaper menu with 20 targeted Google Images discovery choices matching the user's reference styles.
+2. Add secure user-gallery selection through Android's existing WebView file chooser and browser file-input fallback. Copy the selected image into app-private IndexedDB storage, persist its reference, preview/apply/replace/clear it, and handle cancellation, large/invalid files, decode errors and missing files.
+3. Keep custom gallery photos, solid themes and configurable gradients as distinct selectable background modes. Apply a readable overlay and contrast safeguards.
+4. Test the 20 search choices, picker flow, persistence, fallback and readability; separately document Android hardware validation.
 
 
 ## Scripture integrity, fast playback and retake controls
