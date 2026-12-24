@@ -82,6 +82,22 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
   const fontOption = BIBLE_READING_FONTS.find((font) => font.id === appearance.fontId) || BIBLE_READING_FONTS[0];
   const contrastBackground = appearance.themeId === 'custom' ? appearance.customBackground : appearance.background;
   const themeContrastRatio = bibleContrastRatio(appearance.textColor, contrastBackground);
+  // Index saved annotations once per data update instead of scanning the full arrays for every verse.
+  const bookmarkIndex = useMemo(() => {
+    const index = new Map<string, BibleBookmark>();
+    for (const item of bookmarks) index.set(`${item.book}_${item.chapter}_${item.verse}`, item);
+    return index;
+  }, [bookmarks]);
+  const noteIndex = useMemo(() => {
+    const index = new Map<string, BibleNote>();
+    for (const item of notes) index.set(`${item.book}_${item.chapter}_${item.verse}`, item);
+    return index;
+  }, [notes]);
+  const compareVerseIndex = useMemo(() => {
+    const index = new Map<number, (typeof compareChapter extends null ? never : NonNullable<typeof compareChapter>['verses'][number])>();
+    for (const item of compareChapter?.verses || []) index.set(item.verse, item);
+    return index;
+  }, [compareChapter]);
   const updateAppearance = (patch: Partial<typeof DEFAULT_BIBLE_APPEARANCE>) => setAppearance((current) => normalizeBibleAppearance({ ...current, ...patch }));
   useEffect(() => { try { localStorage.setItem('ecclesia_bible_appearance_v1', JSON.stringify(appearance)); } catch { setFeedback('Bible settings could not be saved on this device.'); } }, [appearance]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -931,8 +947,9 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 rounded-2xl p-3 sm:p-5 transition-colors duration-150" style={{ ...bibleBackgroundStyle(appearance, customWallpaperUrl), color: appearance.textColor, backgroundSize: 'cover', backgroundPosition: 'center', backgroundAttachment: 'scroll' }}>
       <div className="flex flex-wrap items-center justify-between gap-4">
+
         <div>
           <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">Offline Holy Bible Library</h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -1105,9 +1122,9 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
 
           <div className="space-y-4">
             {activeChapter.verses.map((v) => {
-              const compVerse = compareChapter?.verses.find((cv) => cv.verse === v.verse);
-              const existingBm = bookmarks.find((b) => b.book === activeBook.name && b.chapter === activeChapter.chapter && b.verse === v.verse);
-              const existingNote = notes.find((n) => n.book === activeBook.name && n.chapter === activeChapter.chapter && n.verse === v.verse);
+              const compVerse = compareVerseIndex.get(v.verse);
+              const existingBm = bookmarkIndex.get(`${activeBook.name}_${activeChapter.chapter}_${v.verse}`);
+              const existingNote = noteIndex.get(`${activeBook.name}_${activeChapter.chapter}_${v.verse}`);
               const noteKey = `${activeBook.name}_${activeChapter.chapter}_${v.verse}`;
               return (
                 <div
