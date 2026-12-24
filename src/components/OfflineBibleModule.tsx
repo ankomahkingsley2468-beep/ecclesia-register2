@@ -583,6 +583,8 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
     try {
       const worker = neuralWorkerRef.current ?? new Worker(new URL('../workers/tinyVoca.worker.ts', import.meta.url), { type: 'module' });
       const context = new AudioContext();
+      // Prime audio during the Preview button gesture, before asynchronous model work.
+      void context.resume().catch(() => { /* preview handler will report a playback error */ });
       neuralWorkerRef.current = worker; neuralAudioContextRef.current = context;
       neuralRunIdRef.current = 0; previewActiveRef.current = true; narrationEngineRef.current = 'neural';
       setIsNarrating(true); setIsNarrationPaused(false); setNarratingVerse(null);
@@ -694,6 +696,9 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
         neuralRunIdRef.current = 0;
         const worker = neuralWorkerRef.current ?? new Worker(new URL('../workers/tinyVoca.worker.ts', import.meta.url), { type: 'module' });
         const audioContext = new AudioContext();
+        // Resume while the Listen button's user activation is still active.
+        // Waiting until the worker finishes loading can be rejected by Android WebView autoplay policy.
+        void audioContext.resume().catch(() => { /* handled again when audio is ready */ });
         neuralWorkerRef.current = worker;
         neuralAudioContextRef.current = audioContext;
         narrationEngineRef.current = 'neural';
@@ -735,7 +740,11 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
             neuralAudioSourceRef.current = source;
             setNarratingVerse((message.verseIndex ?? 0) + 1);
             (window as Window & { EcclesiaNeuralModel?: NeuralModelApi }).EcclesiaNeuralModel?.updatePlayback(message.verseIndex ?? 0, true);
-            void context.resume().then(() => source.start());
+            // AudioContext was primed synchronously from the Listen gesture above.
+            // Still handle a rejected resume so playback never remains silently stuck.
+            void context.resume().then(() => source.start()).catch(() => {
+              fallbackToDeviceNarration('Android blocked neural audio playback. Switched to the device voice.');
+            });
             return;
           }
           if (message.type === 'complete') {
