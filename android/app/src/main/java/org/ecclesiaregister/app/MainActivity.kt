@@ -387,12 +387,6 @@ class MainActivity : ComponentActivity() {
     private val bibleNeuralModelBridge: BibleNeuralModelBridge by lazy(LazyThreadSafetyMode.NONE) {
         BibleNeuralModelBridge(this) { webView }
     }
-    private val bibleKokoroModelBridge: BibleKokoroModelBridge by lazy(LazyThreadSafetyMode.NONE) {
-        BibleKokoroModelBridge(this) { webView }
-    }
-    private val bibleKokoroTtsBridge: BibleKokoroTtsBridge by lazy(LazyThreadSafetyMode.NONE) {
-        BibleKokoroTtsBridge(this) { webView }
-    }
     private var pendingAnnouncementOpen = false
     private var pendingRouteQuery: String? = null
 
@@ -791,8 +785,6 @@ class MainActivity : ComponentActivity() {
             addJavascriptInterface(speechNativeBridge, "EcclesiaSpeech")
             addJavascriptInterface(bibleTtsBridge, "EcclesiaTts")
             addJavascriptInterface(bibleNeuralModelBridge, "EcclesiaNeuralModel")
-            addJavascriptInterface(bibleKokoroModelBridge, "EcclesiaKokoroModel")
-            addJavascriptInterface(bibleKokoroTtsBridge, "EcclesiaKokoroTts")
             addJavascriptInterface(ecclesiaDocumentsBridge, "EcclesiaDocuments")
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(
@@ -942,8 +934,6 @@ class MainActivity : ComponentActivity() {
         speechNativeBridge?.stopActiveRecording()
         bibleTtsBridge?.shutdown()
         bibleNeuralModelBridge?.shutdown()
-        bibleKokoroModelBridge?.shutdown()
-        bibleKokoroTtsBridge?.shutdown()
         ecclesiaDocumentsBridge.shutdown()
         webView?.apply {
             stopLoading()
@@ -951,8 +941,6 @@ class MainActivity : ComponentActivity() {
             removeJavascriptInterface("EcclesiaSpeech")
             removeJavascriptInterface("EcclesiaTts")
             removeJavascriptInterface("EcclesiaNeuralModel")
-            removeJavascriptInterface("EcclesiaKokoroModel")
-            removeJavascriptInterface("EcclesiaKokoroTts")
             removeJavascriptInterface("EcclesiaDocuments")
             destroy()
         }
