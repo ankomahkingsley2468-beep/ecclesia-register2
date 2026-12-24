@@ -734,6 +734,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Remove only the retired Kokoro model files; keep TinyVoca and all church data untouched.
+        Thread({
+            runCatching { java.io.File(filesDir, "bible-kokoro").deleteRecursively() }
+            val modelCache = java.io.File(filesDir, "bible-neural-models")
+            runCatching { java.io.File(modelCache, "kokoro-multi-lang-v1_0.tar.bz2").delete() }
+            runCatching { java.io.File(modelCache, "kokoro-multi-lang-v1_0.tar.bz2.part").delete() }
+        }, "EcclesiaLegacyKokoroCleanup").start()
         BibleNarrationMediaService.controlListener = { action ->
             val detail = JSONObject().put("action", action).toString()
             webView?.post {
