@@ -707,10 +707,19 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
         setNarratingVerse(null);
         setFeedback('Loading the offline English neural narrator…');
         neuralApi.startPlayback(`${activeBook.name} ${activeChapter.chapter}`, activeChapter.verses.length);
+        // A worker can remain alive without ever sending ready (for example, a missing
+        // private model file or a WebView worker fetch failure). Never leave Listen stuck.
+        let neuralLoadTimedOut = false;
+        const neuralLoadWatchdog = window.setTimeout(() => {
+          neuralLoadTimedOut = true;
+          fallbackToDeviceNarration('The offline AI narrator did not finish loading. Switched to the device voice.');
+        }, 30000);
         worker.onmessage = (event: MessageEvent) => {
           const message = event.data as { type?: string; runId?: number; voices?: string[]; verseIndex?: number; sampleRate?: number; samples?: ArrayBuffer; message?: string };
           if (message.runId !== undefined && message.runId !== neuralRunIdRef.current) return;
           if (message.type === 'ready') {
+            window.clearTimeout(neuralLoadWatchdog);
+            if (neuralLoadTimedOut) return;
             neuralRunIdRef.current += 1;
             worker.postMessage({
               type: 'play',
@@ -748,6 +757,7 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
             return;
           }
           if (message.type === 'complete') {
+            window.clearTimeout(neuralLoadWatchdog);
             void neuralAudioContextRef.current?.close();
             neuralAudioContextRef.current = null;
             (window as Window & { EcclesiaNeuralModel?: NeuralModelApi }).EcclesiaNeuralModel?.stopPlayback();
@@ -759,11 +769,13 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
             return;
           }
           if (message.type === 'error') {
+            window.clearTimeout(neuralLoadWatchdog);
             if (previewActiveRef.current) { previewActiveRef.current = false; stopChapterNarration(); setFeedback(message.message || 'Neural voice preview failed.'); }
             else fallbackToDeviceNarration(`Neural narration failed: ${message.message || 'unknown error'}. Switched to the device voice.`);
           }
         };
         worker.onerror = () => {
+          window.clearTimeout(neuralLoadWatchdog);
           fallbackToDeviceNarration('The offline neural narrator could not start. Switched to the device voice.');
         };
         worker.postMessage({ type: 'load', modelUrl: '/models/tiny-voca-js.gguf' });
