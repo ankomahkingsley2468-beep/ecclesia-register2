@@ -93,11 +93,6 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
     for (const item of notes) index.set(`${item.book}_${item.chapter}_${item.verse}`, item);
     return index;
   }, [notes]);
-  const compareVerseIndex = useMemo(() => {
-    const index = new Map<number, (typeof compareChapter extends null ? never : NonNullable<typeof compareChapter>['verses'][number])>();
-    for (const item of compareChapter?.verses || []) index.set(item.verse, item);
-    return index;
-  }, [compareChapter]);
   const updateAppearance = (patch: Partial<typeof DEFAULT_BIBLE_APPEARANCE>) => setAppearance((current) => normalizeBibleAppearance({ ...current, ...patch }));
   useEffect(() => { try { localStorage.setItem('ecclesia_bible_appearance_v1', JSON.stringify(appearance)); } catch { setFeedback('Bible settings could not be saved on this device.'); } }, [appearance]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -901,6 +896,12 @@ export const OfflineBibleModule: React.FC<OfflineBibleModuleProps> = ({
     const compBook = compareTrans.books.find((b) => b.name === activeBook.name);
     return compBook?.chapters.find((c) => c.chapter === activeChapter.chapter);
   }, [compareTrans, activeBook, activeChapter]);
+
+  const compareVerseIndex = useMemo(() => {
+    const index = new Map<number, NonNullable<typeof compareChapter>['verses'][number]>();
+    for (const item of compareChapter?.verses || []) index.set(item.verse, item);
+    return index;
+  }, [compareChapter]);
 
   const searchHits = useMemo(() => searchBibleVerses(primaryTrans, searchQuery), [primaryTrans, searchQuery]);
 
