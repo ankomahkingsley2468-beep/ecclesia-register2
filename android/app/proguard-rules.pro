@@ -23,3 +23,6 @@
 
 # Preserve the JNI entry point used by the native Whisper.cpp bridge.
 -keep class org.ecclesiaregister.app.SpeechNativeBridge { *; }
+
+# sherpa-onnx native code looks up these classes and fields by name; R8 must not rename them.
+-keep class com.k2fsa.sherpa.onnx.** { *; }
