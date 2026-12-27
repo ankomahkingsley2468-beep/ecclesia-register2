@@ -539,7 +539,7 @@ export default function App() {
     try {
       const queue = (await getSyncQueue(currentUser.churchId)).filter((item) => !(
         item.entityType === 'secretary_note' && item.status === 'error' &&
-        /server secretary note v\\d+ is newer than your offline edit/i.test(item.errorMessage || '')
+        /server secretary note v\d+ is newer than your offline edit/i.test(item.errorMessage || '')
       ));
       if (!getAuthToken()) {
         if (queue.length > 0) {
