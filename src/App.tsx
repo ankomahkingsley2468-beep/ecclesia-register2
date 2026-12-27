@@ -163,7 +163,9 @@ const EMPTY_WORKSPACE: WorkspaceState = {
 };
 
 export default function App() {
-  const [darkMode, setDarkMode] = useState(false);
+  const [darkMode, setDarkMode] = useState<boolean>(() => {
+    try { return localStorage.getItem('ecclesia_theme_mode') === 'dark'; } catch { return false; }
+  });
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState<UserAccount | null>(null);
   const [workspace, setWorkspace] = useState<WorkspaceState>(EMPTY_WORKSPACE);
@@ -203,9 +205,12 @@ export default function App() {
   const [secretaryConflictNotice, setSecretaryConflictNotice] = useState<string>('');
   const [authNotice, setAuthNotice] = useState<string>('');
   const sessionBootstrapRef = useRef(false);
+  const syncInFlightRef = useRef(false);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
+    document.documentElement.style.colorScheme = darkMode ? 'dark' : 'light';
+    try { localStorage.setItem('ecclesia_theme_mode', darkMode ? 'dark' : 'light'); } catch { /* storage may be unavailable */ }
   }, [darkMode]);
 
   useEffect(() => {
@@ -528,20 +533,25 @@ export default function App() {
     await syncServiceWorkerActiveChurch(null);
   };
 
-  const syncNow = useCallback(async (forceOnline = false) => {
-    if (!currentUser?.churchId || (isOffline && !forceOnline)) return;
-    const queue = (await getSyncQueue(currentUser.churchId)).filter((item) => !(
-      item.entityType === 'secretary_note' && item.status === 'error' &&
-      /server secretary note v\d+ is newer than your offline edit/i.test(item.errorMessage || '')
-    ));
-    if (!getAuthToken()) {
-      if (queue.length > 0) {
-        setSyncNotice(`Sign out and sign back in while online to upload ${queue.length} queued offline change(s).`);
+  const syncNow = useCallback(async (forceOnline = false, refreshWhenEmpty = false) => {
+    if (!currentUser?.churchId || (isOffline && !forceOnline) || syncInFlightRef.current) return;
+    syncInFlightRef.current = true;
+    try {
+      const queue = (await getSyncQueue(currentUser.churchId)).filter((item) => !(
+        item.entityType === 'secretary_note' && item.status === 'error' &&
+        /server secretary note v\\d+ is newer than your offline edit/i.test(item.errorMessage || '')
+      ));
+      if (!getAuthToken()) {
+        if (queue.length > 0) {
+          setSyncNotice(`Sign out and sign back in while online to upload ${queue.length} queued offline change(s).`);
+        }
+        return;
       }
-      return;
-    }
-    setSyncNotice('');
-    if (queue.length > 0) {
+      if (queue.length === 0) {
+        if (refreshWhenEmpty) await loadWorkspace(currentUser);
+        return;
+      }
+      setSyncNotice('');
       const res = await apiRequest<{ results: { id: string; status: string; message?: string }[]; syncedAt: string }>('/api/sync/push', {
         method: 'POST',
         body: JSON.stringify({ items: queue }),
@@ -560,8 +570,10 @@ export default function App() {
       if (otherIssues.length > 0) {
         setSyncNotice(otherIssues[0].message || `${otherIssues.length} offline item(s) require attention before sync can complete.`);
       }
+      await loadWorkspace(currentUser);
+    } finally {
+      syncInFlightRef.current = false;
     }
-    await loadWorkspace(currentUser);
   }, [currentUser, isOffline, loadWorkspace]);
 
   const handleToggleOffline = async (offline: boolean) => {
@@ -569,7 +581,7 @@ export default function App() {
     localStorage.setItem('ecclesia_sim_offline', String(offline));
     if (!offline && currentUser) {
       try {
-        await syncNow(true);
+        await syncNow(true, true);
       } catch (err: any) {
         setSyncNotice(err?.message || 'Could not complete background sync.');
       }
@@ -580,7 +592,7 @@ export default function App() {
   useEffect(() => {
     if (!currentUser?.churchId || isOffline || !getAuthToken()) return;
     const onFocus = () => {
-      syncNow().catch(() => {});
+      syncNow(false, true).catch(() => {});
     };
     window.addEventListener('focus', onFocus);
     const interval = window.setInterval(() => {
@@ -594,7 +606,7 @@ export default function App() {
 
   useEffect(() => {
     if (browserOnline && !simulatedOffline && currentUser?.churchId && getAuthToken()) {
-      syncNow().catch(() => {});
+      syncNow(false, true).catch(() => {});
     }
   }, [browserOnline, simulatedOffline, currentUser?.churchId, syncNow]);
 
@@ -1774,7 +1786,7 @@ export default function App() {
                   onToggleOffline={handleToggleOffline}
                   lastSyncedAt={lastSyncedAt}
                   pendingQueue={pendingQueue}
-                  onRetrySync={syncNow}
+                  onRetrySync={() => syncNow(false, true)}
                 />
               )}
 
