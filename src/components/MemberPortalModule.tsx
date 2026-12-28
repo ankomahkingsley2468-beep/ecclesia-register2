@@ -113,10 +113,27 @@ export const MemberPortalModule: React.FC<MemberPortalModuleProps> = ({
   });
   const [feedback, setFeedback] = useState('');
 
-  const myDept = useMemo(
-    () => departments.find((d) => d.id === (memberProfile?.departmentId || currentUser.assignedDepartmentId)),
-    [departments, memberProfile, currentUser]
+  const deptMemberships = useMemo(
+    () => currentUser.accessProfile?.departmentMemberships || [],
+    [currentUser.accessProfile]
   );
+
+  const memberDeptIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (memberProfile?.departmentId) ids.add(memberProfile.departmentId);
+    if (currentUser.assignedDepartmentId) ids.add(currentUser.assignedDepartmentId);
+    for (const dm of deptMemberships) {
+      if (dm.status === 'active' && dm.departmentId) ids.add(dm.departmentId);
+    }
+    return ids;
+  }, [memberProfile?.departmentId, currentUser.assignedDepartmentId, deptMemberships]);
+
+  const myDepartments = useMemo(
+    () => departments.filter((d) => memberDeptIds.has(d.id)),
+    [departments, memberDeptIds]
+  );
+
+  const myDept = myDepartments[0];
 
   const visibleAnnouncements = useMemo(
     () => filterAnnouncementsForRecipient(announcements, currentUser, memberProfile),
@@ -167,17 +184,22 @@ export const MemberPortalModule: React.FC<MemberPortalModuleProps> = ({
     window.location.href = `sms:?body=${msg}`;
   };
 
-  const navItems = [
-    { id: 'home', label: 'Home', icon: Home },
-    { id: 'profile', label: 'My Profile', icon: User },
-    { id: 'card', label: 'My Membership Card', icon: CreditCard },
-    { id: 'invite', label: 'Invite Someone', icon: UserPlus },
-    { id: 'bible', label: 'Offline Bible', icon: BookOpen },
-    { id: 'announcements', label: 'Announcements', icon: Bell },
-    { id: 'events', label: 'Events', icon: Calendar },
-    { id: 'attendance', label: 'Attendance History', icon: Check },
-    { id: 'department', label: 'My Department', icon: Users },
-  ] as const;
+  const navItems = useMemo(() => {
+    const base: { id: 'home' | 'profile' | 'card' | 'invite' | 'bible' | 'announcements' | 'events' | 'attendance' | 'department'; label: string; icon: any }[] = [
+      { id: 'home', label: 'Home', icon: Home },
+      { id: 'profile', label: 'My Profile', icon: User },
+      { id: 'card', label: 'My Membership Card', icon: CreditCard },
+      { id: 'invite', label: 'Invite Someone', icon: UserPlus },
+      { id: 'bible', label: 'Offline Bible', icon: BookOpen },
+      { id: 'announcements', label: 'Announcements', icon: Bell },
+      { id: 'events', label: 'Events', icon: Calendar },
+      { id: 'attendance', label: 'Attendance History', icon: Check },
+    ];
+    if (myDepartments.length > 0) {
+      base.push({ id: 'department', label: myDepartments.length === 1 ? `${myDepartments[0].name}` : 'My Departments', icon: Users });
+    }
+    return base;
+  }, [myDepartments]);
 
   return (
     <div className="space-y-6">
@@ -571,17 +593,76 @@ export const MemberPortalModule: React.FC<MemberPortalModuleProps> = ({
         </div>
       )}
 
-      {tab === 'department' && (
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-2 text-xs">
-          <h3 className="text-base font-bold">{myDept ? myDept.name : 'Assigned Department'}</h3>
-          {myDept ? (
-            <>
-              <p className="text-slate-600 dark:text-slate-300">{myDept.description}</p>
-              <p className="text-slate-500">Leader: {myDept.leaderName || 'Assigned by Pastor'} · Schedule: {myDept.meetingSchedule}</p>
-            </>
-          ) : (
-            <p className="text-slate-500">You have not been assigned to a specific ministry department yet.</p>
-          )}
+      {tab === 'department' && myDepartments.length > 0 && (
+        <div className="space-y-4">
+          {myDepartments.map((dept) => {
+            const deptAnnouncements = visibleAnnouncements.filter(
+              (a) => a.targetType === 'department' && a.targetDepartmentId === dept.id
+            );
+            const deptEvents = events.filter((ev) => ev.responsibleDepartmentId === dept.id);
+            const deptAttendance = attendance.filter((a) => a.departmentId === dept.id);
+            const membership = deptMemberships.find((dm) => dm.departmentId === dept.id);
+            return (
+              <div key={dept.id} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 text-xs">
+                <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">{dept.name}</h3>
+                    <p className="text-slate-600 dark:text-slate-300 mt-0.5">{dept.description}</p>
+                    <p className="text-slate-500 mt-1">
+                      Leader: <strong>{dept.leaderName || 'Assigned by Pastor'}</strong> · Schedule: {dept.meetingSchedule || 'As announced'}
+                    </p>
+                  </div>
+                  <span className="px-2.5 py-1 rounded bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 font-semibold">
+                    {membership?.roleLabel || 'Member'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="space-y-2">
+                    <div className="font-bold text-slate-900 dark:text-slate-100">Department Announcements ({deptAnnouncements.length})</div>
+                    {deptAnnouncements.length === 0 ? (
+                      <p className="text-slate-500">No department-specific notices yet.</p>
+                    ) : (
+                      deptAnnouncements.slice(0, 4).map((a) => (
+                        <div key={a.id} className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800">
+                          <div className="font-semibold">{a.title}</div>
+                          <div className="text-slate-500 line-clamp-2 mt-0.5">{a.body}</div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="font-bold text-slate-900 dark:text-slate-100">Programmes & Events ({deptEvents.length})</div>
+                    {deptEvents.length === 0 ? (
+                      <p className="text-slate-500">No upcoming department events.</p>
+                    ) : (
+                      deptEvents.slice(0, 4).map((ev) => (
+                        <div key={ev.id} className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800">
+                          <div className="font-semibold">{ev.title}</div>
+                          <div className="text-slate-500 tabular-nums">{ev.date} · {ev.startTime}</div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="font-bold text-slate-900 dark:text-slate-100">Department Attendance ({deptAttendance.length})</div>
+                    {deptAttendance.length === 0 ? (
+                      <p className="text-slate-500">No department check-ins recorded yet.</p>
+                    ) : (
+                      deptAttendance.slice(0, 4).map((a) => (
+                        <div key={a.id} className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800 flex justify-between">
+                          <span className="font-medium uppercase text-[10px] font-mono">{a.attendanceStatus || 'present'}</span>
+                          <span className="text-slate-500 tabular-nums">{a.date} · {a.arrivalTime}</span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

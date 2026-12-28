@@ -75,6 +75,8 @@ export const LeadershipBuilderModule: React.FC<LeadershipBuilderModuleProps> = (
   const [positions, setPositions] = useState<LeadershipPosition[]>([]);
   const [appointments, setAppointments] = useState<LeadershipAppointment[]>([]);
   const [memberships, setMemberships] = useState<DepartmentMembershipRecord[]>([]);
+  const [delegatablePerms, setDelegatablePerms] = useState<string[] | null>(null);
+  const [delegatableTools, setDelegatableTools] = useState<string[] | null>(null);
   const [feedback, setFeedback] = useState('');
   const [error, setError] = useState('');
 
@@ -101,6 +103,8 @@ export const LeadershipBuilderModule: React.FC<LeadershipBuilderModuleProps> = (
       const qs = selectedDeptId ? `?departmentId=${encodeURIComponent(selectedDeptId)}` : '';
       const res = await apiRequest<{
         templates: WorkspaceTemplate[];
+        delegatablePermissions?: string[];
+        delegatableTools?: string[];
         positions: LeadershipPosition[];
         appointments: LeadershipAppointment[];
         memberships: DepartmentMembershipRecord[];
@@ -109,6 +113,8 @@ export const LeadershipBuilderModule: React.FC<LeadershipBuilderModuleProps> = (
       setPositions(res.positions || []);
       setAppointments(res.appointments || []);
       setMemberships(res.memberships || []);
+      if (Array.isArray(res.delegatablePermissions)) setDelegatablePerms(res.delegatablePermissions);
+      if (Array.isArray(res.delegatableTools)) setDelegatableTools(res.delegatableTools);
     } catch (err: any) {
       setError(err?.message || 'Could not load leadership structure.');
     }
@@ -118,20 +124,27 @@ export const LeadershipBuilderModule: React.FC<LeadershipBuilderModuleProps> = (
     loadData();
   }, [loadData]);
 
+  const canDelegateTool = (key: string) =>
+    isAdmin || delegatableTools === null || delegatableTools.includes(key);
+  const canDelegatePerm = (key: string) =>
+    isAdmin || delegatablePerms === null || delegatablePerms.includes(key);
+
   const applyTemplate = (tplId: string) => {
     setPosTemplateId(tplId);
     const tpl = templates.find((t) => t.id === tplId);
     if (tpl) {
-      setSelectedTools(tpl.defaultTools as WorkspaceToolKey[]);
-      setSelectedPerms(tpl.defaultPermissions);
+      setSelectedTools((tpl.defaultTools as WorkspaceToolKey[]).filter((t) => canDelegateTool(t)));
+      setSelectedPerms(tpl.defaultPermissions.filter((p) => canDelegatePerm(p)));
     }
   };
 
   const toggleTool = (key: WorkspaceToolKey) => {
+    if (!canDelegateTool(key)) return;
     setSelectedTools((prev) => (prev.includes(key) ? prev.filter((t) => t !== key) : [...prev, key]));
   };
 
   const togglePerm = (key: string) => {
+    if (!canDelegatePerm(key)) return;
     setSelectedPerms((prev) => (prev.includes(key) ? prev.filter((p) => p !== key) : [...prev, key]));
   };
 
@@ -363,26 +376,55 @@ export const LeadershipBuilderModule: React.FC<LeadershipBuilderModuleProps> = (
               ))}
             </select>
           </div>
+          {!isAdmin && (
+            <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 text-[11px] text-amber-900 dark:text-amber-200">
+              Delegation ceiling active: you can only assign tools and permissions within your own department authority. Financial governance permissions require church admin or pastor approval.
+            </div>
+          )}
           <div>
             <div className="font-semibold mb-1.5">Enabled Workspace Tools ({selectedTools.length})</div>
             <div className="grid grid-cols-2 gap-1.5 max-h-36 overflow-y-auto p-2 rounded-lg border border-slate-200 dark:border-slate-800">
-              {ALL_TOOL_OPTIONS.map((opt) => (
-                <label key={opt.key} className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer">
-                  <input type="checkbox" checked={selectedTools.includes(opt.key)} onChange={() => toggleTool(opt.key)} />
-                  <span>{opt.label}</span>
-                </label>
-              ))}
+              {ALL_TOOL_OPTIONS.map((opt) => {
+                const allowed = canDelegateTool(opt.key);
+                return (
+                  <label
+                    key={opt.key}
+                    className={`inline-flex items-center gap-1.5 text-[11px] ${allowed ? 'cursor-pointer' : 'opacity-45 cursor-not-allowed'}`}
+                    title={allowed ? opt.label : 'Exceeds your delegation authority'}
+                  >
+                    <input
+                      type="checkbox"
+                      disabled={!allowed}
+                      checked={allowed && selectedTools.includes(opt.key)}
+                      onChange={() => toggleTool(opt.key)}
+                    />
+                    <span>{opt.label}{!allowed ? ' (Admin)' : ''}</span>
+                  </label>
+                );
+              })}
             </div>
           </div>
           <div>
             <div className="font-semibold mb-1.5">Department-Scoped Permissions ({selectedPerms.length})</div>
             <div className="grid grid-cols-2 gap-1.5 max-h-32 overflow-y-auto p-2 rounded-lg border border-slate-200 dark:border-slate-800">
-              {ALL_PERM_OPTIONS.map((opt) => (
-                <label key={opt.key} className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer">
-                  <input type="checkbox" checked={selectedPerms.includes(opt.key)} onChange={() => togglePerm(opt.key)} />
-                  <span>{opt.label}</span>
-                </label>
-              ))}
+              {ALL_PERM_OPTIONS.map((opt) => {
+                const allowed = canDelegatePerm(opt.key);
+                return (
+                  <label
+                    key={opt.key}
+                    className={`inline-flex items-center gap-1.5 text-[11px] ${allowed ? 'cursor-pointer' : 'opacity-45 cursor-not-allowed'}`}
+                    title={allowed ? opt.label : 'Exceeds your delegation authority'}
+                  >
+                    <input
+                      type="checkbox"
+                      disabled={!allowed}
+                      checked={allowed && selectedPerms.includes(opt.key)}
+                      onChange={() => togglePerm(opt.key)}
+                    />
+                    <span>{opt.label}{!allowed ? ' (Admin)' : ''}</span>
+                  </label>
+                );
+              })}
             </div>
           </div>
           <button type="submit" className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-lg bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 font-bold">

@@ -845,7 +845,9 @@ test('Synchronization conflicts, duplicate submissions, and unauthorized mutatio
         correctionNote: 'Verified second check-in adjustment',
       },
     });
-    assert.equal(attCorrection.status, 201);
+    assert.equal(attCorrection.status, 200);
+    assert.equal(attCorrection.data.record.isCorrection, true);
+    assert.equal(attCorrection.data.record.version, 2);
 
     // 3. Duplicate public referral registration blocked with 409
     const dupPublicReg = await apiJson(ctx.baseUrl, '/api/public/invite/gci-welcome-beatrice-2026/register', {

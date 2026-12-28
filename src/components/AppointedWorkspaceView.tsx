@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Briefcase,
   Calendar,
@@ -23,34 +23,54 @@ export type WorkspaceNavTarget =
 
 interface AppointedWorkspaceViewProps {
   accessProfile: ComputedAccessProfile;
-  onNavigateTool: (target: WorkspaceNavTarget) => void;
+  onNavigateTool: (target: WorkspaceNavTarget, departmentId?: string) => void;
 }
 
 const TOOL_ACTIONS: Record<
   WorkspaceToolKey,
-  { label: string; desc: string; nav: WorkspaceNavTarget }
+  { label: string; desc: string; nav: WorkspaceNavTarget; requiredPerms: string[] }
 > = {
-  notes: { label: 'Digital Notepad', desc: 'Department notes & drafts', nav: 'secretary' },
-  minutes: { label: 'Meeting Minutes', desc: 'Record & review minutes', nav: 'secretary' },
-  reports: { label: 'Department Reports', desc: 'Prepare & submit reports', nav: 'departments' },
-  documents: { label: 'Document Storage', desc: 'Department & member files', nav: 'operations' },
-  budgets: { label: 'Department Budgets', desc: 'Plan & track allocations', nav: 'operations' },
-  finance_summary: { label: 'Financial Summary', desc: 'Authorized giving/expense totals', nav: 'finance' },
-  events: { label: 'Events & Programmes', desc: 'Schedule & manage programmes', nav: 'events' },
-  volunteers: { label: 'Volunteer Scheduling', desc: 'Assign service teams', nav: 'ministry' },
-  attendance: { label: 'Attendance Register', desc: 'Check & confirm attendance', nav: 'attendance' },
-  tasks: { label: 'Assigned Tasks', desc: 'Track follow-ups & deadlines', nav: 'operations' },
-  directory: { label: 'Member Directory', desc: 'View department roster', nav: 'departments' },
-  announcements: { label: 'Announcements', desc: 'Publish targeted notices', nav: 'announcements' },
-  prayer: { label: 'Prayer Coordination', desc: 'Coordinate prayer care', nav: 'ministry' },
-  sermons: { label: 'Sermons & Media', desc: 'Publish ministry media', nav: 'ministry' },
+  notes: { label: 'Digital Notepad', desc: 'Department notes & drafts', nav: 'secretary', requiredPerms: ['dept.notes.manage'] },
+  minutes: { label: 'Meeting Minutes', desc: 'Record & review minutes', nav: 'secretary', requiredPerms: ['dept.minutes.manage'] },
+  reports: { label: 'Department Reports', desc: 'Prepare & submit reports', nav: 'departments', requiredPerms: ['dept.reports.draft'] },
+  documents: { label: 'Document Storage', desc: 'Department & member files', nav: 'operations', requiredPerms: ['dept.notes.manage', 'dept.minutes.manage', 'dept.reports.draft'] },
+  budgets: { label: 'Department Budgets', desc: 'Plan & track allocations', nav: 'operations', requiredPerms: ['dept.budgets.manage'] },
+  finance_summary: { label: 'Financial Summary', desc: 'Authorized giving/expense totals', nav: 'operations', requiredPerms: ['dept.finance.view', 'dept.budgets.manage'] },
+  events: { label: 'Events & Programmes', desc: 'Schedule & manage programmes', nav: 'events', requiredPerms: ['dept.events.manage', 'dept.events.view'] },
+  volunteers: { label: 'Volunteer Scheduling', desc: 'Assign service teams', nav: 'ministry', requiredPerms: ['dept.events.manage', 'dept.tasks.manage'] },
+  attendance: { label: 'Attendance Register', desc: 'Check & confirm attendance', nav: 'attendance', requiredPerms: ['dept.attendance.record'] },
+  tasks: { label: 'Assigned Tasks', desc: 'Track follow-ups & deadlines', nav: 'operations', requiredPerms: ['dept.tasks.manage'] },
+  directory: { label: 'Member Directory', desc: 'View department roster', nav: 'departments', requiredPerms: ['dept.members.view'] },
+  announcements: { label: 'Announcements', desc: 'Publish targeted notices', nav: 'announcements', requiredPerms: ['dept.announcements.manage'] },
+  prayer: { label: 'Prayer Coordination', desc: 'Coordinate prayer care', nav: 'ministry', requiredPerms: ['dept.prayer.coordinate'] },
+  sermons: { label: 'Sermons & Media', desc: 'Publish ministry media', nav: 'ministry', requiredPerms: ['dept.sermons.manage'] },
 };
 
 export const AppointedWorkspaceView: React.FC<AppointedWorkspaceViewProps> = ({
   accessProfile,
   onNavigateTool,
 }) => {
-  const workspaces = accessProfile.authorizedWorkspaces;
+  // Deduplicate workspaces by appointment/dept+title and filter out tools lacking effective permissions
+  const workspaces = useMemo(() => {
+    const seen = new Set<string>();
+    return accessProfile.authorizedWorkspaces
+      .map((ws) => {
+        const permSet = new Set(ws.permissions || []);
+        const authorizedTools = (ws.tools || []).filter((toolKey) => {
+          const meta = TOOL_ACTIONS[toolKey];
+          return Boolean(meta && meta.requiredPerms.some((p) => permSet.has(p)));
+        });
+        return { ...ws, tools: authorizedTools };
+      })
+      .filter((ws) => {
+        if (ws.tools.length === 0) return false;
+        const key = `${ws.departmentId}::${ws.positionTitle.toLowerCase()}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+  }, [accessProfile.authorizedWorkspaces]);
+
   const [activeIdx, setActiveIdx] = useState(0);
   const current = workspaces[activeIdx] || workspaces[0];
 
@@ -99,6 +119,11 @@ export const AppointedWorkspaceView: React.FC<AppointedWorkspaceViewProps> = ({
           <div>
             <div className="text-xs font-semibold text-amber-700 dark:text-amber-400">{current.departmentName}</div>
             <h3 className="text-lg font-bold">{current.positionTitle}</h3>
+            {current.endsAt && (
+              <div className="text-[11px] text-slate-500 tabular-nums mt-0.5">
+                Active through {current.endsAt}
+              </div>
+            )}
           </div>
           <div className="inline-flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-400 font-semibold">
             <ShieldCheck className="w-4 h-4" />
@@ -124,7 +149,7 @@ export const AppointedWorkspaceView: React.FC<AppointedWorkspaceViewProps> = ({
               <button
                 key={toolKey}
                 type="button"
-                onClick={() => onNavigateTool(meta.nav)}
+                onClick={() => onNavigateTool(meta.nav, current.departmentId)}
                 className="text-left p-4 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-amber-500 transition-colors space-y-1.5 bg-slate-50/50 dark:bg-slate-950/50"
               >
                 <div className="flex items-center gap-2 font-bold text-sm">
@@ -132,6 +157,9 @@ export const AppointedWorkspaceView: React.FC<AppointedWorkspaceViewProps> = ({
                   <span>{meta.label}</span>
                 </div>
                 <p className="text-xs text-slate-500">{meta.desc}</p>
+                <p className="text-[11px] text-amber-700 dark:text-amber-400 font-medium">
+                  Scope: {current.departmentName}
+                </p>
               </button>
             );
           })}

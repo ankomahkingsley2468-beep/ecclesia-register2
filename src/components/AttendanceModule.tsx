@@ -24,8 +24,10 @@ interface AttendanceModuleProps {
   events: ChurchEvent[];
   attendance: AttendanceRecord[];
   isOffline?: boolean;
+  defaultDepartmentId?: string;
   onRefresh?: () => Promise<void>;
   onRecordAttendance: (data: {
+    id?: string;
     memberId: string;
     date: string;
     serviceType: ServiceType;
@@ -33,8 +35,10 @@ interface AttendanceModuleProps {
     eventId?: string;
     arrivalTime: string;
     method: 'QR' | 'Manual' | 'Search';
+    attendanceStatus?: 'present' | 'late' | 'excused' | 'absent' | 'reversed';
     isCorrection?: boolean;
     correctionNote?: string;
+    baseVersion?: number;
   }) => Promise<void>;
 }
 
@@ -47,13 +51,14 @@ export const AttendanceModule: React.FC<AttendanceModuleProps> = ({
   events,
   attendance,
   isOffline = false,
+  defaultDepartmentId = '',
   onRefresh,
   onRecordAttendance,
 }) => {
   const [tab, setTab] = useState<'register' | 'analytics'>('register');
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [serviceType, setServiceType] = useState<ServiceType>('Sunday Service');
-  const [departmentId, setDepartmentId] = useState('');
+  const [departmentId, setDepartmentId] = useState(defaultDepartmentId);
   const [eventId, setEventId] = useState('');
   const [search, setSearch] = useState('');
   const [batchStatus, setBatchStatus] = useState<AttStatus>('present');
@@ -121,6 +126,10 @@ export const AttendanceModule: React.FC<AttendanceModuleProps> = ({
   }, [departmentId, isOffline]);
 
   useEffect(() => {
+    if (defaultDepartmentId) setDepartmentId(defaultDepartmentId);
+  }, [defaultDepartmentId]);
+
+  useEffect(() => {
     if (tab === 'analytics') loadAnalytics();
   }, [tab, loadAnalytics]);
 
@@ -147,11 +156,18 @@ export const AttendanceModule: React.FC<AttendanceModuleProps> = ({
     const arrivalTime = new Date().toTimeString().slice(0, 5);
 
     try {
+      if (allowCorrection && !correctionNote.trim()) {
+        setFeedback({ ok: false, msg: 'Enter a correction reason before updating existing attendance records.' });
+        setConfirming(false);
+        return;
+      }
       if (isOffline) {
         let saved = 0;
         for (const memberId of ids) {
-          if (markedIds.has(memberId) && !allowCorrection) continue;
+          const existingRec = activeMarkedForSelected.find((r) => r.memberId === memberId);
+          if (existingRec && !allowCorrection) continue;
           await onRecordAttendance({
+            id: existingRec?.id,
             memberId,
             date,
             serviceType,
@@ -159,15 +175,24 @@ export const AttendanceModule: React.FC<AttendanceModuleProps> = ({
             eventId: eventId || undefined,
             arrivalTime,
             method: 'Manual',
-            isCorrection: allowCorrection,
-            correctionNote: allowCorrection ? correctionNote : undefined,
+            attendanceStatus: batchStatus,
+            isCorrection: Boolean(existingRec && allowCorrection),
+            correctionNote: existingRec && allowCorrection ? correctionNote.trim() : undefined,
+            baseVersion: existingRec?.version,
           });
           saved += 1;
         }
         setSelectedIds(new Set());
-        setFeedback({ ok: true, msg: `Queued ${saved} attendance record(s) offline. They will sync automatically when connected.` });
+        setFeedback({
+          ok: true,
+          msg: `Queued ${saved} ${batchStatus.toUpperCase()} attendance record(s) offline. They will sync automatically when connected.`,
+        });
       } else {
-        const res = await apiRequest<{ savedCount: number; skippedDuplicates: string[] }>('/api/attendance/batch', {
+        const res = await apiRequest<{
+          savedCount: number;
+          correctedCount?: number;
+          skippedDuplicates: string[];
+        }>('/api/attendance/batch', {
           method: 'POST',
           body: JSON.stringify({
             memberIds: ids,
@@ -177,15 +202,19 @@ export const AttendanceModule: React.FC<AttendanceModuleProps> = ({
             eventId: eventId || undefined,
             arrivalTime,
             attendanceStatus: batchStatus,
+            allowCorrection,
+            correctionNote: allowCorrection ? correctionNote.trim() : undefined,
           }),
         });
         setSelectedIds(new Set());
         if (onRefresh) await onRefresh();
-        const dupNote =
-          res.skippedDuplicates.length > 0 ? ` (${res.skippedDuplicates.length} duplicate skipped)` : '';
+        const parts: string[] = [];
+        if (res.savedCount > 0) parts.push(`${res.savedCount} recorded`);
+        if (res.correctedCount && res.correctedCount > 0) parts.push(`${res.correctedCount} corrected`);
+        if (res.skippedDuplicates.length > 0) parts.push(`${res.skippedDuplicates.length} duplicate skipped`);
         setFeedback({
           ok: true,
-          msg: `Confirmed ${res.savedCount} member(s) as ${batchStatus.toUpperCase()} for ${serviceType} (${date})${dupNote}.`,
+          msg: `Confirmed as ${batchStatus.toUpperCase()} for ${serviceType} (${date}): ${parts.join(', ') || 'no changes'}.`,
         });
       }
     } catch (err: any) {
@@ -209,8 +238,14 @@ export const AttendanceModule: React.FC<AttendanceModuleProps> = ({
       setFeedback({ ok: false, msg: `Duplicate blocked: ${member.fullName} is already marked present for ${serviceType} on ${date}.` });
       return;
     }
+    const existingRec = activeMarkedForSelected.find((r) => r.memberId === member.id);
+    if (allowCorrection && existingRec && !correctionNote.trim()) {
+      setFeedback({ ok: false, msg: 'Enter a correction reason before updating an existing attendance record.' });
+      return;
+    }
     try {
       await onRecordAttendance({
+        id: allowCorrection && existingRec ? existingRec.id : undefined,
         memberId: member.id,
         date,
         serviceType,
@@ -218,10 +253,15 @@ export const AttendanceModule: React.FC<AttendanceModuleProps> = ({
         eventId: eventId || undefined,
         arrivalTime: new Date().toTimeString().slice(0, 5),
         method,
+        attendanceStatus: batchStatus,
         isCorrection: allowCorrection,
-        correctionNote: allowCorrection ? correctionNote : undefined,
+        correctionNote: allowCorrection ? correctionNote.trim() : undefined,
+        baseVersion: allowCorrection && existingRec ? existingRec.version : undefined,
       });
-      setFeedback({ ok: true, msg: `Recorded ${method} attendance for ${member.fullName} (${member.membershipNumber}).` });
+      setFeedback({
+        ok: true,
+        msg: `Recorded ${method} attendance (${batchStatus.toUpperCase()}) for ${member.fullName} (${member.membershipNumber}).`,
+      });
     } catch (err: any) {
       setFeedback({ ok: false, msg: err?.message || 'Failed to record attendance.' });
     }
@@ -231,20 +271,42 @@ export const AttendanceModule: React.FC<AttendanceModuleProps> = ({
     e.preventDefault();
     if (!correctingRecord || !correctReason.trim()) return;
     try {
-      await apiRequest(`/api/attendance/${correctingRecord.id}/correct`, {
-        method: 'PATCH',
-        body: JSON.stringify({
+      if (isOffline) {
+        await onRecordAttendance({
+          id: correctingRecord.id,
+          memberId: correctingRecord.memberId,
+          date: correctingRecord.date,
+          serviceType: correctingRecord.serviceType,
+          departmentId: correctingRecord.departmentId || undefined,
+          eventId: correctingRecord.eventId || undefined,
+          arrivalTime: correctingRecord.arrivalTime,
+          method: correctingRecord.method,
           attendanceStatus: correctStatus,
+          isCorrection: true,
           correctionNote: correctReason.trim(),
-        }),
-      });
-      setFeedback({
-        ok: true,
-        msg: `Corrected attendance for ${correctingRecord.memberName} → ${correctStatus.toUpperCase()} (audit recorded).`,
-      });
+          baseVersion: correctingRecord.version,
+        });
+        setFeedback({
+          ok: true,
+          msg: `Queued offline correction for ${correctingRecord.memberName} → ${correctStatus.toUpperCase()}. Audit history will sync when online.`,
+        });
+      } else {
+        await apiRequest(`/api/attendance/${correctingRecord.id}/correct`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            attendanceStatus: correctStatus,
+            correctionNote: correctReason.trim(),
+            baseVersion: correctingRecord.version,
+          }),
+        });
+        setFeedback({
+          ok: true,
+          msg: `Corrected attendance for ${correctingRecord.memberName} → ${correctStatus.toUpperCase()} (audit recorded).`,
+        });
+        if (onRefresh) await onRefresh();
+      }
       setCorrectingRecord(null);
       setCorrectReason('');
-      if (onRefresh) await onRefresh();
     } catch (err: any) {
       setFeedback({ ok: false, msg: err?.message || 'Could not save attendance correction.' });
     }
@@ -567,21 +629,19 @@ export const AttendanceModule: React.FC<AttendanceModuleProps> = ({
                             </div>
                           )}
                         </div>
-                        {!isOffline && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setCorrectingRecord(a);
-                              setCorrectStatus(isRev ? 'present' : 'reversed');
-                              setCorrectReason('');
-                            }}
-                            title="Correct or reverse attendance record"
-                            className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 text-[11px] hover:bg-slate-100 dark:hover:bg-slate-800"
-                          >
-                            {isRev ? <RotateCcw className="w-3 h-3" /> : <Edit3 className="w-3 h-3" />}
-                            Correct
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCorrectingRecord(a);
+                            setCorrectStatus(isRev ? 'present' : 'reversed');
+                            setCorrectReason('');
+                          }}
+                          title="Correct or reverse attendance record"
+                          className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 text-[11px] hover:bg-slate-100 dark:hover:bg-slate-800"
+                        >
+                          {isRev ? <RotateCcw className="w-3 h-3" /> : <Edit3 className="w-3 h-3" />}
+                          {isOffline ? 'Queue Fix' : 'Correct'}
+                        </button>
                       </div>
                     );
                   })

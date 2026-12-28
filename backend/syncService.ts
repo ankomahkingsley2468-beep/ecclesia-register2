@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { generateId } from './db';
 import { distributeAnnouncementAndPush } from './announcementService';
+import { authorizeAttendanceAccess } from './ecosystemRoutes';
 import type { UserPermissions, UserRole } from '../src/types/church';
 
 export interface SyncActor {
@@ -8,6 +9,7 @@ export interface SyncActor {
   churchId: string | null;
   fullName: string;
   role: UserRole;
+  assignedDepartmentId?: string | null;
   memberId: string | null;
   permissions?: UserPermissions;
 }
@@ -166,33 +168,147 @@ export async function processSyncPushBatch(
           results.push({ id: item.id, status: 'synced' });
         }
       } else if (item.entityType === 'attendance') {
-        if (!['CHURCH_ADMIN', 'PASTOR', 'SECRETARY', 'DEPARTMENT_LEADER'].includes(user.role)) {
-          results.push({ id: item.id, status: 'error', message: 'Role not permitted to sync attendance.' });
-          continue;
-        }
-        const memberOwned = db.prepare('SELECT id FROM members WHERE id = ? AND church_id = ?').get(p.memberId, churchId);
+        const departmentId = String(p.departmentId || '').trim();
+        const eventId = String(p.eventId || '').trim();
+        const memberId = String(p.memberId || '').trim();
+        const memberOwned = db
+          .prepare('SELECT id, full_name, membership_number FROM members WHERE id = ? AND church_id = ?')
+          .get(memberId, churchId) as any;
         if (!memberOwned) {
           results.push({ id: item.id, status: 'error', message: 'Attendance member does not belong to your church.' });
           continue;
         }
-        const dup = db.prepare(`
-          SELECT id FROM attendance_records
-          WHERE church_id = ? AND member_id = ? AND date = ? AND service_type = ? AND department_id = ? AND event_id = ?
-        `).get(churchId, p.memberId, p.date, p.serviceType, p.departmentId || '', p.eventId || '') as any;
-        if (!dup || p.isCorrection) {
-          db.prepare(`
-            INSERT OR IGNORE INTO attendance_records (
-              id, church_id, member_id, member_name, membership_number, date, service_type,
-              department_id, event_id, arrival_time, method, recorded_by, is_correction, correction_note,
-              version, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-          `).run(
-            targetId, churchId, p.memberId, p.memberName, p.membershipNumber, p.date, p.serviceType,
-            p.departmentId || '', p.eventId || '', p.arrivalTime || '09:00', p.method || 'Manual',
-            p.recordedBy || user.fullName, p.isCorrection ? 1 : 0, p.correctionNote || '', 1, p.createdAt || now, now
-          );
+        const authCheck = authorizeAttendanceAccess(db, user, {
+          departmentId,
+          eventId,
+          memberId: memberOwned.id,
+          requireBranchMatch: true,
+        });
+        if (!authCheck.allowed) {
+          results.push({ id: item.id, status: 'error', message: authCheck.error || 'Not authorized to sync attendance for this session.' });
+          continue;
         }
-        results.push({ id: item.id, status: 'synced' });
+
+        const validStatuses = ['present', 'late', 'excused', 'absent', 'reversed'];
+        const attendanceStatus = validStatuses.includes(p.attendanceStatus) ? p.attendanceStatus : 'present';
+        const isCorrection = Boolean(p.isCorrection || item.operation === 'correct');
+        const correctionNote = String(p.correctionNote || '').trim();
+        const correctedBy = isCorrection ? String(p.correctedBy || user.fullName) : String(p.correctedBy || '');
+        const correctedAt = isCorrection ? String(p.correctedAt || now) : String(p.correctedAt || '');
+
+        const existingById = targetId
+          ? (db.prepare('SELECT * FROM attendance_records WHERE id = ? AND church_id = ?').get(targetId, churchId) as any)
+          : undefined;
+        const existingBySession = db
+          .prepare(`
+            SELECT * FROM attendance_records
+            WHERE church_id = ? AND member_id = ? AND date = ? AND service_type = ? AND department_id = ? AND event_id = ?
+              AND COALESCE(attendance_status, 'present') != 'reversed'
+            ORDER BY version DESC, updated_at DESC LIMIT 1
+          `)
+          .get(churchId, memberOwned.id, p.date, p.serviceType, departmentId, eventId) as any;
+        const existing = existingById || existingBySession;
+
+        if (isCorrection) {
+          if (existing) {
+            const baseVersion = p.baseVersion !== undefined ? Number(p.baseVersion) : undefined;
+            if (baseVersion !== undefined && existing.version > baseVersion) {
+              results.push({
+                id: item.id,
+                status: 'conflict',
+                message: `Server attendance record v${existing.version} is newer than your offline correction. Please refresh and review.`,
+              });
+              continue;
+            }
+            const nextVersion = Number(existing.version || 1) + 1;
+            db.prepare(`
+              UPDATE attendance_records
+              SET attendance_status = ?, arrival_time = ?, is_correction = 1, correction_note = ?,
+                  corrected_by = ?, corrected_at = ?, version = ?, updated_at = ?
+              WHERE id = ? AND church_id = ?
+            `).run(
+              attendanceStatus,
+              p.arrivalTime || existing.arrival_time || '09:00',
+              correctionNote || existing.correction_note || 'Offline correction',
+              correctedBy,
+              correctedAt,
+              nextVersion,
+              now,
+              existing.id,
+              churchId
+            );
+            writeSyncAudit(db, churchId, user, 'ATTENDANCE_CORRECTED_OFFLINE_SYNC', 'attendance', existing.id, existing, {
+              attendanceStatus,
+              correctionNote: correctionNote || existing.correction_note || 'Offline correction',
+              correctedBy,
+              correctedAt,
+              version: nextVersion,
+            });
+            results.push({ id: item.id, status: 'synced' });
+          } else {
+            db.prepare(`
+              INSERT INTO attendance_records (
+                id, church_id, member_id, member_name, membership_number, date, service_type,
+                department_id, event_id, arrival_time, method, recorded_by, attendance_status,
+                is_correction, correction_note, corrected_by, corrected_at, version, created_at, updated_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 1, ?, ?)
+            `).run(
+              targetId,
+              churchId,
+              memberOwned.id,
+              p.memberName || memberOwned.full_name,
+              p.membershipNumber || memberOwned.membership_number,
+              p.date,
+              p.serviceType,
+              departmentId,
+              eventId,
+              p.arrivalTime || '09:00',
+              p.method || 'Manual',
+              p.recordedBy || user.fullName,
+              attendanceStatus,
+              correctionNote,
+              correctedBy,
+              correctedAt,
+              p.createdAt || now,
+              now
+            );
+            writeSyncAudit(db, churchId, user, 'ATTENDANCE_CORRECTED_OFFLINE_SYNC', 'attendance', targetId, null, {
+              attendanceStatus,
+              correctionNote,
+              correctedBy,
+              correctedAt,
+            });
+            results.push({ id: item.id, status: 'synced' });
+          }
+        } else if (!existing) {
+          db.prepare(`
+            INSERT INTO attendance_records (
+              id, church_id, member_id, member_name, membership_number, date, service_type,
+              department_id, event_id, arrival_time, method, recorded_by, attendance_status,
+              is_correction, correction_note, corrected_by, corrected_at, version, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', '', '', 1, ?, ?)
+          `).run(
+            targetId,
+            churchId,
+            memberOwned.id,
+            p.memberName || memberOwned.full_name,
+            p.membershipNumber || memberOwned.membership_number,
+            p.date,
+            p.serviceType,
+            departmentId,
+            eventId,
+            p.arrivalTime || '09:00',
+            p.method || 'Manual',
+            p.recordedBy || user.fullName,
+            attendanceStatus,
+            p.createdAt || now,
+            now
+          );
+          results.push({ id: item.id, status: 'synced' });
+        } else {
+          // Idempotent duplicate handling: do not insert duplicate rows on sync retry
+          results.push({ id: item.id, status: 'synced' });
+        }
       } else if (item.entityType === 'transaction') {
         if (!['CHURCH_ADMIN', 'FINANCE_OFFICER'].includes(user.role)) {
           results.push({ id: item.id, status: 'error', message: 'Role not permitted to sync financial transactions.' });

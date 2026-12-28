@@ -218,6 +218,7 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<UserAccount | null>(null);
   const [workspace, setWorkspace] = useState<WorkspaceState>(EMPTY_WORKSPACE);
   const [activeNav, setActiveNav] = useState<NavSection>('dashboard');
+  const [workspaceDeptFilter, setWorkspaceDeptFilter] = useState<string>('');
   const [loadingWorkspace, setLoadingWorkspace] = useState(false);
 
   // Public route states
@@ -720,8 +721,12 @@ export default function App() {
     const member = workspace.members.find((m) => m.id === data.memberId);
     if (!member) return;
     const now = new Date().toISOString();
-    const record: AttendanceRecord = {
-      id: `att_${crypto.randomUUID()}`,
+    const isCorrection = Boolean(data.isCorrection);
+    const attendanceStatus = data.attendanceStatus || 'present';
+    const recordId = data.id || `att_${crypto.randomUUID()}`;
+    const existingLocal = workspace.attendance.find((a) => a.id === recordId);
+    const record: AttendanceRecord & { baseVersion?: number } = {
+      id: recordId,
       churchId: workspace.church.id,
       memberId: member.id,
       memberName: member.fullName,
@@ -732,19 +737,36 @@ export default function App() {
       eventId: data.eventId || '',
       arrivalTime: data.arrivalTime,
       method: data.method,
-      recordedBy: currentUser.fullName,
-      isCorrection: data.isCorrection,
-      correctionNote: data.correctionNote,
-      version: 1,
-      createdAt: now,
+      recordedBy: existingLocal?.recordedBy || currentUser.fullName,
+      attendanceStatus,
+      isCorrection,
+      correctionNote: data.correctionNote || '',
+      correctedBy: isCorrection ? currentUser.fullName : existingLocal?.correctedBy || '',
+      correctedAt: isCorrection ? now : existingLocal?.correctedAt || '',
+      version: existingLocal ? existingLocal.version + (isCorrection ? 1 : 0) : 1,
+      createdAt: existingLocal?.createdAt || now,
       updatedAt: now,
       syncStatus: isOffline ? 'pending' : 'synced',
+      ...(data.baseVersion !== undefined ? { baseVersion: data.baseVersion } : {}),
     };
 
     if (isOffline) {
+      const nextAttendance = existingLocal
+        ? workspace.attendance.map((a) => (a.id === record.id ? record : a))
+        : [record, ...workspace.attendance];
       await persistOfflineState(
-        { ...workspace, attendance: [record, ...workspace.attendance] },
-        { id: `sq_${crypto.randomUUID()}`, churchId: workspace.church.id, entityType: 'attendance', entityId: record.id, operation: 'upsert', payload: record, version: 1, queuedAt: now, status: 'pending' }
+        { ...workspace, attendance: nextAttendance },
+        {
+          id: `sq_${crypto.randomUUID()}`,
+          churchId: workspace.church.id,
+          entityType: 'attendance',
+          entityId: record.id,
+          operation: isCorrection ? 'correct' : 'upsert',
+          payload: record,
+          version: record.version,
+          queuedAt: now,
+          status: 'pending',
+        }
       );
       return;
     }
@@ -1182,12 +1204,11 @@ export default function App() {
                 <Suspense fallback={<ModuleLoadingFallback label="Loading Appointed Workspaces..." />}>
                   <AppointedWorkspaceView
                     accessProfile={currentUser.accessProfile}
-                    onNavigateTool={(target) => {
-                      if (target === 'operations' || target === 'ministry') {
-                        setActiveNav(target);
-                      } else {
-                        setActiveNav(target);
+                    onNavigateTool={(target, deptId) => {
+                      if (deptId) {
+                        setWorkspaceDeptFilter(deptId);
                       }
+                      setActiveNav(target);
                     }}
                   />
                 </Suspense>
@@ -1213,6 +1234,7 @@ export default function App() {
                     events={workspace.events}
                     attendance={workspace.attendance}
                     isOffline={isOffline}
+                    defaultDepartmentId={workspaceDeptFilter}
                     onRefresh={() => loadWorkspace(currentUser)}
                     onRecordAttendance={handleRecordAttendance}
                   />
@@ -1509,6 +1531,7 @@ export default function App() {
                   events={workspace.events}
                   attendance={workspace.attendance}
                   isOffline={isOffline}
+                  defaultDepartmentId={workspaceDeptFilter || currentUser.assignedDepartmentId || ''}
                   onRefresh={() => loadWorkspace(currentUser)}
                   onRecordAttendance={handleRecordAttendance}
                 />
@@ -1591,7 +1614,10 @@ export default function App() {
                 <ErrorBoundary title="My Appointed Workspaces">
                   <AppointedWorkspaceView
                     accessProfile={currentUser.accessProfile}
-                    onNavigateTool={(target) => setActiveNav(target)}
+                    onNavigateTool={(target, deptId) => {
+                      if (deptId) setWorkspaceDeptFilter(deptId);
+                      setActiveNav(target);
+                    }}
                   />
                 </ErrorBoundary>
               )}

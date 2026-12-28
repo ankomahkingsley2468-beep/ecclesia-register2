@@ -1,6 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { BookOpen, ExternalLink, Sparkles, X } from 'lucide-react';
 
+export interface FatherReference {
+  label: string;
+  url: string;
+  kind: 'primary' | 'archive' | 'supplementary';
+}
+
 export interface FatherOfFaith {
   name: string;
   title: string;
@@ -11,6 +17,8 @@ export interface FatherOfFaith {
   ministryContribution: string;
   imageUrl: string;
   learnMoreUrl: string;
+  learnMoreLabel: string;
+  references: FatherReference[];
 }
 
 export const FATHERS_OF_FAITH: FatherOfFaith[] = [
@@ -23,7 +31,13 @@ export const FATHERS_OF_FAITH: FatherOfFaith[] = [
     historicalSignificance: 'Stood as a defining voice of Reformed Baptist preaching in Victorian Britain, shaping pastoral theology and expository preaching for generations.',
     ministryContribution: 'Founded the Pastors’ College, the Stockwell Orphanage, and colportage literature ministries that equipped ministers and cared for vulnerable children.',
     imageUrl: 'https://images.unsplash.com/photo-1544717305-2782549b5136?q=80&w=1600&auto=format&fit=crop',
-    learnMoreUrl: 'https://en.wikipedia.org/wiki/Charles_Spurgeon',
+    learnMoreUrl: 'https://www.spurgeon.org/',
+    learnMoreLabel: 'The Spurgeon Library',
+    references: [
+      { label: 'The Spurgeon Library', url: 'https://www.spurgeon.org/', kind: 'primary' },
+      { label: 'CCEL Archive', url: 'https://www.ccel.org/ccel/spurgeon', kind: 'archive' },
+      { label: 'Wikipedia (Supplementary)', url: 'https://en.wikipedia.org/wiki/Charles_Spurgeon', kind: 'supplementary' },
+    ],
   },
   {
     name: 'John Wesley',
@@ -34,7 +48,12 @@ export const FATHERS_OF_FAITH: FatherOfFaith[] = [
     historicalSignificance: 'Co-founded the Methodist movement and transformed 18th-century church life by emphasizing personal holiness, lay leadership, and social compassion.',
     ministryContribution: 'Championed open-air preaching, hymnody, prison reform, education for the poor, and disciplined small-group accountability.',
     imageUrl: 'https://images.unsplash.com/photo-1507679799987-c73779587ccf?q=80&w=1600&auto=format&fit=crop',
-    learnMoreUrl: 'https://en.wikipedia.org/wiki/John_Wesley',
+    learnMoreUrl: 'https://www.ccel.org/ccel/wesley',
+    learnMoreLabel: 'CCEL Wesley Archive',
+    references: [
+      { label: 'CCEL Wesley Archive', url: 'https://www.ccel.org/ccel/wesley', kind: 'primary' },
+      { label: 'Wikipedia (Supplementary)', url: 'https://en.wikipedia.org/wiki/John_Wesley', kind: 'supplementary' },
+    ],
   },
   {
     name: 'J. Hudson Taylor',
@@ -45,7 +64,14 @@ export const FATHERS_OF_FAITH: FatherOfFaith[] = [
     historicalSignificance: 'Pioneered the modern faith-mission model based on prayerful dependence rather than direct public fundraising appeals.',
     ministryContribution: 'Founded the China Inland Mission, mobilizing over 800 cross-cultural missionaries and establishing more than 125 schools and churches.',
     imageUrl: 'https://images.unsplash.com/photo-1469571486292-0ba58a3f068b?q=80&w=1600&auto=format&fit=crop',
-    learnMoreUrl: 'https://en.wikipedia.org/wiki/Hudson_Taylor',
+    learnMoreUrl: 'https://www.bu.edu/missiology/missionary-biography/t-u-v/taylor-j-hudson-1832-1905/',
+    learnMoreLabel: 'Boston Univ. Missiology',
+    references: [
+      { label: 'Boston Univ. Missiology', url: 'https://www.bu.edu/missiology/missionary-biography/t-u-v/taylor-j-hudson-1832-1905/', kind: 'primary' },
+      { label: 'BDCC Biography', url: 'https://bdcconline.net/en/stories/taylor-james-hudson', kind: 'archive' },
+      { label: 'CCEL Archive', url: 'https://www.ccel.org/ccel/taylor_h', kind: 'archive' },
+      { label: 'Wikipedia (Supplementary)', url: 'https://en.wikipedia.org/wiki/Hudson_Taylor', kind: 'supplementary' },
+    ],
   },
   {
     name: 'George Müller',
@@ -56,7 +82,13 @@ export const FATHERS_OF_FAITH: FatherOfFaith[] = [
     historicalSignificance: 'Became an enduring global testimony to answered prayer, transparent stewardship, and compassionate care for disadvantaged children.',
     ministryContribution: 'Established the Scriptural Knowledge Institution for Home and Abroad, supporting schools, Bible distribution, and missionary work worldwide.',
     imageUrl: 'https://images.unsplash.com/photo-1519681393784-d120267933ba?q=80&w=1600&auto=format&fit=crop',
-    learnMoreUrl: 'https://en.wikipedia.org/wiki/George_M%C3%BCller',
+    learnMoreUrl: 'https://www.mullers.org/',
+    learnMoreLabel: 'George Müller Trust',
+    references: [
+      { label: 'George Müller Charitable Trust', url: 'https://www.mullers.org/', kind: 'primary' },
+      { label: 'Wholesome Words Biography', url: 'https://www.wholesomewords.org/biography/biorpmueller.html', kind: 'archive' },
+      { label: 'Wikipedia (Supplementary)', url: 'https://en.wikipedia.org/wiki/George_M%C3%BCller', kind: 'supplementary' },
+    ],
   },
   {
     name: 'D.L. Moody',
@@ -67,7 +99,14 @@ export const FATHERS_OF_FAITH: FatherOfFaith[] = [
     historicalSignificance: 'Bridged Sunday school outreach, mass evangelism, and accessible Christian education during rapid urban growth in the 19th century.',
     ministryContribution: 'Founded Moody Church, Moody Bible Institute, Northfield schools, and the Bible Institute Colportage Association (later Moody Publishers).',
     imageUrl: 'https://images.unsplash.com/photo-1473177008842-ced8c8cd8623?q=80&w=1600&auto=format&fit=crop',
-    learnMoreUrl: 'https://en.wikipedia.org/wiki/Dwight_L._Moody',
+    learnMoreUrl: 'https://www.bu.edu/missiology/missionary-biography/l-m/moody-dwight-lyman-1837-1899/',
+    learnMoreLabel: 'Boston Univ. Missiology',
+    references: [
+      { label: 'Boston Univ. Missiology', url: 'https://www.bu.edu/missiology/missionary-biography/l-m/moody-dwight-lyman-1837-1899/', kind: 'primary' },
+      { label: 'CCEL Archive', url: 'https://www.ccel.org/ccel/moody', kind: 'archive' },
+      { label: 'Wholesome Words Biography', url: 'https://www.wholesomewords.org/biography/biomoody.html', kind: 'archive' },
+      { label: 'Wikipedia (Supplementary)', url: 'https://en.wikipedia.org/wiki/Dwight_L._Moody', kind: 'supplementary' },
+    ],
   },
 ];
 
@@ -232,35 +271,61 @@ export const FathersOfFaithBackground: React.FC<FathersOfFaithBackgroundProps> =
                 </div>
               </div>
 
-              <div className="pt-4 border-t border-white/10 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap gap-1.5">
-                  {FATHERS_OF_FAITH.map((f, i) => (
-                    <button
-                      key={f.name}
-                      type="button"
-                      onClick={() => {
-                        setCurrentIndex(i);
-                        setSelectedFather(f);
-                      }}
-                      className={`px-2.5 py-1 rounded text-[11px] font-medium ${
-                        f.name === selectedFather.name
-                          ? 'bg-amber-500 text-slate-950 font-bold'
-                          : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                      }`}
-                    >
-                      {f.name.split(' ').slice(-1)[0]}
-                    </button>
-                  ))}
+              <div className="pt-4 border-t border-white/10 space-y-3">
+                <div>
+                  <h3 className="font-bold text-slate-300 text-[10px] uppercase tracking-wider mb-1.5">
+                    Authoritative Historical References
+                  </h3>
+                  <div className="flex flex-wrap gap-2">
+                    {selectedFather.references.map((ref) => (
+                      <a
+                        key={ref.url}
+                        href={ref.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-medium transition-colors ${
+                          ref.kind === 'primary'
+                            ? 'bg-amber-500/20 text-amber-200 border border-amber-400/40 hover:bg-amber-500/30'
+                            : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                        }`}
+                      >
+                        {ref.label}
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    ))}
+                  </div>
                 </div>
-                <a
-                  href={selectedFather.learnMoreUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold shadow-md whitespace-nowrap"
-                >
-                  Open Verified Biography (Wikipedia)
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </a>
+
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap gap-1.5">
+                    {FATHERS_OF_FAITH.map((f, i) => (
+                      <button
+                        key={f.name}
+                        type="button"
+                        onClick={() => {
+                          setCurrentIndex(i);
+                          setSelectedFather(f);
+                        }}
+                        className={`px-2.5 py-1 rounded text-[11px] font-medium ${
+                          f.name === selectedFather.name
+                            ? 'bg-amber-500 text-slate-950 font-bold'
+                            : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                        }`}
+                      >
+                        {f.name.split(' ').slice(-1)[0]}
+                      </button>
+                    ))}
+                  </div>
+                  <a
+                    href={selectedFather.learnMoreUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold shadow-md whitespace-nowrap"
+                  >
+                    Read at {selectedFather.learnMoreLabel}
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                </div>
               </div>
             </div>
           </div>

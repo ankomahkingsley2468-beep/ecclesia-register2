@@ -2,7 +2,7 @@ import type { Express, RequestHandler } from 'express';
 import type { DatabaseSync } from 'node:sqlite';
 import { generateId, safeJsonParse } from './db';
 
-const VALID_TOOLS = new Set([
+export const VALID_TOOLS = new Set([
   'notes',
   'minutes',
   'reports',
@@ -19,7 +19,7 @@ const VALID_TOOLS = new Set([
   'sermons',
 ]);
 
-const VALID_WORKFLOW_PERMS = new Set([
+export const VALID_WORKFLOW_PERMS = new Set([
   'dept.notes.manage',
   'dept.minutes.manage',
   'dept.reports.draft',
@@ -34,6 +34,39 @@ const VALID_WORKFLOW_PERMS = new Set([
   'dept.prayer.coordinate',
   'dept.sermons.manage',
 ]);
+
+export const TOOL_REQUIRED_PERMS: Record<string, string[]> = {
+  notes: ['dept.notes.manage'],
+  minutes: ['dept.minutes.manage'],
+  reports: ['dept.reports.draft'],
+  documents: ['dept.notes.manage', 'dept.minutes.manage', 'dept.reports.draft'],
+  budgets: ['dept.budgets.manage'],
+  finance_summary: ['dept.finance.view', 'dept.budgets.manage'],
+  events: ['dept.events.manage', 'dept.events.view'],
+  volunteers: ['dept.events.manage', 'dept.tasks.manage'],
+  attendance: ['dept.attendance.record'],
+  tasks: ['dept.tasks.manage'],
+  directory: ['dept.members.view'],
+  announcements: ['dept.announcements.manage'],
+  prayer: ['dept.prayer.coordinate'],
+  sermons: ['dept.sermons.manage'],
+};
+
+const ELEVATED_FINANCE_PERMS = new Set(['dept.finance.view', 'dept.budgets.manage']);
+
+export function filterToolsByPermissions(tools: string[], permissions: string[]): string[] {
+  const permSet = new Set(permissions.filter((p) => VALID_WORKFLOW_PERMS.has(p)));
+  return Array.from(
+    new Set(
+      tools.filter((t) => {
+        if (!VALID_TOOLS.has(t)) return false;
+        const required = TOOL_REQUIRED_PERMS[t];
+        if (!required || required.length === 0) return false;
+        return required.some((r) => permSet.has(r));
+      })
+    )
+  );
+}
 
 export function normalizePhoneDigits(raw: string): string {
   return String(raw || '').replace(/\D/g, '');
@@ -59,6 +92,238 @@ export interface MinimalAuthedUser {
   role: string;
   assignedDepartmentId?: string | null;
   memberId?: string | null;
+}
+
+export function isChurchWideAdminOrPastor(role: string): boolean {
+  return ['CHURCH_ADMIN', 'PASTOR', 'ADMINISTRATOR'].includes(role);
+}
+
+export function isDeptManagerForUser(db: DatabaseSync, user: MinimalAuthedUser, departmentId: string): boolean {
+  if (!user.churchId) return false;
+  if (isChurchWideAdminOrPastor(user.role)) return true;
+  if (!departmentId) return false;
+  const dept = db
+    .prepare('SELECT id, leader_member_id FROM departments WHERE id = ? AND church_id = ?')
+    .get(departmentId, user.churchId) as any;
+  if (!dept) return false;
+  if (user.role === 'DEPARTMENT_LEADER' && user.assignedDepartmentId === departmentId) return true;
+  return Boolean(user.memberId && dept.leader_member_id && dept.leader_member_id === user.memberId);
+}
+
+export function getActiveAppointmentRows(
+  db: DatabaseSync,
+  user: MinimalAuthedUser,
+  departmentId?: string
+): any[] {
+  if (!user.churchId || !user.memberId) return [];
+  const today = new Date().toISOString().slice(0, 10);
+  if (departmentId) {
+    return db
+      .prepare(`
+        SELECT la.*, d.name as department_name, d.type as department_type,
+               lp.title as position_title, lp.workspace_template_id,
+               lp.enabled_tools_json, lp.permissions_json
+        FROM leadership_appointments la
+        JOIN departments d ON d.id = la.department_id
+        JOIN leadership_positions lp ON lp.id = la.position_id
+        WHERE la.church_id = ? AND la.department_id = ? AND la.member_id = ?
+          AND la.status = 'active'
+          AND (la.ends_at = '' OR la.ends_at IS NULL OR la.ends_at >= ?)
+        ORDER BY d.name ASC, lp.title ASC
+      `)
+      .all(user.churchId, departmentId, user.memberId, today) as any[];
+  }
+  return db
+    .prepare(`
+      SELECT la.*, d.name as department_name, d.type as department_type,
+             lp.title as position_title, lp.workspace_template_id,
+             lp.enabled_tools_json, lp.permissions_json
+      FROM leadership_appointments la
+      JOIN departments d ON d.id = la.department_id
+      JOIN leadership_positions lp ON lp.id = la.position_id
+      WHERE la.church_id = ? AND la.member_id = ?
+        AND la.status = 'active'
+        AND (la.ends_at = '' OR la.ends_at IS NULL OR la.ends_at >= ?)
+      ORDER BY d.name ASC, lp.title ASC
+    `)
+    .all(user.churchId, user.memberId, today) as any[];
+}
+
+export function hasActiveDeptPermission(
+  db: DatabaseSync,
+  user: MinimalAuthedUser,
+  departmentId: string,
+  perm: string
+): boolean {
+  if (!user.churchId || !departmentId) return false;
+  if (isChurchWideAdminOrPastor(user.role)) return true;
+  // Standard department manager holds non-finance departmental permissions
+  if (isDeptManagerForUser(db, user, departmentId) && !ELEVATED_FINANCE_PERMS.has(perm)) {
+    return true;
+  }
+  if (
+    ELEVATED_FINANCE_PERMS.has(perm) &&
+    (user.role === 'FINANCE_OFFICER' ||
+      (user.role === 'DEPARTMENT_TREASURER' && user.assignedDepartmentId === departmentId))
+  ) {
+    return true;
+  }
+  const rows = getActiveAppointmentRows(db, user, departmentId);
+  return rows.some((r) => safeJsonParse<string[]>(r.permissions_json, []).includes(perm));
+}
+
+export function getEffectiveDelegatableScope(
+  db: DatabaseSync,
+  user: MinimalAuthedUser,
+  departmentId: string
+): { permissions: string[]; tools: string[] } {
+  if (!user.churchId) return { permissions: [], tools: [] };
+  if (isChurchWideAdminOrPastor(user.role)) {
+    const permissions = Array.from(VALID_WORKFLOW_PERMS);
+    return { permissions, tools: Array.from(VALID_TOOLS) };
+  }
+  if (!departmentId) return { permissions: [], tools: [] };
+
+  const dept = db
+    .prepare('SELECT id FROM departments WHERE id = ? AND church_id = ?')
+    .get(departmentId, user.churchId);
+  if (!dept) return { permissions: [], tools: [] };
+
+  const permSet = new Set<string>();
+
+  if (isDeptManagerForUser(db, user, departmentId)) {
+    for (const p of VALID_WORKFLOW_PERMS) {
+      if (!ELEVATED_FINANCE_PERMS.has(p)) permSet.add(p);
+    }
+  }
+  if (user.role === 'DEPARTMENT_TREASURER' && user.assignedDepartmentId === departmentId) {
+    permSet.add('dept.finance.view');
+    permSet.add('dept.budgets.manage');
+  }
+
+  // Add any active non-expired appointment permissions strictly in this department
+  const aptRows = getActiveAppointmentRows(db, user, departmentId);
+  for (const r of aptRows) {
+    for (const p of safeJsonParse<string[]>(r.permissions_json, [])) {
+      if (VALID_WORKFLOW_PERMS.has(p)) permSet.add(p);
+    }
+  }
+
+  const permissions = Array.from(permSet);
+  const tools = filterToolsByPermissions(Array.from(VALID_TOOLS), permissions);
+  return { permissions, tools };
+}
+
+export function getAuthorizedDepartmentIds(
+  db: DatabaseSync,
+  user: MinimalAuthedUser,
+  perm?: string
+): string[] {
+  if (!user.churchId) return [];
+  const ids = new Set<string>();
+  if (user.assignedDepartmentId) {
+    if (!perm || hasActiveDeptPermission(db, user, user.assignedDepartmentId, perm)) {
+      ids.add(user.assignedDepartmentId);
+    }
+  }
+  if (user.memberId) {
+    const ledDepts = db
+      .prepare('SELECT id FROM departments WHERE church_id = ? AND leader_member_id = ?')
+      .all(user.churchId, user.memberId) as { id: string }[];
+    for (const d of ledDepts) {
+      if (!perm || hasActiveDeptPermission(db, user, d.id, perm)) {
+        ids.add(d.id);
+      }
+    }
+    const aptRows = getActiveAppointmentRows(db, user);
+    for (const r of aptRows) {
+      const perms = safeJsonParse<string[]>(r.permissions_json, []);
+      if (!perm || perms.includes(perm)) {
+        ids.add(r.department_id);
+      }
+    }
+  }
+  return Array.from(ids);
+}
+
+export function authorizeAttendanceAccess(
+  db: DatabaseSync,
+  user: MinimalAuthedUser,
+  opts: { departmentId?: string; eventId?: string; memberId?: string; requireBranchMatch?: boolean }
+): { allowed: boolean; status: number; error?: string } {
+  const churchId = user.churchId;
+  if (!churchId) {
+    return { allowed: false, status: 403, error: 'Church context is required.' };
+  }
+
+  const departmentId = String(opts.departmentId || '').trim();
+  const eventId = String(opts.eventId || '').trim();
+
+  // Validate event belongs to this church if provided
+  if (eventId) {
+    const evt = db
+      .prepare('SELECT id, responsible_department_id FROM events WHERE id = ? AND church_id = ?')
+      .get(eventId, churchId) as any;
+    if (!evt) {
+      return { allowed: false, status: 403, error: 'Event does not belong to your church.' };
+    }
+  }
+
+  // Validate department belongs to this church if provided
+  if (departmentId) {
+    const dept = db
+      .prepare('SELECT id FROM departments WHERE id = ? AND church_id = ?')
+      .get(departmentId, churchId) as any;
+    if (!dept) {
+      return { allowed: false, status: 403, error: 'Department does not belong to your church.' };
+    }
+  }
+
+  // Optional branch scoping when user's member profile is tied to a specific branch
+  if (opts.requireBranchMatch && opts.memberId && user.memberId && !isChurchWideAdminOrPastor(user.role)) {
+    const actorMember = db
+      .prepare('SELECT branch_id FROM members WHERE id = ? AND church_id = ?')
+      .get(user.memberId, churchId) as any;
+    const targetMember = db
+      .prepare('SELECT branch_id FROM members WHERE id = ? AND church_id = ?')
+      .get(opts.memberId, churchId) as any;
+    if (
+      actorMember?.branch_id &&
+      targetMember?.branch_id &&
+      actorMember.branch_id !== targetMember.branch_id
+    ) {
+      return {
+        allowed: false,
+        status: 403,
+        error: 'You are not authorized to record attendance for members outside your branch.',
+      };
+    }
+  }
+
+  // Church-wide attendance (no departmentId): strictly church-wide authorized roles ONLY
+  if (!departmentId) {
+    if (isChurchWideAdminOrPastor(user.role) || user.role === 'SECRETARY') {
+      return { allowed: true, status: 200 };
+    }
+    return {
+      allowed: false,
+      status: 403,
+      error: 'Only church administrators, pastors, or church secretaries can manage church-wide attendance.',
+    };
+  }
+
+  // Department-scoped attendance
+  if (isChurchWideAdminOrPastor(user.role) || user.role === 'SECRETARY') {
+    return { allowed: true, status: 200 };
+  }
+  if (hasActiveDeptPermission(db, user, departmentId, 'dept.attendance.record')) {
+    return { allowed: true, status: 200 };
+  }
+  return {
+    allowed: false,
+    status: 403,
+    error: 'You are not authorized to record or view attendance for this department.',
+  };
 }
 
 export function computeUserAccessProfile(db: DatabaseSync, user: MinimalAuthedUser) {
@@ -123,50 +388,46 @@ export function computeUserAccessProfile(db: DatabaseSync, user: MinimalAuthedUs
       }))
     : [];
 
-  const today = new Date().toISOString().slice(0, 10);
-  const activeAppointments = user.memberId
-    ? (db
-        .prepare(`
-          SELECT la.*, d.name as department_name, lp.title as position_title,
-                 lp.workspace_template_id, lp.enabled_tools_json, lp.permissions_json
-          FROM leadership_appointments la
-          JOIN departments d ON d.id = la.department_id
-          JOIN leadership_positions lp ON lp.id = la.position_id
-          WHERE la.church_id = ? AND la.member_id = ? AND la.status = 'active'
-            AND (la.ends_at = '' OR la.ends_at IS NULL OR la.ends_at >= ?)
-          ORDER BY d.name ASC, lp.title ASC
-        `)
-        .all(churchId, user.memberId, today) as any[]
-      ).map((r) => ({
-        id: r.id,
-        churchId: r.church_id,
-        departmentId: r.department_id,
-        departmentName: r.department_name,
-        positionId: r.position_id,
-        positionTitle: r.position_title,
-        workspaceTemplateId: r.workspace_template_id || '',
-        enabledTools: safeJsonParse<string[]>(r.enabled_tools_json, []).filter((t) => VALID_TOOLS.has(t)),
-        permissions: safeJsonParse<string[]>(r.permissions_json, []).filter((p) => VALID_WORKFLOW_PERMS.has(p)),
-        memberId: r.member_id,
-        assignedByUserId: r.assigned_by_user_id,
-        assignedByName: r.assigned_by_name || '',
-        status: r.status,
-        startsAt: r.starts_at,
-        endsAt: r.ends_at || '',
-        notes: r.notes || '',
-        createdAt: r.created_at,
-        updatedAt: r.updated_at,
-      }))
-    : [];
+  const activeAppointments = getActiveAppointmentRows(db, user).map((r) => {
+    const permissions = safeJsonParse<string[]>(r.permissions_json, []).filter((p) => VALID_WORKFLOW_PERMS.has(p));
+    const rawTools = safeJsonParse<string[]>(r.enabled_tools_json, []).filter((t) => VALID_TOOLS.has(t));
+    // Never grant a tool unless the appointment holds the required effective permission
+    const enabledTools = filterToolsByPermissions(rawTools, permissions);
+    return {
+      id: r.id,
+      churchId: r.church_id,
+      departmentId: r.department_id,
+      departmentName: r.department_name,
+      departmentType: r.department_type || '',
+      positionId: r.position_id,
+      positionTitle: r.position_title,
+      workspaceTemplateId: r.workspace_template_id || '',
+      enabledTools,
+      permissions,
+      memberId: r.member_id,
+      assignedByUserId: r.assigned_by_user_id,
+      assignedByName: r.assigned_by_name || '',
+      status: r.status,
+      startsAt: r.starts_at,
+      endsAt: r.ends_at || '',
+      notes: r.notes || '',
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
+    };
+  });
 
-  // Only generate workspaces for positions that actually have configured tools
+  // Only generate workspaces for positions with at least one permission-authorized tool
   const authorizedWorkspaces = activeAppointments
     .filter((a) => Array.isArray(a.enabledTools) && a.enabledTools.length > 0)
     .map((a) => ({
       appointmentId: a.id,
+      positionId: a.positionId,
       departmentId: a.departmentId,
       departmentName: a.departmentName || '',
+      departmentType: a.departmentType || '',
       positionTitle: a.positionTitle || '',
+      workspaceTemplateId: a.workspaceTemplateId || '',
+      endsAt: a.endsAt || '',
       tools: a.enabledTools,
       permissions: a.permissions,
     }));
@@ -223,33 +484,11 @@ export function registerEcosystemRoutes(
 ) {
   const { db, requireAuth, requireChurchContext, writeAuditLog } = deps;
 
-  const isAdminOrPastor = (role: string) => ['CHURCH_ADMIN', 'PASTOR', 'ADMINISTRATOR'].includes(role);
-  const isDeptManagerFor = (user: MinimalAuthedUser, departmentId: string): boolean => {
-    if (isAdminOrPastor(user.role)) return true;
-    if (user.role === 'DEPARTMENT_LEADER' && user.assignedDepartmentId === departmentId) return true;
-    if (!user.churchId || !user.memberId) return false;
-    const dept = db
-      .prepare('SELECT leader_member_id FROM departments WHERE id = ? AND church_id = ?')
-      .get(departmentId, user.churchId) as any;
-    return Boolean(dept && dept.leader_member_id && dept.leader_member_id === user.memberId);
-  };
-
-  // Helper to check if a user has a specific active appointment permission scoped to a department
-  const hasDeptPermission = (user: MinimalAuthedUser, departmentId: string, perm: string): boolean => {
-    if (isDeptManagerFor(user, departmentId)) return true;
-    if (!user.churchId || !user.memberId) return false;
-    const today = new Date().toISOString().slice(0, 10);
-    const rows = db
-      .prepare(`
-        SELECT lp.permissions_json
-        FROM leadership_appointments la
-        JOIN leadership_positions lp ON lp.id = la.position_id
-        WHERE la.church_id = ? AND la.department_id = ? AND la.member_id = ? AND la.status = 'active'
-          AND (la.ends_at = '' OR la.ends_at IS NULL OR la.ends_at >= ?)
-      `)
-      .all(user.churchId, departmentId, user.memberId, today) as any[];
-    return rows.some((r) => safeJsonParse<string[]>(r.permissions_json, []).includes(perm));
-  };
+  const isAdminOrPastor = (role: string) => isChurchWideAdminOrPastor(role);
+  const isDeptManagerFor = (user: MinimalAuthedUser, departmentId: string): boolean =>
+    isDeptManagerForUser(db, user, departmentId);
+  const hasDeptPermission = (user: MinimalAuthedUser, departmentId: string, perm: string): boolean =>
+    hasActiveDeptPermission(db, user, departmentId, perm);
 
   // ── 1. ACCESS PROFILE & WORKSPACE TEMPLATES ────────────────────────────────
   app.get('/api/ecosystem/access-profile', requireAuth, (req: any, res) => {
@@ -355,9 +594,27 @@ export function registerEcosystemRoutes(
             a.department_id === user.assignedDepartmentId ||
             (user.memberId && a.member_id === user.memberId)
         );
+    // Scope memberships to departments the caller manages (never leak whole church to single dept leader)
+    const allowedMemberships = isLeader
+      ? membershipsRaw
+      : membershipsRaw.filter(
+          (m) =>
+            isDeptManagerFor(user, m.department_id) ||
+            m.department_id === user.assignedDepartmentId ||
+            (user.memberId && m.member_id === user.memberId)
+        );
+
+    const scopeDeptId =
+      deptFilter ||
+      user.assignedDepartmentId ||
+      allowedPositions[0]?.department_id ||
+      '';
+    const delegatableScope = getEffectiveDelegatableScope(db, user, scopeDeptId);
 
     res.json({
       templates,
+      delegatablePermissions: delegatableScope.permissions,
+      delegatableTools: delegatableScope.tools,
       positions: allowedPositions.map((p) => ({
         id: p.id,
         churchId: p.church_id,
@@ -395,7 +652,7 @@ export function registerEcosystemRoutes(
         createdAt: a.created_at,
         updatedAt: a.updated_at,
       })),
-      memberships: membershipsRaw.map((m) => ({
+      memberships: allowedMemberships.map((m) => ({
         id: m.id,
         churchId: m.church_id,
         departmentId: m.department_id,
@@ -428,11 +685,14 @@ export function registerEcosystemRoutes(
       return;
     }
 
-    // Disallow privilege escalation via position title/permissions
     const rawTools = Array.isArray(b.enabledTools) ? b.enabledTools : [];
     const rawPerms = Array.isArray(b.permissions) ? b.permissions : [];
-    let enabledTools = rawTools.map((t: any) => String(t)).filter((t: string) => VALID_TOOLS.has(t));
-    let permissions = rawPerms.map((p: any) => String(p)).filter((p: string) => VALID_WORKFLOW_PERMS.has(p));
+    let enabledTools: string[] = Array.from(
+      new Set(rawTools.map((t: any) => String(t)).filter((t: string) => VALID_TOOLS.has(t)))
+    );
+    let permissions: string[] = Array.from(
+      new Set(rawPerms.map((p: any) => String(p)).filter((p: string) => VALID_WORKFLOW_PERMS.has(p)))
+    );
 
     const tplId = String(b.workspaceTemplateId || '').trim();
     if (tplId) {
@@ -442,6 +702,24 @@ export function registerEcosystemRoutes(
         if (permissions.length === 0) permissions = safeJsonParse<string[]>(tpl.default_permissions_json, []);
       }
     }
+
+    // Strict server-side permission ceiling: cannot delegate perms/tools above caller's own scope (even via template)
+    const ceiling = getEffectiveDelegatableScope(db, req.user, departmentId);
+    const allowedPermSet = new Set(ceiling.permissions);
+    const allowedToolSet = new Set(ceiling.tools);
+    const unauthorizedPerms = permissions.filter((p) => !allowedPermSet.has(p));
+    const unauthorizedTools = enabledTools.filter((t) => !allowedToolSet.has(t));
+    if (unauthorizedPerms.length > 0 || unauthorizedTools.length > 0) {
+      res.status(403).json({
+        error: 'You cannot grant permissions or workspace tools that exceed your own authority.',
+        unauthorizedPermissions: unauthorizedPerms,
+        unauthorizedTools,
+      });
+      return;
+    }
+
+    // Never persist tools that lack matching permissions in this position
+    enabledTools = filterToolsByPermissions(enabledTools, permissions);
 
     const id = generateId('pos');
     const now = new Date().toISOString();
@@ -473,6 +751,70 @@ export function registerEcosystemRoutes(
       permissions,
     });
     res.status(201).json({ id, enabledTools, permissions });
+  });
+
+  app.patch('/api/leadership/positions/:id', requireAuth, requireChurchContext, (req: any, res) => {
+    const churchId = req.user.churchId;
+    const existing = db
+      .prepare('SELECT * FROM leadership_positions WHERE id = ? AND church_id = ?')
+      .get(req.params.id, churchId) as any;
+    if (!existing) {
+      res.status(404).json({ error: 'Leadership position not found.' });
+      return;
+    }
+    if (!isDeptManagerFor(req.user, existing.department_id)) {
+      res.status(403).json({ error: 'Not authorized to modify this position.' });
+      return;
+    }
+    const b = req.body || {};
+    const title = b.title !== undefined ? String(b.title).trim() : existing.title;
+    if (!title) {
+      res.status(400).json({ error: 'Position title cannot be empty.' });
+      return;
+    }
+    let permissions: string[] = Array.isArray(b.permissions)
+      ? Array.from(new Set(b.permissions.map((p: any) => String(p)).filter((p: string) => VALID_WORKFLOW_PERMS.has(p))))
+      : safeJsonParse<string[]>(existing.permissions_json, []);
+    let enabledTools: string[] = Array.isArray(b.enabledTools)
+      ? Array.from(new Set(b.enabledTools.map((t: any) => String(t)).filter((t: string) => VALID_TOOLS.has(t))))
+      : safeJsonParse<string[]>(existing.enabled_tools_json, []);
+
+    const ceiling = getEffectiveDelegatableScope(db, req.user, existing.department_id);
+    const allowedPermSet = new Set(ceiling.permissions);
+    const allowedToolSet = new Set(ceiling.tools);
+    const unauthorizedPerms = permissions.filter((p) => !allowedPermSet.has(p));
+    const unauthorizedTools = enabledTools.filter((t) => !allowedToolSet.has(t));
+    if (unauthorizedPerms.length > 0 || unauthorizedTools.length > 0) {
+      res.status(403).json({
+        error: 'You cannot assign permissions or workspace tools that exceed your own authority.',
+        unauthorizedPermissions: unauthorizedPerms,
+        unauthorizedTools,
+      });
+      return;
+    }
+
+    enabledTools = filterToolsByPermissions(enabledTools, permissions);
+    const now = new Date().toISOString();
+    db.prepare(`
+      UPDATE leadership_positions
+      SET title = ?, description = ?, responsibilities = ?, enabled_tools_json = ?, permissions_json = ?, updated_at = ?
+      WHERE id = ? AND church_id = ?
+    `).run(
+      title,
+      b.description !== undefined ? String(b.description).trim() : existing.description,
+      b.responsibilities !== undefined ? String(b.responsibilities).trim() : existing.responsibilities,
+      JSON.stringify(enabledTools),
+      JSON.stringify(permissions),
+      now,
+      existing.id,
+      churchId
+    );
+    writeAuditLog(churchId, req.user.id, req.user.fullName, 'LEADERSHIP_POSITION_UPDATED', 'leadership_position', existing.id, existing, {
+      title,
+      enabledTools,
+      permissions,
+    });
+    res.json({ ok: true, id: existing.id, title, enabledTools, permissions });
   });
 
   app.delete('/api/leadership/positions/:id', requireAuth, requireChurchContext, (req: any, res) => {
@@ -512,6 +854,20 @@ export function registerEcosystemRoutes(
       res.status(404).json({ error: 'Position not found in this department.' });
       return;
     }
+
+    // Ceiling check: cannot appoint someone to a position whose perms/tools exceed caller's authority
+    const posPerms = safeJsonParse<string[]>(pos.permissions_json, []);
+    const posTools = safeJsonParse<string[]>(pos.enabled_tools_json, []);
+    const ceiling = getEffectiveDelegatableScope(db, req.user, departmentId);
+    const allowedPermSet = new Set(ceiling.permissions);
+    const allowedToolSet = new Set(ceiling.tools);
+    if (posPerms.some((p) => !allowedPermSet.has(p)) || posTools.some((t) => !allowedToolSet.has(t))) {
+      res.status(403).json({
+        error: 'You cannot appoint a member to a position holding permissions beyond your own authority.',
+      });
+      return;
+    }
+
     const member = db.prepare('SELECT id, full_name FROM members WHERE id = ? AND church_id = ?').get(memberId, churchId) as any;
     if (!member) {
       res.status(404).json({ error: 'Member not found in your church.' });
@@ -543,6 +899,56 @@ export function registerEcosystemRoutes(
       memberName: member.full_name,
     });
     res.status(201).json({ id });
+  });
+
+  app.patch('/api/leadership/appointments/:id', requireAuth, requireChurchContext, (req: any, res) => {
+    const churchId = req.user.churchId;
+    const apt = db
+      .prepare('SELECT * FROM leadership_appointments WHERE id = ? AND church_id = ?')
+      .get(req.params.id, churchId) as any;
+    if (!apt) {
+      res.status(404).json({ error: 'Appointment not found.' });
+      return;
+    }
+    if (!isDeptManagerFor(req.user, apt.department_id)) {
+      res.status(403).json({ error: 'Not authorized to update this appointment.' });
+      return;
+    }
+    const b = req.body || {};
+    const nextPositionId = b.positionId !== undefined ? String(b.positionId).trim() : apt.position_id;
+    const pos = db
+      .prepare('SELECT * FROM leadership_positions WHERE id = ? AND church_id = ? AND department_id = ?')
+      .get(nextPositionId, churchId, apt.department_id) as any;
+    if (!pos) {
+      res.status(404).json({ error: 'Position not found in this department.' });
+      return;
+    }
+    const posPerms = safeJsonParse<string[]>(pos.permissions_json, []);
+    const posTools = safeJsonParse<string[]>(pos.enabled_tools_json, []);
+    const ceiling = getEffectiveDelegatableScope(db, req.user, apt.department_id);
+    if (posPerms.some((p) => !ceiling.permissions.includes(p)) || posTools.some((t) => !ceiling.tools.includes(t))) {
+      res.status(403).json({
+        error: 'You cannot reassign an appointment to a position holding permissions beyond your own authority.',
+      });
+      return;
+    }
+    const nextStatus = ['active', 'revoked'].includes(b.status) ? b.status : apt.status;
+    const startsAt = b.startsAt !== undefined ? String(b.startsAt).trim() : apt.starts_at;
+    const endsAt = b.endsAt !== undefined ? String(b.endsAt).trim() : apt.ends_at;
+    const notes = b.notes !== undefined ? String(b.notes) : apt.notes;
+    const now = new Date().toISOString();
+    db.prepare(`
+      UPDATE leadership_appointments
+      SET position_id = ?, status = ?, starts_at = ?, ends_at = ?, notes = ?, updated_at = ?
+      WHERE id = ? AND church_id = ?
+    `).run(nextPositionId, nextStatus, startsAt, endsAt, notes, now, apt.id, churchId);
+    writeAuditLog(churchId, req.user.id, req.user.fullName, 'LEADERSHIP_APPOINTMENT_UPDATED', 'leadership_appointment', apt.id, apt, {
+      positionId: nextPositionId,
+      status: nextStatus,
+      startsAt,
+      endsAt,
+    });
+    res.json({ ok: true, id: apt.id, status: nextStatus, endsAt });
   });
 
   app.patch('/api/leadership/appointments/:id/revoke', requireAuth, requireChurchContext, (req: any, res) => {
@@ -653,22 +1059,29 @@ export function registerEcosystemRoutes(
     const departmentId = String(b.departmentId || '').trim();
     const eventId = String(b.eventId || '').trim();
     const status = ['present', 'late', 'excused', 'absent'].includes(b.attendanceStatus) ? b.attendanceStatus : 'present';
+    const allowCorrection = Boolean(b.allowCorrection || b.isCorrection);
+    const correctionNote = String(b.correctionNote || '').trim();
 
     if (memberIds.length === 0 || !date) {
       res.status(400).json({ error: 'Select at least one member and a valid service date.' });
       return;
     }
+    if (allowCorrection && !correctionNote) {
+      res.status(400).json({ error: 'A correction reason is required when updating existing attendance entries.' });
+      return;
+    }
 
-    const canRecordChurch = ['CHURCH_ADMIN', 'PASTOR', 'ADMINISTRATOR', 'SECRETARY', 'DEPARTMENT_LEADER'].includes(req.user.role);
-    const canRecordDept = departmentId ? hasDeptPermission(req.user, departmentId, 'dept.attendance.record') : false;
-    if (!canRecordChurch && !canRecordDept) {
-      res.status(403).json({ error: 'You are not authorized to record attendance for this session.' });
+    // Strict server-side authorization: never let DEPARTMENT_LEADER record church-wide or cross-dept attendance
+    const authCheck = authorizeAttendanceAccess(db, req.user, { departmentId, eventId });
+    if (!authCheck.allowed) {
+      res.status(authCheck.status).json({ error: authCheck.error });
       return;
     }
 
     const now = new Date().toISOString();
     const arrivalTime = String(b.arrivalTime || now.slice(11, 16));
     const savedIds: string[] = [];
+    const correctedIds: string[] = [];
     const skippedDuplicates: string[] = [];
 
     db.exec('BEGIN TRANSACTION');
@@ -676,15 +1089,41 @@ export function registerEcosystemRoutes(
       for (const memberId of memberIds) {
         const member = db.prepare('SELECT id, full_name, membership_number FROM members WHERE id = ? AND church_id = ?').get(memberId, churchId) as any;
         if (!member) continue;
+        const memberAuth = authorizeAttendanceAccess(db, req.user, {
+          departmentId,
+          eventId,
+          memberId: member.id,
+          requireBranchMatch: true,
+        });
+        if (!memberAuth.allowed) {
+          db.exec('ROLLBACK');
+          res.status(memberAuth.status).json({ error: memberAuth.error });
+          return;
+        }
         const dup = db
           .prepare(`
-            SELECT id FROM attendance_records
+            SELECT * FROM attendance_records
             WHERE church_id = ? AND member_id = ? AND date = ? AND service_type = ? AND department_id = ? AND event_id = ?
               AND COALESCE(attendance_status, 'present') != 'reversed'
+            ORDER BY version DESC, updated_at DESC LIMIT 1
           `)
           .get(churchId, memberId, date, serviceType, departmentId, eventId) as any;
         if (dup) {
-          skippedDuplicates.push(member.full_name);
+          if (allowCorrection) {
+            db.prepare(`
+              UPDATE attendance_records
+              SET attendance_status = ?, arrival_time = ?, is_correction = 1, correction_note = ?,
+                  corrected_by = ?, corrected_at = ?, version = version + 1, updated_at = ?
+              WHERE id = ? AND church_id = ?
+            `).run(status, arrivalTime, correctionNote, req.user.fullName, now, now, dup.id, churchId);
+            writeAuditLog(churchId, req.user.id, req.user.fullName, 'ATTENDANCE_BATCH_CORRECTED', 'attendance', dup.id, dup, {
+              attendanceStatus: status,
+              correctionNote,
+            });
+            correctedIds.push(dup.id);
+          } else {
+            skippedDuplicates.push(member.full_name);
+          }
           continue;
         }
         const id = generateId('att');
@@ -692,8 +1131,8 @@ export function registerEcosystemRoutes(
           INSERT INTO attendance_records (
             id, church_id, member_id, member_name, membership_number, date, service_type,
             department_id, event_id, arrival_time, method, recorded_by,
-            attendance_status, is_correction, correction_note, version, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Manual', ?, ?, 0, '', 1, ?, ?)
+            attendance_status, is_correction, correction_note, corrected_by, corrected_at, version, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Manual', ?, ?, 0, '', '', '', 1, ?, ?)
         `).run(id, churchId, member.id, member.full_name, member.membership_number, date, serviceType, departmentId, eventId, arrivalTime, req.user.fullName, status, now, now);
         savedIds.push(id);
       }
@@ -704,11 +1143,20 @@ export function registerEcosystemRoutes(
     }
 
     writeAuditLog(churchId, req.user.id, req.user.fullName, 'ATTENDANCE_BATCH_CONFIRMED', 'attendance', `${date}:${serviceType}`, null, {
+      departmentId,
+      eventId,
       count: savedIds.length,
+      correctedCount: correctedIds.length,
       skippedDuplicates: skippedDuplicates.length,
       status,
     });
-    res.status(201).json({ savedCount: savedIds.length, savedIds, skippedDuplicates });
+    res.status(201).json({
+      savedCount: savedIds.length,
+      correctedCount: correctedIds.length,
+      savedIds,
+      correctedIds,
+      skippedDuplicates,
+    });
   });
 
   app.patch('/api/attendance/:id/correct', requireAuth, requireChurchContext, (req: any, res) => {
@@ -718,12 +1166,14 @@ export function registerEcosystemRoutes(
       res.status(404).json({ error: 'Attendance record not found in your church.' });
       return;
     }
-    const allowed =
-      isAdminOrPastor(req.user.role) ||
-      req.user.role === 'SECRETARY' ||
-      (existing.department_id && hasDeptPermission(req.user, existing.department_id, 'dept.attendance.record'));
-    if (!allowed) {
-      res.status(403).json({ error: 'Not authorized to correct this attendance entry.' });
+    const authCheck = authorizeAttendanceAccess(db, req.user, {
+      departmentId: existing.department_id || '',
+      eventId: existing.event_id || '',
+      memberId: existing.member_id,
+      requireBranchMatch: true,
+    });
+    if (!authCheck.allowed) {
+      res.status(authCheck.status).json({ error: 'Not authorized to correct this attendance entry.' });
       return;
     }
     const nextStatus = ['present', 'late', 'excused', 'absent', 'reversed'].includes(req.body?.attendanceStatus)
@@ -734,28 +1184,52 @@ export function registerEcosystemRoutes(
       res.status(400).json({ error: 'Valid status and correction reason are required.' });
       return;
     }
+    if (req.body?.baseVersion !== undefined && existing.version > Number(req.body.baseVersion)) {
+      res.status(409).json({
+        error: `Server attendance record v${existing.version} is newer than your edit. Please refresh and review.`,
+        serverVersion: existing.version,
+      });
+      return;
+    }
     const now = new Date().toISOString();
+    const nextVersion = Number(existing.version || 1) + 1;
     db.prepare(`
       UPDATE attendance_records
-      SET attendance_status = ?, is_correction = 1, correction_note = ?, corrected_by = ?, corrected_at = ?, version = version + 1, updated_at = ?
+      SET attendance_status = ?, is_correction = 1, correction_note = ?, corrected_by = ?, corrected_at = ?, version = ?, updated_at = ?
       WHERE id = ? AND church_id = ?
-    `).run(nextStatus, note, req.user.fullName, now, now, req.params.id, churchId);
+    `).run(nextStatus, note, req.user.fullName, now, nextVersion, now, req.params.id, churchId);
     writeAuditLog(churchId, req.user.id, req.user.fullName, 'ATTENDANCE_CORRECTED', 'attendance', req.params.id, existing, {
       attendanceStatus: nextStatus,
       correctionNote: note,
+      version: nextVersion,
     });
-    res.json({ ok: true, attendanceStatus: nextStatus, correctedBy: req.user.fullName, correctedAt: now });
+    res.json({
+      ok: true,
+      attendanceStatus: nextStatus,
+      correctedBy: req.user.fullName,
+      correctedAt: now,
+      version: nextVersion,
+    });
   });
 
   app.get('/api/attendance/analytics', requireAuth, requireChurchContext, (req: any, res) => {
     const churchId = req.user.churchId;
     const deptFilter = typeof req.query.departmentId === 'string' ? req.query.departmentId.trim() : '';
+
+    const authCheck = authorizeAttendanceAccess(db, req.user, { departmentId: deptFilter });
+    if (!authCheck.allowed) {
+      res.status(authCheck.status).json({ error: authCheck.error });
+      return;
+    }
+
     const rows = (
       deptFilter
         ? db.prepare("SELECT date, service_type, department_id, attendance_status FROM attendance_records WHERE church_id = ? AND department_id = ? AND COALESCE(attendance_status,'present') != 'reversed'").all(churchId, deptFilter)
         : db.prepare("SELECT date, service_type, department_id, attendance_status FROM attendance_records WHERE church_id = ? AND COALESCE(attendance_status,'present') != 'reversed'").all(churchId)
     ) as any[];
-    const totalActiveMembers = (db.prepare("SELECT COUNT(*) as c FROM members WHERE church_id = ? AND membership_status = 'Active'").get(churchId) as any)?.c || 1;
+    const totalActiveMembers = deptFilter
+      ? (db.prepare("SELECT COUNT(DISTINCT dm.member_id) as c FROM department_memberships dm WHERE dm.church_id = ? AND dm.department_id = ? AND dm.status = 'active'").get(churchId, deptFilter) as any)?.c || 1
+      : (db.prepare("SELECT COUNT(*) as c FROM members WHERE church_id = ? AND membership_status = 'Active'").get(churchId) as any)?.c || 1;
     const byDate = new Map<string, number>();
     const byService = new Map<string, number>();
     const byStatus = { present: 0, late: 0, excused: 0, absent: 0 };
@@ -823,7 +1297,12 @@ export function registerEcosystemRoutes(
   app.get('/api/operations/overview', requireAuth, requireChurchContext, (req: any, res) => {
     const churchId = req.user.churchId;
     const isLeadership = isAdminOrPastor(req.user.role);
-    const isFinance = isLeadership || req.user.role === 'FINANCE_OFFICER' || req.user.role === 'DEPARTMENT_TREASURER';
+    const isGlobalFinance = isLeadership || req.user.role === 'FINANCE_OFFICER';
+    const financeDeptIds = new Set<string>([
+      ...getAuthorizedDepartmentIds(db, req.user, 'dept.finance.view'),
+      ...getAuthorizedDepartmentIds(db, req.user, 'dept.budgets.manage'),
+    ]);
+    const appointedDeptIds = new Set<string>(getAuthorizedDepartmentIds(db, req.user));
 
     const branches = (db.prepare('SELECT * FROM branches WHERE church_id = ? ORDER BY name ASC').all(churchId) as any[]).map((b) => ({
       id: b.id, churchId: b.church_id, name: b.name, code: b.code, location: b.location || '',
@@ -838,9 +1317,9 @@ export function registerEcosystemRoutes(
       ORDER BY t.due_date ASC, t.created_at DESC
     `).all(churchId) as any[];
     const tasks = (isLeadership ? allTasks : allTasks.filter((t) =>
-      !t.assigned_member_id ||
-      t.assigned_member_id === req.user.memberId ||
-      t.department_id === req.user.assignedDepartmentId
+      (!t.department_id && !t.assigned_member_id) ||
+      (req.user.memberId && t.assigned_member_id === req.user.memberId) ||
+      (t.department_id && appointedDeptIds.has(t.department_id))
     )).map((t) => ({
       id: t.id, churchId: t.church_id, departmentId: t.department_id || '', departmentName: t.department_name || '',
       assignedMemberId: t.assigned_member_id || '', assignedMemberName: t.assigned_member_name || '',
@@ -870,14 +1349,17 @@ export function registerEcosystemRoutes(
       followUpStatus: v.follow_up_status, notes: v.notes || '', createdAt: v.created_at, updatedAt: v.updated_at,
     }));
 
-    const budgets = isFinance
-      ? (db.prepare('SELECT * FROM department_budgets WHERE church_id = ? ORDER BY fiscal_period DESC, category ASC').all(churchId) as any[]).map((b) => ({
-          id: b.id, churchId: b.church_id, departmentId: b.department_id || '', departmentName: b.department_name || 'General Church',
-          fiscalPeriod: b.fiscal_period, category: b.category, allocatedAmount: Number(b.allocated_amount || 0),
-          spentAmount: Number(b.spent_amount || 0), currency: b.currency || 'GHS', status: b.status,
-          notes: b.notes || '', createdBy: b.created_by || '', createdAt: b.created_at, updatedAt: b.updated_at,
-        }))
+    const allBudgets = (isGlobalFinance || financeDeptIds.size > 0)
+      ? (db.prepare('SELECT * FROM department_budgets WHERE church_id = ? ORDER BY fiscal_period DESC, category ASC').all(churchId) as any[])
       : [];
+    const budgets = allBudgets
+      .filter((b) => isGlobalFinance || (b.department_id && financeDeptIds.has(b.department_id)))
+      .map((b) => ({
+        id: b.id, churchId: b.church_id, departmentId: b.department_id || '', departmentName: b.department_name || 'General Church',
+        fiscalPeriod: b.fiscal_period, category: b.category, allocatedAmount: Number(b.allocated_amount || 0),
+        spentAmount: Number(b.spent_amount || 0), currency: b.currency || 'GHS', status: b.status,
+        notes: b.notes || '', createdBy: b.created_by || '', createdAt: b.created_at, updatedAt: b.updated_at,
+      }));
 
     const assets = (db.prepare('SELECT * FROM church_assets WHERE church_id = ? ORDER BY name ASC').all(churchId) as any[]).map((a) => ({
       id: a.id, churchId: a.church_id, name: a.name, assetTag: a.asset_tag || '', category: a.category,
@@ -927,9 +1409,14 @@ export function registerEcosystemRoutes(
       res.status(400).json({ error: 'Task title is required.' });
       return;
     }
-    const allowed = isAdminOrPastor(req.user.role) || ['SECRETARY', 'DEPARTMENT_LEADER', 'DEPARTMENT_ORGANIZER', 'DEPARTMENT_ASSISTANT'].includes(req.user.role);
+    const deptId = String(b.departmentId || '').trim();
+    const allowed =
+      isAdminOrPastor(req.user.role) ||
+      req.user.role === 'SECRETARY' ||
+      (deptId && hasDeptPermission(req.user, deptId, 'dept.tasks.manage')) ||
+      (!deptId && ['DEPARTMENT_LEADER', 'DEPARTMENT_ORGANIZER', 'DEPARTMENT_ASSISTANT'].includes(req.user.role));
     if (!allowed) {
-      res.status(403).json({ error: 'Not authorized to assign tasks.' });
+      res.status(403).json({ error: 'Not authorized to assign tasks for this department.' });
       return;
     }
     const id = generateId('tsk');
@@ -1037,11 +1524,14 @@ export function registerEcosystemRoutes(
   });
 
   app.post('/api/operations/budgets', requireAuth, requireChurchContext, (req: any, res) => {
-    if (!isAdminOrPastor(req.user.role) && !['FINANCE_OFFICER', 'DEPARTMENT_TREASURER'].includes(req.user.role)) {
-      res.status(403).json({ error: 'Not authorized to manage budgets.' });
+    const b = req.body || {};
+    const deptId = String(b.departmentId || '').trim();
+    const isGlobalFinance = isAdminOrPastor(req.user.role) || req.user.role === 'FINANCE_OFFICER';
+    const isDeptBudgetAllowed = deptId ? hasDeptPermission(req.user, deptId, 'dept.budgets.manage') : false;
+    if (!isGlobalFinance && !isDeptBudgetAllowed) {
+      res.status(403).json({ error: 'Not authorized to manage budgets for this department.' });
       return;
     }
-    const b = req.body || {};
     if (!b.category?.trim() || !b.fiscalPeriod?.trim()) {
       res.status(400).json({ error: 'Budget category and fiscal period are required.' });
       return;
@@ -1049,14 +1539,18 @@ export function registerEcosystemRoutes(
     const id = generateId('bdg');
     const now = new Date().toISOString();
     let deptName = 'General Church';
-    if (b.departmentId) {
-      const d = db.prepare('SELECT name FROM departments WHERE id = ? AND church_id = ?').get(b.departmentId, req.user.churchId) as any;
-      if (d) deptName = d.name;
+    if (deptId) {
+      const d = db.prepare('SELECT name FROM departments WHERE id = ? AND church_id = ?').get(deptId, req.user.churchId) as any;
+      if (!d) {
+        res.status(404).json({ error: 'Department not found in your church.' });
+        return;
+      }
+      deptName = d.name;
     }
     db.prepare(`
       INSERT INTO department_budgets (id, church_id, department_id, department_name, fiscal_period, category, allocated_amount, spent_amount, currency, status, notes, created_by, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'approved', ?, ?, ?, ?)
-    `).run(id, req.user.churchId, String(b.departmentId || ''), deptName, b.fiscalPeriod.trim(), b.category.trim(), Math.max(0, Number(b.allocatedAmount || 0)), Math.max(0, Number(b.spentAmount || 0)), String(b.currency || 'GHS'), String(b.notes || ''), req.user.fullName, now, now);
+    `).run(id, req.user.churchId, deptId, deptName, b.fiscalPeriod.trim(), b.category.trim(), Math.max(0, Number(b.allocatedAmount || 0)), Math.max(0, Number(b.spentAmount || 0)), String(b.currency || 'GHS'), String(b.notes || ''), req.user.fullName, now, now);
     writeAuditLog(req.user.churchId, req.user.id, req.user.fullName, 'BUDGET_CREATED', 'budget', id);
     res.status(201).json({ id });
   });

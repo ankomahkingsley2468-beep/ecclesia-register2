@@ -8,7 +8,9 @@ import { BackupValidationError, exportChurchBackup, restoreChurchBackup } from '
 import { processSyncPushBatch } from './syncService';
 import { isAnnouncementForRecipient } from '../src/utils/churchLogic';
 import {
+  authorizeAttendanceAccess,
   computeUserAccessProfile,
+  getAuthorizedDepartmentIds,
   isDirectDownloadAssetUrl,
   normalizePhoneDigits,
   registerEcosystemRoutes,
@@ -673,30 +675,123 @@ export function createApp(options: CreateAppOptions) {
     });
   });
 
-  app.get('/api/public/releases', (_req, res) => {
+  const releaseCache: { fetchedAt: number; repo: string; releases: any[] } = {
+    fetchedAt: 0,
+    repo: '',
+    releases: [],
+  };
+
+  async function fetchLiveGitHubReleases(cleanRepo: string): Promise<any[]> {
+    const nowMs = Date.now();
+    if (releaseCache.repo === cleanRepo && nowMs - releaseCache.fetchedAt < 5 * 60 * 1000 && releaseCache.releases.length > 0) {
+      return releaseCache.releases;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4000);
+    try {
+      const ghRes = await fetch(`https://api.github.com/repos/${cleanRepo}/releases?per_page=15`, {
+        headers: {
+          Accept: 'application/vnd.github+json',
+          'User-Agent': 'Ecclesia-Register-Server',
+        },
+        signal: controller.signal,
+      });
+      if (!ghRes.ok) return releaseCache.repo === cleanRepo ? releaseCache.releases : [];
+      const ghReleases = (await ghRes.json()) as any[];
+      if (!Array.isArray(ghReleases)) return [];
+
+      const parsed: any[] = [];
+      for (const rel of ghReleases) {
+        if (rel?.draft) continue;
+        const assets = Array.isArray(rel.assets) ? rel.assets : [];
+        for (const asset of assets) {
+          const name = String(asset?.name || '');
+          const nameLower = name.toLowerCase();
+          const url = String(asset?.browser_download_url || '');
+          const platform: 'android' | 'windows' | null = nameLower.endsWith('.apk')
+            ? 'android'
+            : nameLower.endsWith('.exe')
+            ? 'windows'
+            : null;
+          if (!platform || !isDirectDownloadAssetUrl(url, platform)) continue;
+          const published = String(rel.published_at || rel.created_at || new Date().toISOString());
+          parsed.push({
+            id: `gh_${rel.id}_${asset.id}`,
+            platform,
+            version: String(rel.tag_name || rel.name || 'release'),
+            minSupportedVersion: '',
+            releaseDate: published.slice(0, 10),
+            releaseNotes: String(rel.body || rel.name || '').trim() || `Verified ${platform} release asset from GitHub Releases.`,
+            downloadUrl: url,
+            fileName: name,
+            sizeBytes: Number(asset.size || 0),
+            releaseTag: String(rel.tag_name || ''),
+            sha256: '',
+            isVerified: true,
+            hasDirectAsset: true,
+            createdAt: published,
+          });
+        }
+      }
+      parsed.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+      releaseCache.fetchedAt = nowMs;
+      releaseCache.repo = cleanRepo;
+      releaseCache.releases = parsed;
+      return parsed;
+    } catch {
+      return releaseCache.repo === cleanRepo ? releaseCache.releases : [];
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  app.get('/api/public/releases', async (_req, res) => {
     const rows = db.prepare('SELECT * FROM app_releases ORDER BY created_at DESC').all() as any[];
     const repo = (process.env.GITHUB_RELEASE_REPO || 'ankomahkingsley2468-beep/ecclesia-register2').trim();
-    const githubReleasesUrl = repo ? `https://github.com/${repo.replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '')}/releases` : '';
+    const cleanRepo = repo.replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '');
+    const githubReleasesUrl = cleanRepo ? `https://github.com/${cleanRepo}/releases` : '';
+
+    const dbReleases = rows.map((r) => {
+      const platform: 'android' | 'windows' = r.platform === 'windows' ? 'windows' : 'android';
+      const hasDirectAsset = isDirectDownloadAssetUrl(r.download_url, platform);
+      return {
+        id: r.id,
+        platform,
+        version: r.version,
+        minSupportedVersion: r.min_supported_version,
+        releaseDate: r.release_date,
+        releaseNotes: r.release_notes,
+        downloadUrl: r.download_url,
+        fileName: r.file_name,
+        sizeBytes: 0,
+        releaseTag: '',
+        sha256: r.sha256,
+        isVerified: Boolean(r.is_verified),
+        hasDirectAsset,
+        createdAt: r.created_at,
+      };
+    });
+
+    const liveReleases = cleanRepo ? await fetchLiveGitHubReleases(cleanRepo) : [];
+    const liveAndroid = liveReleases.filter((r) => r.platform === 'android');
+    const liveWindows = liveReleases.filter((r) => r.platform === 'windows');
+
+    // Always prefer verified live GitHub release assets; fall back honestly to DB records
+    const merged: any[] = [];
+    if (liveAndroid.length > 0) {
+      merged.push(...liveAndroid);
+    } else {
+      merged.push(...dbReleases.filter((r) => r.platform === 'android'));
+    }
+    if (liveWindows.length > 0) {
+      merged.push(...liveWindows);
+    } else {
+      merged.push(...dbReleases.filter((r) => r.platform === 'windows'));
+    }
+
     res.json({
       githubReleasesUrl,
-      releases: rows.map((r) => {
-        const platform: 'android' | 'windows' = r.platform === 'windows' ? 'windows' : 'android';
-        const hasDirectAsset = isDirectDownloadAssetUrl(r.download_url, platform);
-        return {
-          id: r.id,
-          platform,
-          version: r.version,
-          minSupportedVersion: r.min_supported_version,
-          releaseDate: r.release_date,
-          releaseNotes: r.release_notes,
-          downloadUrl: r.download_url,
-          fileName: r.file_name,
-          sha256: r.sha256,
-          isVerified: Boolean(r.is_verified),
-          hasDirectAsset,
-          createdAt: r.created_at,
-        };
-      }),
+      releases: merged,
     });
   });
 
@@ -778,6 +873,8 @@ export function createApp(options: CreateAppOptions) {
     const church = mapChurchRow(db.prepare('SELECT * FROM churches WHERE id = ?').get(churchId));
     const isMember = user.role === 'MEMBER';
     const isDeptLeader = user.role === 'DEPARTMENT_LEADER';
+    const appointedDeptIds = new Set(getAuthorizedDepartmentIds(db, user));
+    const appointedAttendanceDeptIds = new Set(getAuthorizedDepartmentIds(db, user, 'dept.attendance.record'));
     const canViewFinance =
       user.role === 'CHURCH_ADMIN' ||
       user.role === 'FINANCE_OFFICER' ||
@@ -785,10 +882,14 @@ export function createApp(options: CreateAppOptions) {
 
     const rawMembers = db.prepare('SELECT * FROM members WHERE church_id = ? ORDER BY full_name ASC').all(churchId) as any[];
     const members = isMember
-      ? rawMembers.map((m) => (m.id === user.memberId ? mapMemberRow(m, false) : mapMemberRow(m, true)))
+      ? rawMembers.map((m) =>
+          m.id === user.memberId || (m.department_id && appointedDeptIds.has(m.department_id))
+            ? mapMemberRow(m, false)
+            : mapMemberRow(m, true)
+        )
       : isDeptLeader
       ? rawMembers
-          .filter((m) => m.department_id === user.assignedDepartmentId || m.id === user.memberId)
+          .filter((m) => m.department_id === user.assignedDepartmentId || m.id === user.memberId || appointedDeptIds.has(m.department_id))
           .map((m) => mapMemberRow(m, false))
       : rawMembers.map((m) => mapMemberRow(m, false));
 
@@ -812,9 +913,18 @@ export function createApp(options: CreateAppOptions) {
       syncStatus: 'synced' as const,
     }));
 
+    const allAttendanceRows = db
+      .prepare('SELECT * FROM attendance_records WHERE church_id = ? ORDER BY date DESC, arrival_time DESC')
+      .all(churchId) as any[];
     const attendance = isMember
-      ? (db.prepare('SELECT * FROM attendance_records WHERE church_id = ? AND member_id = ? ORDER BY date DESC').all(churchId, user.memberId || '') as any[])
-      : (db.prepare('SELECT * FROM attendance_records WHERE church_id = ? ORDER BY date DESC, arrival_time DESC').all(churchId) as any[]);
+      ? allAttendanceRows.filter(
+          (a) => a.member_id === user.memberId || (a.department_id && appointedAttendanceDeptIds.has(a.department_id))
+        )
+      : isDeptLeader
+      ? allAttendanceRows.filter(
+          (a) => a.member_id === user.memberId || (a.department_id && appointedAttendanceDeptIds.has(a.department_id))
+        )
+      : allAttendanceRows;
 
     const categories = canViewFinance || user.role === 'CHURCH_ADMIN' || user.role === 'FINANCE_OFFICER'
       ? (db.prepare('SELECT * FROM financial_categories WHERE church_id = ? ORDER BY kind ASC, name ASC').all(churchId) as any[]).map((c) => ({
@@ -971,9 +1081,10 @@ export function createApp(options: CreateAppOptions) {
         }))
       : [];
 
-    const departmentActivities = !isMember
+    const canReadActivities = !isMember || appointedDeptIds.size > 0;
+    const departmentActivities = canReadActivities
       ? (db.prepare('SELECT * FROM department_activities WHERE church_id = ? ORDER BY date DESC').all(churchId) as any[])
-          .filter((a) => !isDeptLeader || a.department_id === user.assignedDepartmentId)
+          .filter((a) => (!isDeptLeader && !isMember) || appointedDeptIds.has(a.department_id) || a.department_id === user.assignedDepartmentId)
           .map((a) => ({
             id: a.id, churchId: a.church_id, departmentId: a.department_id, title: a.title,
             activityType: a.activity_type, date: a.date, notes: a.notes, privacyLevel: a.privacy_level,
@@ -982,9 +1093,11 @@ export function createApp(options: CreateAppOptions) {
           }))
       : [];
 
-    const departmentReports = !isMember
+    const reportDeptIds = new Set(getAuthorizedDepartmentIds(db, user, 'dept.reports.draft'));
+    const canReadReports = !isMember || reportDeptIds.size > 0;
+    const departmentReports = canReadReports
       ? (db.prepare('SELECT * FROM department_reports WHERE church_id = ? ORDER BY created_at DESC').all(churchId) as any[])
-          .filter((r) => !isDeptLeader || r.department_id === user.assignedDepartmentId)
+          .filter((r) => (!isDeptLeader && !isMember) || reportDeptIds.has(r.department_id) || r.department_id === user.assignedDepartmentId)
           .map((r) => ({
             id: r.id, churchId: r.church_id, departmentId: r.department_id, departmentName: r.department_name,
             submittedByUserId: r.submitted_by_user_id, submittedByName: r.submitted_by_name,
@@ -1039,8 +1152,13 @@ export function createApp(options: CreateAppOptions) {
         id: a.id, churchId: a.church_id, memberId: a.member_id, memberName: a.member_name,
         membershipNumber: a.membership_number, date: a.date, serviceType: a.service_type,
         departmentId: a.department_id || '', eventId: a.event_id || '', arrivalTime: a.arrival_time,
-        method: a.method, recordedBy: a.recorded_by, isCorrection: Boolean(a.is_correction),
-        correctionNote: a.correction_note || '', version: a.version, createdAt: a.created_at, updatedAt: a.updated_at, syncStatus: 'synced' as const,
+        method: a.method, recordedBy: a.recorded_by,
+        attendanceStatus: a.attendance_status || 'present',
+        isCorrection: Boolean(a.is_correction),
+        correctionNote: a.correction_note || '',
+        correctedBy: a.corrected_by || '',
+        correctedAt: a.corrected_at || '',
+        version: a.version, createdAt: a.created_at, updatedAt: a.updated_at, syncStatus: 'synced' as const,
       })),
       categories,
       transactions,
@@ -1423,66 +1541,136 @@ export function createApp(options: CreateAppOptions) {
   });
 
   // ── ATTENDANCE ──────────────────────────────────────────────────────────────
-  app.post('/api/attendance', requireAuth, requireChurchContext, requireRoles('CHURCH_ADMIN', 'PASTOR', 'SECRETARY', 'DEPARTMENT_LEADER'), (req: AuthedRequest, res) => {
+  app.post('/api/attendance', requireAuth, requireChurchContext, (req: AuthedRequest, res) => {
     const churchId = req.user!.churchId!;
     const b = req.body || {};
     if (!b.memberId || !b.date || !b.serviceType) {
       res.status(400).json({ error: 'Member, date, and service type are required.' });
       return;
     }
-    if (b.id && !ensureIdAvailable('attendance_records', b.id)) {
-      res.status(409).json({ error: 'Attendance identifier already exists.' });
-      return;
-    }
+    const departmentId = String(b.departmentId || '').trim();
+    const eventId = String(b.eventId || '').trim();
     const member = db.prepare('SELECT * FROM members WHERE id = ? AND church_id = ?').get(b.memberId, churchId) as any;
     if (!member) {
       res.status(404).json({ error: 'Member does not belong to your church.' });
       return;
     }
-    if (b.departmentId) {
-      const dept = db.prepare('SELECT id FROM departments WHERE id = ? AND church_id = ?').get(b.departmentId, churchId);
-      if (!dept) {
-        res.status(403).json({ error: 'Department does not belong to your church.' });
-        return;
-      }
+
+    // Strict server-side authorization: department leaders & appointed members only within their own authorized department
+    const authCheck = authorizeAttendanceAccess(db, req.user!, {
+      departmentId,
+      eventId,
+      memberId: member.id,
+      requireBranchMatch: true,
+    });
+    if (!authCheck.allowed) {
+      res.status(authCheck.status).json({ error: authCheck.error });
+      return;
     }
-    if (b.eventId) {
-      const evt = db.prepare('SELECT id FROM events WHERE id = ? AND church_id = ?').get(b.eventId, churchId);
-      if (!evt) {
-        res.status(403).json({ error: 'Event does not belong to your church.' });
-        return;
-      }
-    }
-    if (!b.isCorrection) {
-      const dup = db.prepare(`
-        SELECT id FROM attendance_records
-        WHERE church_id = ? AND member_id = ? AND date = ? AND service_type = ? AND department_id = ? AND event_id = ?
-      `).get(churchId, b.memberId, b.date, b.serviceType, b.departmentId || '', b.eventId || '') as any;
-      if (dup) {
-        res.status(409).json({ error: `${member.full_name} is already marked present for ${b.serviceType} on ${b.date}.` });
-        return;
-      }
-    }
-    const id = b.id || generateId('att');
+
+    const validStatuses = ['present', 'late', 'excused', 'absent', 'reversed'];
+    const attendanceStatus = validStatuses.includes(b.attendanceStatus) ? b.attendanceStatus : 'present';
+    const isCorrection = Boolean(b.isCorrection);
+    const correctionNote = String(b.correctionNote || '').trim();
     const now = new Date().toISOString();
-    const arrivalTime = b.arrivalTime || now.slice(11, 16);
+    const arrivalTime = String(b.arrivalTime || now.slice(11, 16));
+
+    const existing = b.id
+      ? (db.prepare('SELECT * FROM attendance_records WHERE id = ? AND church_id = ?').get(b.id, churchId) as any)
+      : (db.prepare(`
+          SELECT * FROM attendance_records
+          WHERE church_id = ? AND member_id = ? AND date = ? AND service_type = ? AND department_id = ? AND event_id = ?
+            AND COALESCE(attendance_status, 'present') != 'reversed'
+          ORDER BY version DESC, updated_at DESC LIMIT 1
+        `).get(churchId, b.memberId, b.date, b.serviceType, departmentId, eventId) as any);
+
+    if (isCorrection) {
+      if (!correctionNote) {
+        res.status(400).json({ error: 'A correction reason is required.' });
+        return;
+      }
+      if (existing) {
+        if (b.baseVersion !== undefined && existing.version > Number(b.baseVersion)) {
+          res.status(409).json({
+            error: `Server attendance record v${existing.version} is newer than your edit. Please refresh and review.`,
+            serverVersion: existing.version,
+          });
+          return;
+        }
+        const nextVersion = Number(existing.version || 1) + 1;
+        db.prepare(`
+          UPDATE attendance_records
+          SET attendance_status = ?, arrival_time = ?, is_correction = 1, correction_note = ?,
+              corrected_by = ?, corrected_at = ?, version = ?, updated_at = ?
+          WHERE id = ? AND church_id = ?
+        `).run(attendanceStatus, arrivalTime, correctionNote, req.user!.fullName, now, nextVersion, now, existing.id, churchId);
+        writeAuditLog(churchId, req.user!.id, req.user!.fullName, 'ATTENDANCE_CORRECTED', 'attendance', existing.id, existing, {
+          attendanceStatus,
+          correctionNote,
+          version: nextVersion,
+        });
+        res.status(200).json({
+          record: {
+            id: existing.id,
+            churchId,
+            memberId: member.id,
+            memberName: member.full_name,
+            membershipNumber: member.membership_number,
+            date: existing.date,
+            serviceType: existing.service_type,
+            departmentId: existing.department_id || '',
+            eventId: existing.event_id || '',
+            arrivalTime,
+            method: existing.method,
+            recordedBy: existing.recorded_by,
+            attendanceStatus,
+            isCorrection: true,
+            correctionNote,
+            correctedBy: req.user!.fullName,
+            correctedAt: now,
+            version: nextVersion,
+            createdAt: existing.created_at,
+            updatedAt: now,
+            syncStatus: 'synced',
+          },
+        });
+        return;
+      }
+    } else if (b.id && !ensureIdAvailable('attendance_records', b.id)) {
+      res.status(409).json({ error: 'Attendance identifier already exists.' });
+      return;
+    } else if (existing) {
+      res.status(409).json({ error: `${member.full_name} is already marked for ${b.serviceType} on ${b.date}.` });
+      return;
+    }
+
+    const id = b.id || generateId('att');
+    const correctedBy = isCorrection ? req.user!.fullName : '';
+    const correctedAt = isCorrection ? now : '';
     db.prepare(`
       INSERT INTO attendance_records (
         id, church_id, member_id, member_name, membership_number, date, service_type,
-        department_id, event_id, arrival_time, method, recorded_by, is_correction, correction_note,
-        version, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+        department_id, event_id, arrival_time, method, recorded_by, attendance_status,
+        is_correction, correction_note, corrected_by, corrected_at, version, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
     `).run(
       id, churchId, member.id, member.full_name, member.membership_number, b.date, b.serviceType,
-      b.departmentId || '', b.eventId || '', arrivalTime, b.method || 'Manual', req.user!.fullName,
-      b.isCorrection ? 1 : 0, b.correctionNote || '', now, now
+      departmentId, eventId, arrivalTime, b.method || 'Manual', req.user!.fullName, attendanceStatus,
+      isCorrection ? 1 : 0, correctionNote, correctedBy, correctedAt, now, now
     );
+    if (isCorrection) {
+      writeAuditLog(churchId, req.user!.id, req.user!.fullName, 'ATTENDANCE_CORRECTED', 'attendance', id, null, {
+        attendanceStatus,
+        correctionNote,
+      });
+    }
     res.status(201).json({
       record: {
         id, churchId, memberId: member.id, memberName: member.full_name, membershipNumber: member.membership_number,
-        date: b.date, serviceType: b.serviceType, departmentId: b.departmentId || '', eventId: b.eventId || '',
+        date: b.date, serviceType: b.serviceType, departmentId, eventId,
         arrivalTime, method: b.method || 'Manual', recordedBy: req.user!.fullName,
-        isCorrection: Boolean(b.isCorrection), correctionNote: b.correctionNote || '',
+        attendanceStatus,
+        isCorrection, correctionNote, correctedBy, correctedAt,
         version: 1, createdAt: now, updatedAt: now, syncStatus: 'synced',
       },
     });

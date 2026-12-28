@@ -73,7 +73,8 @@ export const PublicDownloadView: React.FC<PublicDownloadViewProps> = ({ onBack }
                   <div>
                     <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">Android Application (APK)</h2>
                     <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                      Version {androidLatest?.version || '1.0.0'} · {androidLatest?.fileName || 'ChurchManagement.apk'}
+                      {androidLatest?.releaseTag || `Version ${androidLatest?.version || '1.0.0'}`} · {androidLatest?.fileName || 'Ecclesia-Register-release.apk'}
+                      {androidLatest?.sizeBytes ? ` · ${(androidLatest.sizeBytes / (1024 * 1024)).toFixed(1)} MB` : ''}
                     </p>
                   </div>
                 </div>
@@ -81,20 +82,27 @@ export const PublicDownloadView: React.FC<PublicDownloadViewProps> = ({ onBack }
                   {androidLatest?.releaseNotes || 'Offline-first Android companion for members, attendance check-in, and ministry updates.'}
                 </p>
 
-                {!androidHasDirect && (
+                {androidHasDirect ? (
+                  <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-900 dark:text-emerald-200 flex items-start gap-2">
+                    <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400" />
+                    <span>
+                      Verified direct APK asset ready ({androidLatest?.releaseDate || 'published'}). Downloads straight from GitHub Releases.
+                    </span>
+                  </div>
+                ) : (
                   <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
                     <Info className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
                     <span>
-                      Direct signed APK binary is not attached to this preview manifest yet. Open the official releases page to download once published, or inspect the release manifest.
+                      Direct signed APK binary is not published yet. Check the official releases page once a release workflow finishes.
                     </span>
                   </div>
                 )}
 
                 <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-400 space-y-1">
                   <div className="font-semibold text-slate-800 dark:text-slate-200">Installation Instructions</div>
-                  <p>1. Publish a GitHub Release tag (e.g. v1.0.0) to trigger <code className="font-mono">android-release.yml</code>.</p>
-                  <p>2. Download the signed <code className="font-mono">.apk</code> attached to the release.</p>
-                  <p>3. Install on Android and scan your Church Invitation QR or sign in.</p>
+                  <p>1. Download the signed <code className="font-mono">.apk</code> directly below.</p>
+                  <p>2. Allow installation from this source when Android prompts you.</p>
+                  <p>3. Open Ecclesia Register and enter your Church Code or scan your Invitation QR.</p>
                 </div>
               </div>
 
@@ -106,7 +114,7 @@ export const PublicDownloadView: React.FC<PublicDownloadViewProps> = ({ onBack }
                     className="inline-flex items-center justify-center gap-2 w-full px-4 py-2.5 rounded-lg bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-bold hover:opacity-90"
                   >
                     <Download className="w-4 h-4" />
-                    Download for Android (v{androidLatest!.version})
+                    Download Android APK ({androidLatest!.fileName})
                   </a>
                 ) : (
                   <a
@@ -116,7 +124,7 @@ export const PublicDownloadView: React.FC<PublicDownloadViewProps> = ({ onBack }
                     className="inline-flex items-center justify-center gap-2 w-full px-4 py-2.5 rounded-lg bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-bold hover:opacity-90"
                   >
                     <Download className="w-4 h-4" />
-                    Download for Android (Releases Page)
+                    View Android Releases Page
                     <ExternalLink className="w-3.5 h-3.5" />
                   </a>
                 )}
@@ -151,7 +159,7 @@ export const PublicDownloadView: React.FC<PublicDownloadViewProps> = ({ onBack }
                   <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
                     <Info className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
                     <span>
-                      Direct signed EXE installer is not attached to this preview manifest yet. Open the official releases page to download once published, or inspect the release manifest.
+                      <strong>Windows Installer Not Yet Published.</strong> No verified <code className="font-mono">.exe</code> release asset is currently available on GitHub Releases. Once the Windows build workflow publishes an installer, a direct download button will appear here automatically.
                     </span>
                   </div>
                 )}
@@ -172,17 +180,16 @@ export const PublicDownloadView: React.FC<PublicDownloadViewProps> = ({ onBack }
                     className="inline-flex items-center justify-center gap-2 w-full px-4 py-2.5 rounded-lg border-2 border-slate-900 dark:border-amber-500 text-slate-900 dark:text-amber-400 text-xs font-bold hover:bg-slate-900 hover:text-white dark:hover:bg-amber-500 dark:hover:text-slate-950 transition-colors"
                   >
                     <Download className="w-4 h-4" />
-                    Download for Windows (v{windowsLatest!.version})
+                    Download Windows Installer ({windowsLatest!.fileName})
                   </a>
                 ) : (
                   <a
                     href={windowsFallbackUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center justify-center gap-2 w-full px-4 py-2.5 rounded-lg border-2 border-slate-900 dark:border-amber-500 text-slate-900 dark:text-amber-400 text-xs font-bold hover:bg-slate-900 hover:text-white dark:hover:bg-amber-500 dark:hover:text-slate-950 transition-colors"
+                    className="inline-flex items-center justify-center gap-2 w-full px-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                   >
-                    <Download className="w-4 h-4" />
-                    Download for Windows (Releases Page)
+                    <span>Unavailable — Check GitHub Releases</span>
                     <ExternalLink className="w-3.5 h-3.5" />
                   </a>
                 )}

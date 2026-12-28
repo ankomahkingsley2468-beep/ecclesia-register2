@@ -8,7 +8,14 @@ import { DatabaseSync } from 'node:sqlite';
 import { createApp } from './app';
 import { runMigrations, hashPassword } from './db';
 import { seedDatabaseIfEmpty } from './seed';
-import { computeUserAccessProfile, isDirectDownloadAssetUrl, normalizePhoneDigits } from './ecosystemRoutes';
+import {
+  computeUserAccessProfile,
+  filterToolsByPermissions,
+  isDirectDownloadAssetUrl,
+  normalizePhoneDigits,
+} from './ecosystemRoutes';
+import { processSyncPushBatch } from './syncService';
+import { FATHERS_OF_FAITH } from '../src/components/FathersOfFaithBackground';
 
 function withTempServer(fn: (ctx: { baseUrl: string; db: DatabaseSync }) => Promise<void>): Promise<void> {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ecclesia-v2-test-'));
@@ -122,6 +129,7 @@ test('phone-only member login, dynamic leadership builder, multi-appointments, r
       },
     });
     assert.equal(pos1.status, 201);
+    assert.deepEqual(pos1.json.enabledTools, ['notes', 'events'], 'Tools lacking effective permissions are stripped');
 
     const pos2 = await api(baseUrl, '/api/leadership/positions', {
       method: 'POST',
@@ -134,6 +142,7 @@ test('phone-only member login, dynamic leadership builder, multi-appointments, r
       },
     });
     assert.equal(pos2.status, 201);
+    assert.deepEqual(pos2.json.enabledTools, ['reports', 'finance_summary'], 'budgets tool requires dept.budgets.manage');
 
     // 5. Appoint the same regular MEMBER to BOTH positions (no duplicate accounts)
     const apt1 = await api(baseUrl, '/api/leadership/appointments', {
@@ -294,4 +303,343 @@ test('operations hub CRUD, report workflow transitions, and strict cross-church 
     assert.ok(typeof relRes.json.githubReleasesUrl === 'string');
     assert.ok(relRes.json.releases.every((r: any) => typeof r.hasDirectAsset === 'boolean'));
   });
+});
+
+test('Phase 1 & 2: strict department attendance RBAC, permission ceiling, expiry, and membership scoping', async () => {
+  await withTempServer(async ({ baseUrl, db }) => {
+    const demoRes = await api(baseUrl, '/api/auth/demo-accounts');
+    const adminAcc = demoRes.json.accounts.find((a: any) => a.role === 'CHURCH_ADMIN' && a.churchName.includes('Grace'));
+    const deptLeaderAcc = demoRes.json.accounts.find((a: any) => a.role === 'DEPARTMENT_LEADER' && a.churchName.includes('Grace'));
+    assert.ok(adminAcc && deptLeaderAcc);
+
+    const adminLogin = await api(baseUrl, '/api/auth/demo-role', { method: 'POST', body: { userId: adminAcc.id } });
+    const leaderLogin = await api(baseUrl, '/api/auth/demo-role', { method: 'POST', body: { userId: deptLeaderAcc.id } });
+    const adminToken = adminLogin.json.token;
+    const leaderToken = leaderLogin.json.token;
+
+    const ownDeptId = leaderLogin.json.user.assignedDepartmentId;
+    assert.ok(ownDeptId);
+    const otherDept = db
+      .prepare("SELECT id FROM departments WHERE church_id = 'church_grace_accra' AND id != ? LIMIT 1")
+      .get(ownDeptId) as { id: string };
+    assert.ok(otherDept);
+
+    const member = db
+      .prepare("SELECT id, full_name, membership_number FROM members WHERE church_id = 'church_grace_accra' LIMIT 1")
+      .get() as { id: string; full_name: string; membership_number: string };
+
+    // 1. Dept leader CAN record attendance for OWN department
+    const ownAtt = await api(baseUrl, '/api/attendance', {
+      method: 'POST',
+      token: leaderToken,
+      body: {
+        memberId: member.id,
+        date: '2026-12-06',
+        serviceType: 'Departmental Meeting',
+        departmentId: ownDeptId,
+        arrivalTime: '09:15',
+        method: 'Manual',
+        attendanceStatus: 'late',
+      },
+    });
+    assert.equal(ownAtt.status, 201);
+    assert.equal(ownAtt.json.record.attendanceStatus, 'late');
+
+    // 2. Dept leader BLOCKED (403) from church-wide attendance (POST /api/attendance, batch, analytics)
+    const cwSingle = await api(baseUrl, '/api/attendance', {
+      method: 'POST',
+      token: leaderToken,
+      body: { memberId: member.id, date: '2026-12-06', serviceType: 'Sunday Service', arrivalTime: '09:00', method: 'Manual' },
+    });
+    assert.equal(cwSingle.status, 403);
+
+    const cwBatch = await api(baseUrl, '/api/attendance/batch', {
+      method: 'POST',
+      token: leaderToken,
+      body: { memberIds: [member.id], date: '2026-12-06', serviceType: 'Sunday Service', attendanceStatus: 'present' },
+    });
+    assert.equal(cwBatch.status, 403);
+
+    const cwAnalytics = await api(baseUrl, '/api/attendance/analytics', { token: leaderToken });
+    assert.equal(cwAnalytics.status, 403);
+
+    // 3. Dept leader BLOCKED (403) from OTHER department attendance & analytics
+    const otherAtt = await api(baseUrl, '/api/attendance/batch', {
+      method: 'POST',
+      token: leaderToken,
+      body: { memberIds: [member.id], date: '2026-12-06', serviceType: 'Departmental Meeting', departmentId: otherDept.id },
+    });
+    assert.equal(otherAtt.status, 403);
+
+    const otherAnalytics = await api(baseUrl, `/api/attendance/analytics?departmentId=${otherDept.id}`, { token: leaderToken });
+    assert.equal(otherAnalytics.status, 403);
+
+    // 4. Dept leader SUCCEEDS on own department analytics
+    const ownAnalytics = await api(baseUrl, `/api/attendance/analytics?departmentId=${ownDeptId}`, { token: leaderToken });
+    assert.equal(ownAnalytics.status, 200);
+    assert.equal(ownAnalytics.json.byStatus.late, 1);
+
+    // 5. Church admin SUCCEEDS on church-wide attendance
+    const adminCw = await api(baseUrl, '/api/attendance', {
+      method: 'POST',
+      token: adminToken,
+      body: { memberId: member.id, date: '2026-12-06', serviceType: 'Sunday Service', arrivalTime: '08:50', method: 'Manual', attendanceStatus: 'present' },
+    });
+    assert.equal(adminCw.status, 201);
+
+    // 6. Permission Ceiling: Dept leader BLOCKED from granting dept.budgets.manage/dept.finance.view (direct OR via template)
+    const escalatedDirect = await api(baseUrl, '/api/leadership/positions', {
+      method: 'POST',
+      token: leaderToken,
+      body: {
+        departmentId: ownDeptId,
+        title: 'Rogue Treasurer',
+        enabledTools: ['budgets', 'finance_summary'],
+        permissions: ['dept.budgets.manage', 'dept.finance.view'],
+      },
+    });
+    assert.equal(escalatedDirect.status, 403);
+
+    const escalatedTemplate = await api(baseUrl, '/api/leadership/positions', {
+      method: 'POST',
+      token: leaderToken,
+      body: {
+        departmentId: ownDeptId,
+        title: 'Template Escalation',
+        workspaceTemplateId: 'tpl_financial_secretary',
+        enabledTools: [],
+        permissions: [],
+      },
+    });
+    assert.equal(escalatedTemplate.status, 403);
+
+    // Admin creates Financial Secretary position -> Dept leader CANNOT appoint someone into it
+    const adminFinPos = await api(baseUrl, '/api/leadership/positions', {
+      method: 'POST',
+      token: adminToken,
+      body: {
+        departmentId: ownDeptId,
+        title: 'Department Financial Secretary',
+        workspaceTemplateId: 'tpl_financial_secretary',
+        enabledTools: ['budgets', 'finance_summary', 'reports'],
+        permissions: ['dept.finance.view', 'dept.budgets.manage', 'dept.reports.draft'],
+      },
+    });
+    assert.equal(adminFinPos.status, 201);
+
+    const leaderAppointFin = await api(baseUrl, '/api/leadership/appointments', {
+      method: 'POST',
+      token: leaderToken,
+      body: { departmentId: ownDeptId, positionId: adminFinPos.json.id, memberId: member.id },
+    });
+    assert.equal(leaderAppointFin.status, 403);
+
+    // Overview memberships scoped to own dept only for dept leader
+    const leaderOverview = await api(baseUrl, '/api/leadership/overview', { token: leaderToken });
+    assert.equal(leaderOverview.status, 200);
+    assert.ok(Array.isArray(leaderOverview.json.delegatablePermissions));
+    assert.equal(leaderOverview.json.delegatablePermissions.includes('dept.budgets.manage'), false);
+    assert.ok(leaderOverview.json.memberships.every((m: any) => m.departmentId === ownDeptId));
+
+    // Expired appointment immediately loses attendance & workspace access
+    const expiredPos = await api(baseUrl, '/api/leadership/positions', {
+      method: 'POST',
+      token: adminToken,
+      body: {
+        departmentId: otherDept.id,
+        title: 'Temp Attendance Officer',
+        enabledTools: ['attendance'],
+        permissions: ['dept.attendance.record'],
+      },
+    });
+    assert.equal(expiredPos.status, 201);
+    const expiredMember = db
+      .prepare("SELECT u.id as uid, u.full_name, u.member_id FROM users u WHERE u.church_id = 'church_grace_accra' AND u.role = 'MEMBER' LIMIT 1")
+      .get() as { uid: string; full_name: string; member_id: string };
+    const expiredApt = await api(baseUrl, '/api/leadership/appointments', {
+      method: 'POST',
+      token: adminToken,
+      body: {
+        departmentId: otherDept.id,
+        positionId: expiredPos.json.id,
+        memberId: expiredMember.member_id,
+        startsAt: '2025-01-01',
+        endsAt: '2025-12-31',
+      },
+    });
+    assert.equal(expiredApt.status, 201);
+    const expiredProfile = computeUserAccessProfile(db, {
+      id: expiredMember.uid,
+      churchId: 'church_grace_accra',
+      fullName: expiredMember.full_name,
+      role: 'MEMBER',
+      memberId: expiredMember.member_id,
+    });
+    assert.equal(expiredProfile.authorizedWorkspaces.length, 0);
+  });
+});
+
+test('Phase 3: offline sync preserves attendanceStatus, handles corrections with audit log, blocks unauthorized sync, and detects conflicts', async () => {
+  await withTempServer(async ({ baseUrl, db }) => {
+    const demoRes = await api(baseUrl, '/api/auth/demo-accounts');
+    const adminAcc = demoRes.json.accounts.find((a: any) => a.role === 'CHURCH_ADMIN' && a.churchName.includes('Grace'));
+    const leaderAcc = demoRes.json.accounts.find((a: any) => a.role === 'DEPARTMENT_LEADER' && a.churchName.includes('Grace'));
+    const adminLogin = await api(baseUrl, '/api/auth/demo-role', { method: 'POST', body: { userId: adminAcc.id } });
+    const leaderLogin = await api(baseUrl, '/api/auth/demo-role', { method: 'POST', body: { userId: leaderAcc.id } });
+    const adminUser = adminLogin.json.user;
+    const leaderUser = leaderLogin.json.user;
+
+    const member = db
+      .prepare("SELECT id, full_name, membership_number FROM members WHERE church_id = 'church_grace_accra' LIMIT 1")
+      .get() as { id: string; full_name: string; membership_number: string };
+
+    // 1. Offline dept leader blocked from syncing church-wide attendance
+    const blockedSync = await processSyncPushBatch(db, leaderUser, [
+      {
+        id: 'sq_blocked',
+        churchId: 'church_grace_accra',
+        entityType: 'attendance',
+        entityId: 'att_blocked_1',
+        operation: 'upsert',
+        payload: {
+          id: 'att_blocked_1',
+          memberId: member.id,
+          date: '2026-12-07',
+          serviceType: 'Sunday Service',
+          departmentId: '',
+          attendanceStatus: 'present',
+        },
+      },
+    ]);
+    assert.equal(blockedSync.results[0].status, 'error');
+
+    // 2. Admin syncs 'late' and 'excused' offline records -> statuses preserved
+    const initialSync = await processSyncPushBatch(db, adminUser, [
+      {
+        id: 'sq_late_1',
+        churchId: 'church_grace_accra',
+        entityType: 'attendance',
+        entityId: 'att_sync_late',
+        operation: 'upsert',
+        payload: {
+          id: 'att_sync_late',
+          memberId: member.id,
+          memberName: member.full_name,
+          membershipNumber: member.membership_number,
+          date: '2026-12-07',
+          serviceType: 'Sunday Service',
+          departmentId: '',
+          attendanceStatus: 'late',
+          arrivalTime: '09:30',
+        },
+      },
+      {
+        id: 'sq_excused_1',
+        churchId: 'church_grace_accra',
+        entityType: 'attendance',
+        entityId: 'att_sync_excused',
+        operation: 'upsert',
+        payload: {
+          id: 'att_sync_excused',
+          memberId: member.id,
+          memberName: member.full_name,
+          membershipNumber: member.membership_number,
+          date: '2026-12-08',
+          serviceType: 'Midweek Service',
+          departmentId: '',
+          attendanceStatus: 'excused',
+          arrivalTime: '18:00',
+        },
+      },
+    ]);
+    assert.equal(initialSync.results[0].status, 'synced');
+    assert.equal(initialSync.results[1].status, 'synced');
+
+    // Workspace API returns preserved attendanceStatus fields
+    const wsRes = await api(baseUrl, '/api/workspace', { token: adminLogin.json.token });
+    const lateRow = wsRes.json.attendance.find((a: any) => a.id === 'att_sync_late');
+    const excusedRow = wsRes.json.attendance.find((a: any) => a.id === 'att_sync_excused');
+    assert.equal(lateRow.attendanceStatus, 'late');
+    assert.equal(excusedRow.attendanceStatus, 'excused');
+
+    // 3. Offline correction updates existing record without duplicating and writes audit log
+    const corrSync = await processSyncPushBatch(db, adminUser, [
+      {
+        id: 'sq_corr_1',
+        churchId: 'church_grace_accra',
+        entityType: 'attendance',
+        entityId: 'att_sync_late',
+        operation: 'correct',
+        payload: {
+          id: 'att_sync_late',
+          memberId: member.id,
+          date: '2026-12-07',
+          serviceType: 'Sunday Service',
+          departmentId: '',
+          attendanceStatus: 'present',
+          isCorrection: true,
+          correctionNote: 'Clock verified on arrival',
+          baseVersion: 1,
+        },
+      },
+    ]);
+    assert.equal(corrSync.results[0].status, 'synced');
+
+    const countRows = (db
+      .prepare("SELECT COUNT(*) as c FROM attendance_records WHERE church_id = 'church_grace_accra' AND member_id = ? AND date = '2026-12-07'")
+      .get(member.id) as { c: number }).c;
+    assert.equal(countRows, 1, 'Correction must update in place without duplicates');
+
+    const updatedRow = db.prepare('SELECT attendance_status, version, corrected_by FROM attendance_records WHERE id = ?').get('att_sync_late') as any;
+    assert.equal(updatedRow.attendance_status, 'present');
+    assert.equal(updatedRow.version, 2);
+    assert.ok(updatedRow.corrected_by);
+
+    const auditRow = db
+      .prepare("SELECT id FROM audit_logs WHERE entity_id = 'att_sync_late' AND action = 'ATTENDANCE_CORRECTED_OFFLINE_SYNC'")
+      .get();
+    assert.ok(auditRow, 'Audit log preserved for offline attendance correction');
+
+    // 4. Stale baseVersion triggers conflict instead of silent overwrite
+    const conflictSync = await processSyncPushBatch(db, adminUser, [
+      {
+        id: 'sq_conflict_1',
+        churchId: 'church_grace_accra',
+        entityType: 'attendance',
+        entityId: 'att_sync_late',
+        operation: 'correct',
+        payload: {
+          id: 'att_sync_late',
+          memberId: member.id,
+          date: '2026-12-07',
+          serviceType: 'Sunday Service',
+          departmentId: '',
+          attendanceStatus: 'absent',
+          isCorrection: true,
+          correctionNote: 'Stale offline edit',
+          baseVersion: 1,
+        },
+      },
+    ]);
+    assert.equal(conflictSync.results[0].status, 'conflict');
+    const afterConflict = db.prepare('SELECT attendance_status FROM attendance_records WHERE id = ?').get('att_sync_late') as any;
+    assert.equal(afterConflict.attendance_status, 'present', 'Server state preserved on conflict');
+  });
+});
+
+test('Phase 4, 5 & 7: filterToolsByPermissions, regular vs dept member interface types, and verified non-Wikipedia historical references', () => {
+  // Assistant Leader template strips 'announcements' when dept.announcements.manage is absent
+  const filtered = filterToolsByPermissions(
+    ['directory', 'attendance', 'reports', 'tasks', 'announcements'],
+    ['dept.members.view', 'dept.attendance.record', 'dept.reports.draft', 'dept.tasks.manage']
+  );
+  assert.deepEqual(filtered, ['directory', 'attendance', 'reports', 'tasks']);
+  assert.equal(filterToolsByPermissions(['budgets', 'finance_summary'], ['dept.notes.manage']).length, 0);
+
+  // Every Father of Faith has a non-Wikipedia authoritative primary source
+  for (const father of FATHERS_OF_FAITH) {
+    assert.ok(father.learnMoreUrl.startsWith('https://'));
+    assert.equal(father.learnMoreUrl.includes('wikipedia.org'), false, `${father.name} primary source should not be Wikipedia`);
+    assert.ok(father.references.some((r) => r.kind === 'primary' && !r.url.includes('wikipedia.org')));
+  }
 });

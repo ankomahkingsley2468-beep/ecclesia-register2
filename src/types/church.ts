@@ -455,6 +455,8 @@ export interface AppRelease {
   releaseNotes: string;
   downloadUrl: string;
   fileName: string;
+  sizeBytes?: number;
+  releaseTag?: string;
   sha256: string;
   isVerified: boolean;
   hasDirectAsset?: boolean;
@@ -494,7 +496,7 @@ export interface SyncQueueItem {
     | 'bible_note'
     | 'church';
   entityId: string;
-  operation: 'upsert' | 'update' | 'delete';
+  operation: 'upsert' | 'update' | 'correct' | 'delete';
   payload: unknown;
   version: number;
   queuedAt: string;
@@ -660,9 +662,13 @@ export interface ComputedAccessProfile {
   activeAppointments: LeadershipAppointment[];
   authorizedWorkspaces: {
     appointmentId: string;
+    positionId?: string;
     departmentId: string;
     departmentName: string;
+    departmentType?: string;
     positionTitle: string;
+    workspaceTemplateId?: string;
+    endsAt?: string;
     tools: WorkspaceToolKey[];
     permissions: string[];
   }[];
