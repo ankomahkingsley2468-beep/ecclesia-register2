@@ -63,18 +63,14 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
   const [desktopBinaryReady, setDesktopBinaryReady] = useState(false);
   const [downloadingModelId, setDownloadingModelId] = useState<string | null>(null);
   const [downloadPercent, setDownloadPercent] = useState<number>(0);
-  const [installedModels, setInstalledModels] = useState<string[]>(() => {
-    try {
-      return JSON.parse(localStorage.getItem('ecclesia_whisper_models') || '[]');
-    } catch {
-      return [];
-    }
-  });
   const [dictatingTarget, setDictatingTarget] = useState<'note' | 'minute_discussions' | null>(null);
   const [capturePhase, setCapturePhase] = useState<'idle' | 'recording' | 'transcribing'>('idle');
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [micLevel, setMicLevel] = useState(0);
   const [interimText, setInterimText] = useState('');
   const [speechNotice, setSpeechNotice] = useState('');
   const [feedback, setFeedback] = useState('');
+  const [deletingNote, setDeletingNote] = useState(false);
   const sessionRef = useRef<SpeechSessionHandle | null>(null);
 
   const refreshDesktopModels = useCallback(async () => {
@@ -86,7 +82,6 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
       setDesktopModelsDir(res.modelsDir || '');
       setDesktopBinaryReady(Boolean(res.binaryAvailable));
       const installedIds = (res.models || []).filter((m) => m.installed).map((m) => m.id);
-      setInstalledModels(installedIds);
       if (installedIds.length > 0 && !installedIds.includes(selectedModelId)) {
         setSelectedModelId(installedIds[0]);
       }
@@ -107,7 +102,32 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
     };
   }, [isDesktop, refreshDesktopModels]);
 
+  // Live elapsed timer during active recording
+  useEffect(() => {
+    if (capturePhase !== 'recording') {
+      setElapsedSeconds(0);
+      return;
+    }
+    const timer = setInterval(() => setElapsedSeconds((s) => s + 1), 1000);
+    return () => clearInterval(timer);
+  }, [capturePhase]);
+
   useEffect(() => () => sessionRef.current?.stop(), []);
+
+  // Keep editor in sync if the currently open note was deleted or removed on refresh
+  useEffect(() => {
+    if (!activeNote.id) return;
+    const stillExists = notes.some((n) => n.id === activeNote.id);
+    if (!stillExists) {
+      setActiveNote(notes[0] || { folder: 'General', title: '', content: '', pinned: false });
+    }
+  }, [notes, activeNote.id]);
+
+  const formatTimer = (sec: number) => {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  };
 
   const folders = useMemo(() => {
     const set = new Set<string>(['All', 'General', 'Leadership Meetings', 'Sermon Notes', 'Administrative']);
@@ -150,12 +170,14 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
         setDictatingTarget(null);
         setCapturePhase('idle');
         setInterimText('');
+        setMicLevel(0);
       }
       return;
     }
 
     setSpeechNotice('');
     setFeedback('');
+    setInterimText('');
 
     if (isDesktop) {
       setDictatingTarget(target);
@@ -164,9 +186,12 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
         modelId: selectedModelId,
         language: speechLang,
         onStateChange: (phase) => setCapturePhase(phase),
+        onAudioLevel: (lvl) => setMicLevel(lvl),
+        onInterimTranscript: (draft) => setInterimText(draft),
         onTranscript: (text, notice) => {
+          setInterimText('');
           appendDictatedText(target, text);
-          setFeedback('Transcribed locally offline via Whisper.cpp.');
+          setFeedback('Transcribed locally offline via Whisper.cpp. Review and edit before saving.');
           if (notice) setSpeechNotice(notice);
         },
         onError: (msg) => {
@@ -177,11 +202,13 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
           setDictatingTarget(null);
           setCapturePhase('idle');
           setInterimText('');
+          setMicLevel(0);
         },
       });
       if (!handle) {
         setDictatingTarget(null);
         setCapturePhase('idle');
+        setMicLevel(0);
       } else {
         sessionRef.current = handle;
       }
@@ -190,15 +217,16 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
 
     if (!isWebSpeechSupported()) {
       setSpeechNotice(
-        'Browser speech recognition API is unavailable in this environment. On Windows Desktop and Android native builds, Whisper.cpp processes local microphone audio offline.'
+        'Live browser speech recognition API is unavailable in this browser. Open in Chrome/Edge for streaming dictation, or use Windows Desktop Whisper.cpp for 100% offline speech-to-text.'
       );
       return;
     }
 
     setDictatingTarget(target);
     setCapturePhase('recording');
-    sessionRef.current = startLiveDictation({
+    const handle = startLiveDictation({
       language: speechLang,
+      onAudioLevel: (lvl) => setMicLevel(lvl),
       onTranscript: (text, isFinal) => {
         if (isFinal) {
           setInterimText('');
@@ -211,19 +239,56 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
         setSpeechNotice(msg);
         setDictatingTarget(null);
         setCapturePhase('idle');
+        setMicLevel(0);
       },
       onEnd: () => {
         setDictatingTarget(null);
         setCapturePhase('idle');
         setInterimText('');
+        setMicLevel(0);
       },
     });
+    if (!handle) {
+      setDictatingTarget(null);
+      setCapturePhase('idle');
+    } else {
+      sessionRef.current = handle;
+    }
   };
 
   const handleSaveActiveNote = async () => {
     if (!activeNote.title?.trim()) return;
-    await onSaveNote(activeNote);
-    setFeedback(`Saved note "${activeNote.title}" locally & synced.`);
+    try {
+      setSpeechNotice('');
+      await onSaveNote(activeNote);
+      setFeedback(`Saved note "${activeNote.title}" locally & synced.`);
+    } catch (err: any) {
+      setSpeechNotice(err?.message || 'Could not save note.');
+    }
+  };
+
+  const handleDeleteActiveNote = async () => {
+    const noteId = activeNote.id;
+    if (!noteId || deletingNote) return;
+    const noteTitle = activeNote.title || 'Untitled Note';
+    const remaining = notes.filter((n) => n.id !== noteId);
+    setDeletingNote(true);
+    setSpeechNotice('');
+    setFeedback('');
+    try {
+      await onDeleteNote(noteId);
+      setActiveNote(remaining[0] || { folder: 'General', title: '', content: '', pinned: false });
+      setFeedback(`Deleted note "${noteTitle}".`);
+    } catch (err: any) {
+      if (err?.status === 404 || /not found/i.test(String(err?.message || ''))) {
+        setActiveNote(remaining[0] || { folder: 'General', title: '', content: '', pinned: false });
+        setFeedback('Note was already removed. List synchronized.');
+      } else {
+        setSpeechNotice(err?.message || 'Could not delete note.');
+      }
+    } finally {
+      setDeletingNote(false);
+    }
   };
 
   const handleSaveActiveMinute = async (e: React.FormEvent) => {
@@ -417,7 +482,33 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
               </div>
             </div>
 
-            {interimText && <div className="text-xs italic text-amber-700 dark:text-amber-400">Listening: {interimText}</div>}
+            {(dictatingTarget === 'note' || capturePhase === 'transcribing') && (
+              <div className="p-3 rounded-lg bg-red-50/80 dark:bg-red-950/30 border border-red-200 dark:border-red-900 space-y-2 no-print" role="status">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 font-semibold text-red-700 dark:text-red-300">
+                    <span className="w-2.5 h-2.5 rounded-full bg-red-600 animate-pulse" />
+                    <span>
+                      {capturePhase === 'transcribing'
+                        ? 'Finalizing offline transcription...'
+                        : `Recording live · ${formatTimer(elapsedSeconds)}`}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 w-28" aria-label="Microphone input level">
+                    <div className="h-2 flex-1 rounded-full bg-red-200/70 dark:bg-red-900/50 overflow-hidden">
+                      <div
+                        className="h-full bg-red-600 transition-all duration-75"
+                        style={{ width: `${Math.round(Math.max(4, micLevel * 100))}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+                {interimText && (
+                  <p className="text-xs italic text-slate-800 dark:text-slate-200">
+                    Draft: {interimText}
+                  </p>
+                )}
+              </div>
+            )}
 
             <textarea
               rows={11}
@@ -425,8 +516,27 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
               onChange={(e) => setActiveNote({ ...activeNote, content: e.target.value })}
               placeholder="Write or dictate meeting notes, sermon outlines, or administrative reminders..."
               aria-label="Note content"
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 p-3 text-sm leading-relaxed"
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 p-3 text-sm leading-relaxed no-print"
             />
+
+            {/* Clean Printable Document Surface */}
+            <div className="hidden print-only print-document space-y-4">
+              <div className="border-b-2 border-amber-600 pb-3">
+                <h1 className="text-xl font-bold text-slate-900">{church.name}</h1>
+                <p className="text-xs text-slate-600">
+                  {church.location}, {church.region} · {church.contactNumber} · Code: {church.churchCode}
+                </p>
+              </div>
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">{activeNote.title || 'Secretary Note'}</h2>
+                <p className="text-xs text-slate-500">
+                  Folder: {activeNote.folder || 'General'} · Printed: {new Date().toLocaleString()}
+                </p>
+              </div>
+              <div className="whitespace-pre-wrap text-sm leading-relaxed text-slate-900">
+                {activeNote.content || ''}
+              </div>
+            </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
               <div className="flex flex-wrap gap-2">
@@ -466,8 +576,13 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
                   <Printer className="w-3.5 h-3.5" /> Print
                 </button>
                 {activeNote.id && (
-                  <button type="button" onClick={() => onDeleteNote(activeNote.id!)} className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-red-300 text-red-700">
-                    <Trash2 className="w-3.5 h-3.5" /> Delete
+                  <button
+                    type="button"
+                    disabled={deletingNote}
+                    onClick={handleDeleteActiveNote}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-red-300 text-red-700 disabled:opacity-50"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> {deletingNote ? 'Deleting...' : 'Delete'}
                   </button>
                 )}
               </div>
@@ -664,7 +779,7 @@ export const SecretaryWorkspaceModule: React.FC<SecretaryWorkspaceModuleProps> =
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
             {WHISPER_MODEL_OPTIONS.map((m) => {
               const liveDesktop = desktopModels.find((d) => d.id === m.id);
-              const installed = isDesktop ? Boolean(liveDesktop?.installed) : installedModels.includes(m.id);
+              const installed = isDesktop ? Boolean(liveDesktop?.installed) : false;
               const verified = Boolean(liveDesktop?.verified);
               const isDownloadingThis = downloadingModelId === m.id;
               return (

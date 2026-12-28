@@ -1,12 +1,15 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   BarChart3,
   BookOpen,
+  Briefcase,
   Calendar,
   CreditCard,
   Database,
   FileText,
+  Layers,
+  HeartHandshake,
   LayoutDashboard,
   LogOut,
   Megaphone,
@@ -71,22 +74,69 @@ import { AuthOnboardingView } from './components/AuthOnboardingView';
 import { PublicInviteView } from './components/PublicInviteView';
 import { PublicDownloadView } from './components/PublicDownloadView';
 import { ChurchLogoMark } from './components/ChurchLogoMark';
-import { MemberManagementModule } from './components/MemberManagementModule';
-import { AttendanceModule } from './components/AttendanceModule';
-import { FinanceModule } from './components/FinanceModule';
-import { DepartmentsModule } from './components/DepartmentsModule';
-import { EventsAnnouncementsModule } from './components/EventsAnnouncementsModule';
-import { AnalyticsReportsModule } from './components/AnalyticsReportsModule';
-import { SecretaryWorkspaceModule } from './components/SecretaryWorkspaceModule';
-import { OfflineBibleModule } from './components/OfflineBibleModule';
-import { MemberPortalModule } from './components/MemberPortalModule';
-import {
-  BackupRestorePanel,
-  ChurchSettingsPanel,
-  SuperAdminConsole,
-  SyncDashboardPanel,
-  UserManagementPanel,
-} from './components/AdminSystemModules';
+import { ErrorBoundary } from './components/ErrorBoundary';
+
+const MemberManagementModule = lazy(() =>
+  import('./components/MemberManagementModule').then((m) => ({ default: m.MemberManagementModule }))
+);
+const AttendanceModule = lazy(() =>
+  import('./components/AttendanceModule').then((m) => ({ default: m.AttendanceModule }))
+);
+const FinanceModule = lazy(() =>
+  import('./components/FinanceModule').then((m) => ({ default: m.FinanceModule }))
+);
+const DepartmentsModule = lazy(() =>
+  import('./components/DepartmentsModule').then((m) => ({ default: m.DepartmentsModule }))
+);
+const EventsAnnouncementsModule = lazy(() =>
+  import('./components/EventsAnnouncementsModule').then((m) => ({ default: m.EventsAnnouncementsModule }))
+);
+const AnalyticsReportsModule = lazy(() =>
+  import('./components/AnalyticsReportsModule').then((m) => ({ default: m.AnalyticsReportsModule }))
+);
+const SecretaryWorkspaceModule = lazy(() =>
+  import('./components/SecretaryWorkspaceModule').then((m) => ({ default: m.SecretaryWorkspaceModule }))
+);
+const OfflineBibleModule = lazy(() =>
+  import('./components/OfflineBibleModule').then((m) => ({ default: m.OfflineBibleModule }))
+);
+const MemberPortalModule = lazy(() =>
+  import('./components/MemberPortalModule').then((m) => ({ default: m.MemberPortalModule }))
+);
+const MinistryHubModule = lazy(() =>
+  import('./components/MinistryHubModule').then((m) => ({ default: m.MinistryHubModule }))
+);
+const BackupRestorePanel = lazy(() =>
+  import('./components/AdminSystemModules').then((m) => ({ default: m.BackupRestorePanel }))
+);
+const ChurchSettingsPanel = lazy(() =>
+  import('./components/AdminSystemModules').then((m) => ({ default: m.ChurchSettingsPanel }))
+);
+const SuperAdminConsole = lazy(() =>
+  import('./components/AdminSystemModules').then((m) => ({ default: m.SuperAdminConsole }))
+);
+const SyncDashboardPanel = lazy(() =>
+  import('./components/AdminSystemModules').then((m) => ({ default: m.SyncDashboardPanel }))
+);
+const UserManagementPanel = lazy(() =>
+  import('./components/AdminSystemModules').then((m) => ({ default: m.UserManagementPanel }))
+);
+const LeadershipBuilderModule = lazy(() =>
+  import('./components/LeadershipBuilderModule').then((m) => ({ default: m.LeadershipBuilderModule }))
+);
+const AppointedWorkspaceView = lazy(() =>
+  import('./components/AppointedWorkspaceView').then((m) => ({ default: m.AppointedWorkspaceView }))
+);
+const OperationsHubModule = lazy(() =>
+  import('./components/OperationsHubModule').then((m) => ({ default: m.OperationsHubModule }))
+);
+
+const ModuleLoadingFallback: React.FC<{ label?: string }> = ({ label = 'Loading module...' }) => (
+  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center text-xs text-slate-500">
+    <div className="inline-block w-5 h-5 border-2 border-amber-500 border-t-transparent rounded-full animate-spin mb-2" />
+    <div>{label}</div>
+  </div>
+);
 
 type NavSection =
   | 'dashboard'
@@ -94,6 +144,10 @@ type NavSection =
   | 'attendance'
   | 'finance'
   | 'departments'
+  | 'leadership'
+  | 'workspaces'
+  | 'operations'
+  | 'ministry'
   | 'events'
   | 'announcements'
   | 'reports'
@@ -409,11 +463,11 @@ export default function App() {
     setActiveNav(
       urlSection === 'announcements'
         ? 'announcements'
-        : user.role === 'SECRETARY'
+        : user.role === 'SECRETARY' || user.role === 'DEPARTMENT_SECRETARY'
         ? 'secretary'
-        : user.role === 'FINANCE_OFFICER'
+        : user.role === 'FINANCE_OFFICER' || user.role === 'DEPARTMENT_TREASURER'
         ? 'finance'
-        : user.role === 'DEPARTMENT_LEADER'
+        : ['DEPARTMENT_LEADER', 'DEPARTMENT_ASSISTANT', 'DEPARTMENT_ORGANIZER'].includes(user.role)
         ? 'departments'
         : 'dashboard'
     );
@@ -918,46 +972,75 @@ export default function App() {
 
   // ── ROLE-BASED NAVIGATION ITEMS ─────────────────────────────────────────────
   const church = workspace.church;
+  const isAdminTier = currentUser.role === 'CHURCH_ADMIN' || currentUser.role === 'ADMINISTRATOR';
+  const isLeadershipTier = isAdminTier || currentUser.role === 'PASTOR';
+  const isDeptStaff = [
+    'DEPARTMENT_LEADER',
+    'DEPARTMENT_ASSISTANT',
+    'DEPARTMENT_SECRETARY',
+    'DEPARTMENT_ORGANIZER',
+    'DEPARTMENT_TREASURER',
+  ].includes(currentUser.role);
   const canViewFinance =
-    currentUser.role === 'CHURCH_ADMIN' ||
+    isAdminTier ||
     currentUser.role === 'FINANCE_OFFICER' ||
+    currentUser.role === 'DEPARTMENT_TREASURER' ||
     (currentUser.role === 'PASTOR' && currentUser.permissions.viewFinanceSummary);
+
+  const authorizedWorkspaces = currentUser.accessProfile?.authorizedWorkspaces || [];
+  const hasAppointedWorkspaces = authorizedWorkspaces.length > 0;
 
   const navItems: { id: NavSection; label: string; icon: any }[] = (() => {
     if (currentUser.role === 'SUPER_ADMIN') {
       return [{ id: 'dashboard', label: 'Platform Console', icon: Shield }];
     }
     if (currentUser.role === 'MEMBER') {
-      return [{ id: 'dashboard', label: 'Member App', icon: Users }];
+      const memberItems: { id: NavSection; label: string; icon: any }[] = [
+        { id: 'dashboard', label: 'Member App', icon: Users },
+      ];
+      if (hasAppointedWorkspaces) {
+        memberItems.push({ id: 'workspaces', label: 'My Workspaces', icon: Briefcase });
+      }
+      memberItems.push({ id: 'ministry', label: 'Ministry Hub', icon: HeartHandshake });
+      memberItems.push({ id: 'bible', label: 'Offline Bible', icon: BookOpen });
+      return memberItems;
     }
     const items: { id: NavSection; label: string; icon: any }[] = [
       { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     ];
-    if (['CHURCH_ADMIN', 'PASTOR'].includes(currentUser.role)) {
+    if (hasAppointedWorkspaces) {
+      items.push({ id: 'workspaces', label: 'My Workspaces', icon: Briefcase });
+    }
+    if (isLeadershipTier) {
       items.push({ id: 'members', label: 'Members', icon: Users });
     }
-    if (['CHURCH_ADMIN', 'PASTOR', 'SECRETARY', 'DEPARTMENT_LEADER'].includes(currentUser.role)) {
+    if (isLeadershipTier || currentUser.role === 'SECRETARY' || isDeptStaff) {
       items.push({ id: 'attendance', label: 'Attendance', icon: UserCheck });
     }
     if (canViewFinance) {
       items.push({ id: 'finance', label: 'Finance', icon: CreditCard });
     }
-    if (['CHURCH_ADMIN', 'PASTOR', 'DEPARTMENT_LEADER'].includes(currentUser.role)) {
+    if (isLeadershipTier || isDeptStaff) {
       items.push({ id: 'departments', label: 'Departments', icon: Activity });
     }
-    if (['CHURCH_ADMIN', 'PASTOR', 'SECRETARY', 'DEPARTMENT_LEADER'].includes(currentUser.role)) {
+    if (isLeadershipTier || currentUser.role === 'DEPARTMENT_LEADER') {
+      items.push({ id: 'leadership', label: 'Leadership Builder', icon: Shield });
+    }
+    items.push({ id: 'operations', label: 'Operations Hub', icon: Layers });
+    items.push({ id: 'ministry', label: 'Ministry Hub', icon: HeartHandshake });
+    if (isLeadershipTier || currentUser.role === 'SECRETARY' || isDeptStaff) {
       items.push({ id: 'events', label: 'Events', icon: Calendar });
       items.push({ id: 'announcements', label: 'Announcements', icon: Megaphone });
     }
-    if (['SECRETARY', 'CHURCH_ADMIN', 'PASTOR'].includes(currentUser.role)) {
+    if (isLeadershipTier || currentUser.role === 'SECRETARY' || currentUser.role === 'DEPARTMENT_SECRETARY') {
       items.push({ id: 'secretary', label: 'Secretary & Voice', icon: FileText });
     }
-    if (['CHURCH_ADMIN', 'PASTOR', 'FINANCE_OFFICER'].includes(currentUser.role)) {
+    if (isLeadershipTier || currentUser.role === 'FINANCE_OFFICER' || currentUser.role === 'DEPARTMENT_TREASURER') {
       items.push({ id: 'reports', label: 'Reports', icon: FileText });
       items.push({ id: 'analytics', label: 'Analytics', icon: BarChart3 });
     }
     items.push({ id: 'bible', label: 'Offline Bible', icon: BookOpen });
-    if (currentUser.role === 'CHURCH_ADMIN') {
+    if (isAdminTier) {
       items.push({ id: 'users', label: 'User Management', icon: Shield });
       items.push({ id: 'backup', label: 'Backup', icon: Database });
       items.push({ id: 'settings', label: 'Settings', icon: Settings });
@@ -1072,24 +1155,181 @@ export default function App() {
             </div>
           )}
           {loadingWorkspace && !workspace.church && currentUser.role !== 'SUPER_ADMIN' ? (
-            <div className="text-sm text-slate-500">Loading church workspace...</div>
+            <ModuleLoadingFallback label="Loading church workspace..." />
           ) : currentUser.role === 'SUPER_ADMIN' ? (
-            <SuperAdminConsole
-              churches={workspace.churches || []}
-              churchStats={workspace.churchStats || []}
-              releases={workspace.releases}
-              users={workspace.users}
-              auditLogs={workspace.auditLogs}
-              onPublishRelease={async (data) => {
-                await apiRequest('/api/super-admin/releases', { method: 'POST', body: JSON.stringify(data) });
-                await loadWorkspace(currentUser);
-              }}
-              onToggleUserStatus={async (id, status) => {
-                await apiRequest(`/api/super-admin/users/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) });
-                await loadWorkspace(currentUser);
-              }}
-            />
+            <ErrorBoundary title="Platform Console">
+              <Suspense fallback={<ModuleLoadingFallback label="Loading platform console..." />}>
+                <SuperAdminConsole
+                  churches={workspace.churches || []}
+                  churchStats={workspace.churchStats || []}
+                  releases={workspace.releases}
+                  users={workspace.users}
+                  auditLogs={workspace.auditLogs}
+                  onPublishRelease={async (data) => {
+                    await apiRequest('/api/super-admin/releases', { method: 'POST', body: JSON.stringify(data) });
+                    await loadWorkspace(currentUser);
+                  }}
+                  onToggleUserStatus={async (id, status) => {
+                    await apiRequest(`/api/super-admin/users/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) });
+                    await loadWorkspace(currentUser);
+                  }}
+                />
+              </Suspense>
+            </ErrorBoundary>
           ) : currentUser.role === 'MEMBER' && church ? (
+            activeNav === 'workspaces' && currentUser.accessProfile && hasAppointedWorkspaces ? (
+              <ErrorBoundary title="My Appointed Workspaces">
+                <Suspense fallback={<ModuleLoadingFallback label="Loading Appointed Workspaces..." />}>
+                  <AppointedWorkspaceView
+                    accessProfile={currentUser.accessProfile}
+                    onNavigateTool={(target) => {
+                      if (target === 'operations' || target === 'ministry') {
+                        setActiveNav(target);
+                      } else {
+                        setActiveNav(target);
+                      }
+                    }}
+                  />
+                </Suspense>
+              </ErrorBoundary>
+            ) : activeNav === 'operations' && hasAppointedWorkspaces ? (
+              <ErrorBoundary title="Operations Hub">
+                <Suspense fallback={<ModuleLoadingFallback label="Loading Operations Hub..." />}>
+                  <OperationsHubModule
+                    currentUser={currentUser}
+                    church={church}
+                    departments={workspace.departments}
+                    members={workspace.members}
+                  />
+                </Suspense>
+              </ErrorBoundary>
+            ) : activeNav === 'attendance' && hasAppointedWorkspaces ? (
+              <ErrorBoundary title="Attendance">
+                <Suspense fallback={<ModuleLoadingFallback label="Loading Attendance..." />}>
+                  <AttendanceModule
+                    church={church}
+                    members={workspace.members}
+                    departments={workspace.departments}
+                    events={workspace.events}
+                    attendance={workspace.attendance}
+                    isOffline={isOffline}
+                    onRefresh={() => loadWorkspace(currentUser)}
+                    onRecordAttendance={handleRecordAttendance}
+                  />
+                </Suspense>
+              </ErrorBoundary>
+            ) : activeNav === 'departments' && hasAppointedWorkspaces ? (
+              <ErrorBoundary title="Departments">
+                <Suspense fallback={<ModuleLoadingFallback label="Loading Departments..." />}>
+                  <DepartmentsModule
+                    currentUser={currentUser}
+                    departments={workspace.departments}
+                    members={workspace.members}
+                    activities={workspace.departmentActivities}
+                    reports={workspace.departmentReports}
+                    referrals={workspace.referrals}
+                    onCreateDepartment={async (data) => {
+                      await apiRequest('/api/departments', { method: 'POST', body: JSON.stringify(data) });
+                      await loadWorkspace(currentUser);
+                    }}
+                    onUpdateDepartment={async (id, data) => {
+                      await apiRequest(`/api/departments/${id}`, { method: 'PUT', body: JSON.stringify(data) });
+                      await loadWorkspace(currentUser);
+                    }}
+                    onCreateActivity={async (data) => {
+                      await apiRequest('/api/departments/activities', { method: 'POST', body: JSON.stringify(data) });
+                      await loadWorkspace(currentUser);
+                    }}
+                    onSubmitReport={async (data) => {
+                      await apiRequest('/api/departments/reports', { method: 'POST', body: JSON.stringify(data) });
+                      await loadWorkspace(currentUser);
+                    }}
+                    onReviewReport={async (id, status, comments) => {
+                      await apiRequest(`/api/departments/reports/${id}/review`, { method: 'PATCH', body: JSON.stringify({ status, comments }) });
+                      await loadWorkspace(currentUser);
+                    }}
+                  />
+                </Suspense>
+              </ErrorBoundary>
+            ) : (activeNav === 'events' || activeNav === 'announcements') && hasAppointedWorkspaces ? (
+              <ErrorBoundary title="Events & Announcements">
+                <Suspense fallback={<ModuleLoadingFallback label="Loading Events..." />}>
+                  <EventsAnnouncementsModule
+                    church={church}
+                    events={workspace.events}
+                    announcements={workspace.announcements}
+                    announcementDeliveries={workspace.announcementDeliveries}
+                    departments={workspace.departments}
+                    members={workspace.members}
+                    fcmStatus={workspace.fcmStatus}
+                    canCreate={false}
+                    isOffline={isOffline}
+                    onCreateEvent={async (data) => {
+                      await apiRequest('/api/events', { method: 'POST', body: JSON.stringify(data) });
+                      await loadWorkspace(currentUser);
+                    }}
+                    onCreateAnnouncement={handleCreateAnnouncement}
+                  />
+                </Suspense>
+              </ErrorBoundary>
+            ) : activeNav === 'secretary' && hasAppointedWorkspaces ? (
+              <ErrorBoundary title="Secretary Workspace">
+                <Suspense fallback={<ModuleLoadingFallback label="Loading Notes & Minutes..." />}>
+                  <SecretaryWorkspaceModule
+                    church={church}
+                    notes={workspace.secretaryNotes}
+                    minutes={workspace.meetingMinutes}
+                    canApproveMinutes={false}
+                    onSaveNote={handleSaveNote}
+                    onDeleteNote={async (id) => {
+                      try {
+                        await apiRequest(`/api/secretary/notes/${id}`, { method: 'DELETE' });
+                      } catch (err: any) {
+                        if (err?.status !== 404) throw err;
+                      }
+                      await loadWorkspace(currentUser);
+                    }}
+                    onSaveMinute={async (data) => {
+                      await apiRequest('/api/secretary/minutes', { method: 'POST', body: JSON.stringify(data) });
+                      await loadWorkspace(currentUser);
+                    }}
+                    onApproveMinute={async (id) => {
+                      await apiRequest(`/api/secretary/minutes/${id}/approve`, { method: 'PATCH' });
+                      await loadWorkspace(currentUser);
+                    }}
+                  />
+                </Suspense>
+              </ErrorBoundary>
+            ) : activeNav === 'ministry' ? (
+              <ErrorBoundary title="Ministry Hub">
+                <Suspense fallback={<ModuleLoadingFallback label="Loading Ministry Hub..." />}>
+                  <MinistryHubModule currentUser={currentUser} />
+                </Suspense>
+              </ErrorBoundary>
+            ) : activeNav === 'bible' ? (
+              <ErrorBoundary title="Bible Reader">
+                <Suspense fallback={<ModuleLoadingFallback label="Opening Offline Bible..." />}>
+                  <OfflineBibleModule
+                    bookmarks={workspace.bibleBookmarks}
+                    notes={workspace.bibleNotes}
+                    onSaveBookmark={async (data) => {
+                      await apiRequest('/api/bible/bookmarks', { method: 'POST', body: JSON.stringify(data) });
+                      await loadWorkspace(currentUser);
+                    }}
+                    onDeleteBookmark={async (id) => {
+                      await apiRequest(`/api/bible/bookmarks/${id}`, { method: 'DELETE' });
+                      await loadWorkspace(currentUser);
+                    }}
+                    onSaveBibleNote={async (data) => {
+                      await apiRequest('/api/bible/notes', { method: 'POST', body: JSON.stringify(data) });
+                      await loadWorkspace(currentUser);
+                    }}
+                  />
+                </Suspense>
+              </ErrorBoundary>
+            ) : (
+            <ErrorBoundary title="Member Portal">
+              <Suspense fallback={<ModuleLoadingFallback label="Loading Member App..." />}>
             <MemberPortalModule
               church={church}
               currentUser={currentUser}
@@ -1135,8 +1375,12 @@ export default function App() {
                 await loadWorkspace(currentUser);
               }}
             />
+              </Suspense>
+            </ErrorBoundary>
+            )
           ) : church ? (
-            <>
+            <ErrorBoundary title="Workspace Module">
+            <Suspense fallback={<ModuleLoadingFallback />}>
               {activeNav === 'dashboard' && (
                 <div className="space-y-6">
                   <div className="flex flex-wrap items-center justify-between gap-4">
@@ -1235,7 +1479,7 @@ export default function App() {
                   departments={workspace.departments}
                   referrals={workspace.referrals}
                   profileRequests={workspace.profileRequests}
-                  canEdit={currentUser.role === 'CHURCH_ADMIN' || currentUser.role === 'PASTOR'}
+                  canEdit={isLeadershipTier}
                   onAddMember={handleAddMember}
                   onUpdateMember={handleUpdateMember}
                   onBulkImport={async (rows) => {
@@ -1264,6 +1508,8 @@ export default function App() {
                   departments={workspace.departments}
                   events={workspace.events}
                   attendance={workspace.attendance}
+                  isOffline={isOffline}
+                  onRefresh={() => loadWorkspace(currentUser)}
                   onRecordAttendance={handleRecordAttendance}
                 />
               )}
@@ -1274,9 +1520,9 @@ export default function App() {
                   categories={workspace.categories}
                   transactions={workspace.transactions}
                   auditLogs={workspace.auditLogs}
-                  canRecord={currentUser.role === 'CHURCH_ADMIN' || currentUser.role === 'FINANCE_OFFICER'}
-                  canEditTransactions={currentUser.role === 'CHURCH_ADMIN' || (currentUser.role === 'FINANCE_OFFICER' && currentUser.permissions.editTransactions)}
-                  canManageCategories={currentUser.role === 'CHURCH_ADMIN' || (currentUser.role === 'FINANCE_OFFICER' && currentUser.permissions.manageCategories)}
+                  canRecord={isAdminTier || currentUser.role === 'FINANCE_OFFICER' || currentUser.role === 'DEPARTMENT_TREASURER'}
+                  canEditTransactions={isAdminTier || (currentUser.role === 'FINANCE_OFFICER' && currentUser.permissions.editTransactions)}
+                  canManageCategories={isAdminTier || (currentUser.role === 'FINANCE_OFFICER' && currentUser.permissions.manageCategories)}
                   onCreateCategory={async (data) => {
                     await apiRequest('/api/finance/categories', { method: 'POST', body: JSON.stringify(data) });
                     await loadWorkspace(currentUser);
@@ -1324,6 +1570,49 @@ export default function App() {
                 />
               )}
 
+              {activeNav === 'leadership' && (isLeadershipTier || currentUser.role === 'DEPARTMENT_LEADER') && (
+                <ErrorBoundary title="Leadership Builder">
+                  <LeadershipBuilderModule
+                    currentUser={currentUser}
+                    departments={workspace.departments}
+                    members={workspace.members}
+                    onRefreshWorkspace={async () => {
+                      await loadWorkspace(currentUser);
+                      try {
+                        const me = await apiRequest<{ user: UserAccount }>('/api/auth/me');
+                        if (me.user) setCurrentUser(me.user);
+                      } catch {}
+                    }}
+                  />
+                </ErrorBoundary>
+              )}
+
+              {activeNav === 'workspaces' && currentUser.accessProfile && (
+                <ErrorBoundary title="My Appointed Workspaces">
+                  <AppointedWorkspaceView
+                    accessProfile={currentUser.accessProfile}
+                    onNavigateTool={(target) => setActiveNav(target)}
+                  />
+                </ErrorBoundary>
+              )}
+
+              {activeNav === 'operations' && (
+                <ErrorBoundary title="Operations Hub">
+                  <OperationsHubModule
+                    currentUser={currentUser}
+                    church={church}
+                    departments={workspace.departments}
+                    members={workspace.members}
+                  />
+                </ErrorBoundary>
+              )}
+
+              {activeNav === 'ministry' && (
+                <ErrorBoundary title="Ministry Hub">
+                  <MinistryHubModule currentUser={currentUser} />
+                </ErrorBoundary>
+              )}
+
               {(activeNav === 'events' || activeNav === 'announcements') && (
                 <EventsAnnouncementsModule
                   church={church}
@@ -1360,7 +1649,7 @@ export default function App() {
                   church={church}
                   notes={workspace.secretaryNotes}
                   minutes={workspace.meetingMinutes}
-                  canApproveMinutes={currentUser.role === 'PASTOR' || currentUser.role === 'CHURCH_ADMIN'}
+                  canApproveMinutes={isLeadershipTier}
                   onSaveNote={handleSaveNote}
                   onDeleteNote={async (id) => {
                     if (isOffline && workspace.church) {
@@ -1381,7 +1670,13 @@ export default function App() {
                       );
                       return;
                     }
-                    await apiRequest(`/api/secretary/notes/${id}`, { method: 'DELETE' });
+                    try {
+                      await apiRequest(`/api/secretary/notes/${id}`, { method: 'DELETE' });
+                    } catch (err) {
+                      if (!(err instanceof ApiHttpError && err.status === 404)) {
+                        throw err;
+                      }
+                    }
                     await loadWorkspace(currentUser);
                   }}
                   onSaveMinute={async (min) => {
@@ -1440,6 +1735,7 @@ export default function App() {
               )}
 
               {activeNav === 'bible' && (
+                <ErrorBoundary title="Bible Reader">
                 <OfflineBibleModule
                   bookmarks={workspace.bibleBookmarks}
                   notes={workspace.bibleNotes}
@@ -1534,9 +1830,10 @@ export default function App() {
                     await loadWorkspace(currentUser);
                   }}
                 />
+                </ErrorBoundary>
               )}
 
-              {activeNav === 'users' && currentUser.role === 'CHURCH_ADMIN' && (
+              {activeNav === 'users' && isAdminTier && (
                 <UserManagementPanel
                   users={workspace.users}
                   departments={workspace.departments}
@@ -1566,14 +1863,14 @@ export default function App() {
                 />
               )}
 
-              {activeNav === 'backup' && currentUser.role === 'CHURCH_ADMIN' && (
+              {activeNav === 'backup' && isAdminTier && (
                 <BackupRestorePanel
                   onExportBackup={() => apiRequest('/api/backup/export')}
                   onRestoreBackup={(payload) => apiRequest('/api/backup/restore', { method: 'POST', body: JSON.stringify(payload) })}
                 />
               )}
 
-              {activeNav === 'settings' && currentUser.role === 'CHURCH_ADMIN' && (
+              {activeNav === 'settings' && isAdminTier && (
                 <ChurchSettingsPanel
                   church={church}
                   releases={workspace.releases}
@@ -1584,7 +1881,8 @@ export default function App() {
                   onOpenDownloadPage={() => setShowDownloadPage(true)}
                 />
               )}
-            </>
+            </Suspense>
+            </ErrorBoundary>
           ) : null}
         </main>
       </div>

@@ -50,6 +50,14 @@ export const DEFAULT_BIBLE_TRANSLATIONS: BibleTranslation[] = [
         testament: 'Old Testament',
         chapters: [
           {
+            chapter: 1,
+            verses: [
+              { verse: 1, text: 'Blessed is the man that walketh not in the counsel of the ungodly, nor standeth in the way of sinners, nor sitteth in the seat of the scornful.' },
+              { verse: 2, text: 'But his delight is in the law of the LORD; and in his law doth he meditate day and night.' },
+              { verse: 3, text: 'And he shall be like a tree planted by the rivers of water, that bringeth forth his fruit in his season; his leaf also shall not wither; and whatsoever he doeth shall prosper.' },
+            ],
+          },
+          {
             chapter: 23,
             verses: [
               { verse: 1, text: 'The LORD is my shepherd; I shall not want.' },
@@ -61,10 +69,31 @@ export const DEFAULT_BIBLE_TRANSLATIONS: BibleTranslation[] = [
             ],
           },
           {
+            chapter: 46,
+            verses: [
+              { verse: 1, text: 'God is our refuge and strength, a very present help in trouble.' },
+              { verse: 2, text: 'Therefore will not we fear, though the earth be removed, and though the mountains be carried into the midst of the sea;' },
+              { verse: 10, text: 'Be still, and know that I am God: I will be exalted among the heathen, I will be exalted in the earth.' },
+              { verse: 11, text: 'The LORD of hosts is with us; the God of Jacob is our refuge. Selah.' },
+            ],
+          },
+          {
             chapter: 91,
             verses: [
               { verse: 1, text: 'He that dwelleth in the secret place of the most High shall abide under the shadow of the Almighty.' },
               { verse: 2, text: 'I will say of the LORD, He is my refuge and my fortress: my God; in him will I trust.' },
+              { verse: 4, text: 'He shall cover thee with his feathers, and under his wings shalt thou trust: his truth shall be thy shield and buckler.' },
+              { verse: 11, text: 'For he shall give his angels charge over thee, to keep thee in all thy ways.' },
+            ],
+          },
+          {
+            chapter: 121,
+            verses: [
+              { verse: 1, text: 'I will lift up mine eyes unto the hills, from whence cometh my help.' },
+              { verse: 2, text: 'My help cometh from the LORD, which made heaven and earth.' },
+              { verse: 3, text: 'He will not suffer thy foot to be moved: he that keepeth thee will not slumber.' },
+              { verse: 7, text: 'The LORD shall preserve thee from all evil: he shall preserve thy soul.' },
+              { verse: 8, text: 'The LORD shall preserve thy going out and thy coming in from this time forth, and even for evermore.' },
             ],
           },
         ],
@@ -78,6 +107,21 @@ export const DEFAULT_BIBLE_TRANSLATIONS: BibleTranslation[] = [
             verses: [
               { verse: 5, text: 'Trust in the LORD with all thine heart; and lean not unto thine own understanding.' },
               { verse: 6, text: 'In all thy ways acknowledge him, and he shall direct thy paths.' },
+              { verse: 7, text: 'Be not wise in thine own eyes: fear the LORD, and depart from evil.' },
+            ],
+          },
+        ],
+      },
+      {
+        name: 'Isaiah',
+        testament: 'Old Testament',
+        chapters: [
+          {
+            chapter: 40,
+            verses: [
+              { verse: 28, text: 'Hast thou not known? hast thou not heard, that the everlasting God, the LORD, the Creator of the ends of the earth, fainteth not, neither is weary? there is no searching of his understanding.' },
+              { verse: 29, text: 'He giveth power to the faint; and to them that have no might he increaseth strength.' },
+              { verse: 31, text: 'But they that wait upon the LORD shall renew their strength; they shall mount up with wings as eagles; they shall run, and not be weary; and they shall walk, and not faint.' },
             ],
           },
         ],
@@ -86,6 +130,16 @@ export const DEFAULT_BIBLE_TRANSLATIONS: BibleTranslation[] = [
         name: 'Matthew',
         testament: 'New Testament',
         chapters: [
+          {
+            chapter: 5,
+            verses: [
+              { verse: 3, text: 'Blessed are the poor in spirit: for theirs is the kingdom of heaven.' },
+              { verse: 4, text: 'Blessed are they that mourn: for they shall be comforted.' },
+              { verse: 6, text: 'Blessed are they which do hunger and thirst after righteousness: for they shall be filled.' },
+              { verse: 9, text: 'Blessed are the peacemakers: for they shall be called the children of God.' },
+              { verse: 14, text: 'Ye are the light of the world. A city that is set on an hill cannot be hid.' },
+            ],
+          },
           {
             chapter: 28,
             verses: [
@@ -104,6 +158,7 @@ export const DEFAULT_BIBLE_TRANSLATIONS: BibleTranslation[] = [
             chapter: 1,
             verses: [
               { verse: 1, text: 'In the beginning was the Word, and the Word was with God, and the Word was God.' },
+              { verse: 4, text: 'In him was life; and the life was the light of men.' },
               { verse: 14, text: 'And the Word was made flesh, and dwelt among us, (and we beheld his glory, the glory as of the only begotten of the Father,) full of grace and truth.' },
             ],
           },
@@ -135,7 +190,24 @@ export const DEFAULT_BIBLE_TRANSLATIONS: BibleTranslation[] = [
           {
             chapter: 8,
             verses: [
+              { verse: 1, text: 'There is therefore now no condemnation to them which are in Christ Jesus, who walk not after the flesh, but after the Spirit.' },
               { verse: 28, text: 'And we know that all things work together for good to them that love God, to them who are the called according to his purpose.' },
+              { verse: 31, text: 'What shall we then say to these things? If God be for us, who can be against us?' },
+            ],
+          },
+        ],
+      },
+      {
+        name: '1 Corinthians',
+        testament: 'New Testament',
+        chapters: [
+          {
+            chapter: 13,
+            verses: [
+              { verse: 4, text: 'Charity suffereth long, and is kind; charity envieth not; charity vaunteth not itself, is not puffed up,' },
+              { verse: 7, text: 'Beareth all things, believeth all things, hopeth all things, endureth all things.' },
+              { verse: 8, text: 'Charity never faileth: but whether there be prophecies, they shall fail; whether there be tongues, they shall cease; whether there be knowledge, it shall vanish away.' },
+              { verse: 13, text: 'And now abideth faith, hope, charity, these three; but the greatest of these is charity.' },
             ],
           },
         ],
@@ -149,7 +221,21 @@ export const DEFAULT_BIBLE_TRANSLATIONS: BibleTranslation[] = [
             verses: [
               { verse: 6, text: 'Be careful for nothing; but in every thing by prayer and supplication with thanksgiving let your requests be made known unto God.' },
               { verse: 7, text: 'And the peace of God, which passeth all understanding, shall keep your hearts and minds through Christ Jesus.' },
+              { verse: 8, text: 'Finally, brethren, whatsoever things are true, whatsoever things are honest, whatsoever things are just, whatsoever things are pure, whatsoever things are lovely, whatsoever things are of good report; if there be any virtue, and if there be any praise, think on these things.' },
               { verse: 13, text: 'I can do all things through Christ which strengtheneth me.' },
+            ],
+          },
+        ],
+      },
+      {
+        name: 'Hebrews',
+        testament: 'New Testament',
+        chapters: [
+          {
+            chapter: 11,
+            verses: [
+              { verse: 1, text: 'Now faith is the substance of things hoped for, the evidence of things not seen.' },
+              { verse: 6, text: 'But without faith it is impossible to please him: for he that cometh to God must believe that he is, and that he is a rewarder of them that diligently seek him.' },
             ],
           },
         ],

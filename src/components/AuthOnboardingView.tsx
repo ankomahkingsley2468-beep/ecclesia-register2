@@ -21,10 +21,15 @@ interface AuthOnboardingViewProps {
 const ROLE_LABELS: Record<UserRole, string> = {
   SUPER_ADMIN: 'Super Administrator',
   CHURCH_ADMIN: 'Church Administrator',
+  ADMINISTRATOR: 'Administrator',
   PASTOR: 'Pastor / Leadership',
   FINANCE_OFFICER: 'Finance Officer',
   SECRETARY: 'Church Secretary',
   DEPARTMENT_LEADER: 'Department Leader',
+  DEPARTMENT_ASSISTANT: 'Department Assistant',
+  DEPARTMENT_SECRETARY: 'Department Secretary',
+  DEPARTMENT_ORGANIZER: 'Department Organizer',
+  DEPARTMENT_TREASURER: 'Department Treasurer',
   MEMBER: 'Church Member',
 };
 
@@ -78,7 +83,7 @@ export const AuthOnboardingView: React.FC<AuthOnboardingViewProps> = ({
     try {
       const res = await apiRequest<{ token: string; user: UserAccount; church: Church | null }>('/api/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ identifier: email.trim(), email: email.trim(), password }),
       });
       onAuthenticated(res.token, res.user, res.church);
     } catch (err: any) {
@@ -233,14 +238,14 @@ export const AuthOnboardingView: React.FC<AuthOnboardingViewProps> = ({
                 <form onSubmit={handleLogin} className="space-y-4">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                      <label htmlFor="login-email" className="block text-xs font-medium text-slate-200 mb-1">Email Address</label>
+                      <label htmlFor="login-email" className="block text-xs font-medium text-slate-200 mb-1">Email or Phone Number</label>
                       <input
                         id="login-email"
-                        type="email"
+                        type="text"
                         required
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
-                        placeholder="admin@yourchurch.org"
+                        placeholder="admin@yourchurch.org or +233 24 000 0000"
                         className="w-full rounded-lg border border-white/20 bg-slate-950/80 px-3 py-2.5 text-sm text-white placeholder-slate-500"
                       />
                     </div>

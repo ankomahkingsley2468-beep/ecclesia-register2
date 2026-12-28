@@ -2,9 +2,14 @@ export type UserRole =
   | 'SUPER_ADMIN'
   | 'CHURCH_ADMIN'
   | 'PASTOR'
+  | 'ADMINISTRATOR'
   | 'FINANCE_OFFICER'
   | 'SECRETARY'
   | 'DEPARTMENT_LEADER'
+  | 'DEPARTMENT_ASSISTANT'
+  | 'DEPARTMENT_SECRETARY'
+  | 'DEPARTMENT_ORGANIZER'
+  | 'DEPARTMENT_TREASURER'
   | 'MEMBER';
 
 export type SyncStatus = 'synced' | 'pending' | 'error';
@@ -71,6 +76,7 @@ export interface UserAccount {
   permissions: UserPermissions;
   status: 'active' | 'disabled' | 'pending';
   avatarUrl?: string;
+  accessProfile?: ComputedAccessProfile;
   createdAt: string;
   updatedAt: string;
 }
@@ -103,6 +109,7 @@ export interface Member {
   baptismDate?: string;
   departmentId?: string;
   departmentName?: string;
+  branchId?: string;
   ministry?: string;
   membershipCategory: 'Full Member' | 'Youth' | 'Child' | 'New Convert' | 'Visitor' | 'Elder/Deacon';
   assignedLeader?: string;
@@ -181,12 +188,14 @@ export interface DepartmentReport {
   submittedByName: string;
   periodType: 'Weekly' | 'Monthly' | 'Quarterly' | 'Annually';
   periodLabel: string;
+  reportCategory?: string;
+  attachmentName?: string;
   summary: string;
   attendanceCount: number;
   activitiesCompleted: string;
   challenges: string;
   needs: string;
-  status: 'submitted' | 'approved' | 'correction_requested' | 'rejected';
+  status: 'draft' | 'submitted' | 'under_review' | 'approved' | 'correction_requested' | 'returned_for_correction' | 'rejected';
   reviewerId?: string;
   reviewerComments?: string;
   reviewedAt?: string;
@@ -216,6 +225,9 @@ export interface AttendanceRecord {
   arrivalTime: string;
   method: 'QR' | 'Manual' | 'Search';
   recordedBy: string;
+  attendanceStatus?: 'present' | 'late' | 'excused' | 'absent' | 'reversed';
+  correctedBy?: string;
+  correctedAt?: string;
   isCorrection?: boolean;
   correctionNote?: string;
   version: number;
@@ -445,6 +457,7 @@ export interface AppRelease {
   fileName: string;
   sha256: string;
   isVerified: boolean;
+  hasDirectAsset?: boolean;
   createdAt: string;
 }
 
@@ -488,3 +501,282 @@ export interface SyncQueueItem {
   status: 'pending' | 'error';
   errorMessage?: string;
 }
+
+export interface SermonItem {
+  id: string;
+  churchId: string;
+  title: string;
+  speaker: string;
+  series: string;
+  scriptureRef: string;
+  date: string;
+  mediaUrl: string;
+  summary: string;
+  status: 'published' | 'draft';
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PrayerRequestItem {
+  id: string;
+  churchId: string;
+  requesterName: string;
+  submittedByUserId: string;
+  category: string;
+  requestText: string;
+  isAnonymous: boolean;
+  isConfidential: boolean;
+  status: 'open' | 'praying' | 'answered';
+  prayerCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ServiceOrderItem {
+  id: string;
+  time: string;
+  segment: string;
+  leader: string;
+  notes?: string;
+}
+
+export interface VolunteerAssignment {
+  id: string;
+  role: string;
+  personName: string;
+  department?: string;
+  confirmed: boolean;
+}
+
+export interface ServicePlanItem {
+  id: string;
+  churchId: string;
+  title: string;
+  serviceDate: string;
+  serviceTime: string;
+  theme: string;
+  worshipLeader: string;
+  orderOfService: ServiceOrderItem[];
+  volunteers: VolunteerAssignment[];
+  notes: string;
+  status: 'planned' | 'ready' | 'completed';
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// ── ECCLESIA 2.0 ECOSYSTEM TYPES ───────────────────────────────────────────
+
+export type WorkspaceToolKey =
+  | 'notes'
+  | 'minutes'
+  | 'reports'
+  | 'documents'
+  | 'budgets'
+  | 'finance_summary'
+  | 'events'
+  | 'volunteers'
+  | 'attendance'
+  | 'tasks'
+  | 'directory'
+  | 'announcements'
+  | 'prayer'
+  | 'sermons';
+
+export interface WorkspaceTemplate {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  defaultTools: WorkspaceToolKey[];
+  defaultPermissions: string[];
+}
+
+export interface LeadershipPosition {
+  id: string;
+  churchId: string;
+  departmentId: string;
+  departmentName?: string;
+  title: string;
+  description: string;
+  responsibilities: string;
+  workspaceTemplateId: string;
+  enabledTools: WorkspaceToolKey[];
+  permissions: string[];
+  isCustom: boolean;
+  createdByUserId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LeadershipAppointment {
+  id: string;
+  churchId: string;
+  departmentId: string;
+  departmentName?: string;
+  positionId: string;
+  positionTitle?: string;
+  workspaceTemplateId?: string;
+  enabledTools?: WorkspaceToolKey[];
+  permissions?: string[];
+  memberId: string;
+  memberName?: string;
+  assignedByUserId: string;
+  assignedByName: string;
+  status: 'active' | 'revoked' | 'expired';
+  startsAt: string;
+  endsAt?: string;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DepartmentMembershipRecord {
+  id: string;
+  churchId: string;
+  departmentId: string;
+  departmentName?: string;
+  departmentType?: DepartmentType;
+  memberId: string;
+  roleLabel: string;
+  status: 'active' | 'inactive';
+  joinedAt: string;
+}
+
+export type InterfaceType =
+  | 'platform_admin'
+  | 'church_leadership'
+  | 'department_leader'
+  | 'appointed_member'
+  | 'department_member'
+  | 'regular_member';
+
+export interface ComputedAccessProfile {
+  interfaceType: InterfaceType;
+  branchId?: string | null;
+  branchName?: string | null;
+  departmentMemberships: DepartmentMembershipRecord[];
+  activeAppointments: LeadershipAppointment[];
+  authorizedWorkspaces: {
+    appointmentId: string;
+    departmentId: string;
+    departmentName: string;
+    positionTitle: string;
+    tools: WorkspaceToolKey[];
+    permissions: string[];
+  }[];
+}
+
+export interface ChurchBranch {
+  id: string;
+  churchId: string;
+  name: string;
+  code: string;
+  location: string;
+  pastorName: string;
+  phone: string;
+  status: 'active' | 'inactive';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ChurchTask {
+  id: string;
+  churchId: string;
+  departmentId: string;
+  departmentName?: string;
+  assignedMemberId: string;
+  assignedMemberName: string;
+  title: string;
+  description: string;
+  dueDate: string;
+  priority: 'low' | 'normal' | 'high';
+  status: 'open' | 'in_progress' | 'done';
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HouseholdMemberLink {
+  id: string;
+  householdId: string;
+  memberId: string;
+  memberName?: string;
+  membershipNumber?: string;
+  relationship: string;
+}
+
+export interface Household {
+  id: string;
+  churchId: string;
+  familyName: string;
+  headMemberId: string;
+  address: string;
+  phone: string;
+  notes: string;
+  members: HouseholdMemberLink[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface VisitorRecord {
+  id: string;
+  churchId: string;
+  fullName: string;
+  phone: string;
+  email: string;
+  visitDate: string;
+  invitedBy: string;
+  followUpOwner: string;
+  followUpStatus: 'new' | 'contacted' | 'returning' | 'integrated';
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DepartmentBudget {
+  id: string;
+  churchId: string;
+  departmentId: string;
+  departmentName: string;
+  fiscalPeriod: string;
+  category: string;
+  allocatedAmount: number;
+  spentAmount: number;
+  currency: string;
+  status: 'draft' | 'approved' | 'closed';
+  notes: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ChurchAsset {
+  id: string;
+  churchId: string;
+  name: string;
+  assetTag: string;
+  category: string;
+  location: string;
+  condition: 'Excellent' | 'Good' | 'Fair' | 'Needs Repair' | 'Retired';
+  quantity: number;
+  estimatedValue: number;
+  acquiredDate: string;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MemberDocument {
+  id: string;
+  churchId: string;
+  memberId: string;
+  memberName: string;
+  title: string;
+  docType: string;
+  fileRef: string;
+  uploadedBy: string;
+  createdAt: string;
+}
+

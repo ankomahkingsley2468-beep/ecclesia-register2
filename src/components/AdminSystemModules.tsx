@@ -26,6 +26,7 @@ import type {
 } from '../types/church';
 import { ChurchLogoMark, ChurchLogoModal } from './ChurchLogoMark';
 import { QrCodeBlock } from './QrCodeBlock';
+import { getAuthToken } from '../services/apiClient';
 
 interface SyncDashboardProps {
   isOffline: boolean;
@@ -67,7 +68,7 @@ export const SyncDashboardPanel: React.FC<SyncDashboardProps> = ({
   const errors = pendingQueue.filter((q) => q.status === 'error');
 
   const getDesktopHeaders = (): Record<string, string> => {
-    const token = typeof window !== 'undefined' ? window.localStorage.getItem('ecclesia_auth_token') : '';
+    const token = getAuthToken() || '';
     return {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -377,13 +378,18 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
           <input type="password" required minLength={6} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="Temporary Password (min 6 chars) *" className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
           <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as UserRole })} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2">
             <option value="PASTOR">Pastor / Church Leadership</option>
+            <option value="ADMINISTRATOR">Administrator</option>
             <option value="FINANCE_OFFICER">Finance Officer</option>
             <option value="SECRETARY">Church Secretary</option>
             <option value="DEPARTMENT_LEADER">Department Leader</option>
+            <option value="DEPARTMENT_ASSISTANT">Department Assistant</option>
+            <option value="DEPARTMENT_SECRETARY">Department Secretary</option>
+            <option value="DEPARTMENT_ORGANIZER">Department Organizer</option>
+            <option value="DEPARTMENT_TREASURER">Department Treasurer</option>
             <option value="MEMBER">Church Member</option>
             <option value="CHURCH_ADMIN">Co-Administrator</option>
           </select>
-          {form.role === 'DEPARTMENT_LEADER' && (
+          {['DEPARTMENT_LEADER', 'DEPARTMENT_ASSISTANT', 'DEPARTMENT_SECRETARY', 'DEPARTMENT_ORGANIZER', 'DEPARTMENT_TREASURER'].includes(form.role) && (
             <select value={form.assignedDepartmentId} onChange={(e) => setForm({ ...form, assignedDepartmentId: e.target.value })} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2">
               <option value="">Assign Department...</option>
               {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}

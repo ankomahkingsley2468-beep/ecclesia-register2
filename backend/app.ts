@@ -7,6 +7,12 @@ import { getFcmConfigStatus } from './fcmService';
 import { BackupValidationError, exportChurchBackup, restoreChurchBackup } from './backupService';
 import { processSyncPushBatch } from './syncService';
 import { isAnnouncementForRecipient } from '../src/utils/churchLogic';
+import {
+  computeUserAccessProfile,
+  isDirectDownloadAssetUrl,
+  normalizePhoneDigits,
+  registerEcosystemRoutes,
+} from './ecosystemRoutes';
 import type { Announcement, UserRole, UserPermissions } from '../src/types/church';
 
 export interface CreateAppOptions {
@@ -38,9 +44,14 @@ interface AuthedRequest extends Request {
 const VALID_CHURCH_ROLES: UserRole[] = [
   'CHURCH_ADMIN',
   'PASTOR',
+  'ADMINISTRATOR',
   'FINANCE_OFFICER',
   'SECRETARY',
   'DEPARTMENT_LEADER',
+  'DEPARTMENT_ASSISTANT',
+  'DEPARTMENT_SECRETARY',
+  'DEPARTMENT_ORGANIZER',
+  'DEPARTMENT_TREASURER',
   'MEMBER',
 ];
 
@@ -327,20 +338,32 @@ export function createApp(options: CreateAppOptions) {
       return;
     }
     const user = mapUserRow(userRow);
+    const accessProfile = computeUserAccessProfile(db, user);
     const token = createSession(user.id, user.churchId);
     const church = user.churchId
       ? mapChurchRow(db.prepare('SELECT * FROM churches WHERE id = ?').get(user.churchId))
       : null;
-    res.json({ token, user, church });
+    res.json({ token, user: { ...user, accessProfile }, church });
   });
 
   app.post('/api/auth/login', (req, res) => {
-    const { email, password } = req.body || {};
-    if (!email || !password || typeof email !== 'string' || typeof password !== 'string') {
-      res.status(400).json({ error: 'Email and password are required.' });
+    const { email, phone, identifier, password } = req.body || {};
+    const rawIdentifier = String(identifier || email || phone || '').trim();
+    if (!rawIdentifier || !password || typeof password !== 'string') {
+      res.status(400).json({ error: 'Email or phone number and password are required.' });
       return;
     }
-    const userRow = db.prepare('SELECT * FROM users WHERE LOWER(email) = LOWER(?)').get(email.trim()) as any;
+    let userRow = db.prepare('SELECT * FROM users WHERE LOWER(email) = LOWER(?)').get(rawIdentifier) as any;
+    if (!userRow) {
+      const targetDigits = normalizePhoneDigits(rawIdentifier);
+      if (targetDigits.length >= 7) {
+        const candidates = db.prepare('SELECT * FROM users WHERE phone IS NOT NULL AND phone != \'\'').all() as any[];
+        userRow = candidates.find((u) => {
+          const stored = normalizePhoneDigits(u.phone);
+          return stored === targetDigits || (stored.length >= 9 && targetDigits.length >= 9 && stored.slice(-9) === targetDigits.slice(-9));
+        });
+      }
+    }
     const configuredSuperPass = process.env.SUPER_ADMIN_PASSCODE?.trim();
     const matchesEnvSuperPass =
       Boolean(configuredSuperPass) &&
@@ -350,7 +373,7 @@ export function createApp(options: CreateAppOptions) {
         crypto.createHash('sha256').update(configuredSuperPass!).digest()
       );
     if (!userRow || (!verifyPassword(password, userRow.password_hash) && !matchesEnvSuperPass)) {
-      res.status(401).json({ error: 'Invalid email or password.' });
+      res.status(401).json({ error: 'Invalid credentials.' });
       return;
     }
     if (userRow.status !== 'active') {
@@ -358,11 +381,12 @@ export function createApp(options: CreateAppOptions) {
       return;
     }
     const user = mapUserRow(userRow);
+    const accessProfile = computeUserAccessProfile(db, user);
     const token = createSession(user.id, user.churchId);
     const church = user.churchId
       ? mapChurchRow(db.prepare('SELECT * FROM churches WHERE id = ?').get(user.churchId))
       : null;
-    res.json({ token, user, church });
+    res.json({ token, user: { ...user, accessProfile }, church });
   });
 
   app.post('/api/auth/logout', requireAuth, (req: AuthedRequest, res) => {
@@ -374,10 +398,11 @@ export function createApp(options: CreateAppOptions) {
 
   app.get('/api/auth/me', requireAuth, (req: AuthedRequest, res) => {
     const user = req.user!;
+    const accessProfile = computeUserAccessProfile(db, user);
     const church = user.churchId
       ? mapChurchRow(db.prepare('SELECT * FROM churches WHERE id = ?').get(user.churchId))
       : null;
-    res.json({ user, church });
+    res.json({ user: { ...user, accessProfile }, church });
   });
 
   app.post('/api/churches/register', (req, res) => {
@@ -650,20 +675,28 @@ export function createApp(options: CreateAppOptions) {
 
   app.get('/api/public/releases', (_req, res) => {
     const rows = db.prepare('SELECT * FROM app_releases ORDER BY created_at DESC').all() as any[];
+    const repo = (process.env.GITHUB_RELEASE_REPO || 'ankomahkingsley2468-beep/ecclesia-register2').trim();
+    const githubReleasesUrl = repo ? `https://github.com/${repo.replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '')}/releases` : '';
     res.json({
-      releases: rows.map((r) => ({
-        id: r.id,
-        platform: r.platform,
-        version: r.version,
-        minSupportedVersion: r.min_supported_version,
-        releaseDate: r.release_date,
-        releaseNotes: r.release_notes,
-        downloadUrl: r.download_url,
-        fileName: r.file_name,
-        sha256: r.sha256,
-        isVerified: Boolean(r.is_verified),
-        createdAt: r.created_at,
-      })),
+      githubReleasesUrl,
+      releases: rows.map((r) => {
+        const platform: 'android' | 'windows' = r.platform === 'windows' ? 'windows' : 'android';
+        const hasDirectAsset = isDirectDownloadAssetUrl(r.download_url, platform);
+        return {
+          id: r.id,
+          platform,
+          version: r.version,
+          minSupportedVersion: r.min_supported_version,
+          releaseDate: r.release_date,
+          releaseNotes: r.release_notes,
+          downloadUrl: r.download_url,
+          fileName: r.file_name,
+          sha256: r.sha256,
+          isVerified: Boolean(r.is_verified),
+          hasDirectAsset,
+          createdAt: r.created_at,
+        };
+      }),
     });
   });
 
@@ -2432,6 +2465,288 @@ export function createApp(options: CreateAppOptions) {
     db.prepare('UPDATE users SET status = ?, updated_at = ? WHERE id = ?').run(status, new Date().toISOString(), req.params.id);
     writeAuditLog(null, req.user!.id, req.user!.fullName, `USER_${status.toUpperCase()}`, 'user', req.params.id);
     res.json({ ok: true, status });
+  });
+
+  // ── MINISTRY HUB: SERMONS, PRAYER REQUESTS & WORSHIP SERVICE PLANS ──────────
+  const LEADERSHIP_ROLES: UserRole[] = [
+    'CHURCH_ADMIN',
+    'PASTOR',
+    'ADMINISTRATOR',
+    'SECRETARY',
+    'DEPARTMENT_LEADER',
+    'DEPARTMENT_ASSISTANT',
+    'DEPARTMENT_SECRETARY',
+    'DEPARTMENT_ORGANIZER',
+  ];
+
+  function isSafeHttpUrl(raw: unknown): boolean {
+    if (typeof raw !== 'string' || !raw.trim()) return true;
+    try {
+      const parsed = new URL(raw.trim());
+      return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    } catch {
+      return false;
+    }
+  }
+
+  app.get('/api/ministry/overview', requireAuth, requireChurchContext, (req: AuthedRequest, res) => {
+    const user = req.user!;
+    const churchId = user.churchId!;
+    const canSeeConfidential = ['CHURCH_ADMIN', 'PASTOR', 'ADMINISTRATOR'].includes(user.role);
+
+    const sermons = (db.prepare(
+      'SELECT * FROM sermons WHERE church_id = ? ORDER BY date DESC, created_at DESC'
+    ).all(churchId) as any[]).map((r) => ({
+      id: r.id,
+      churchId: r.church_id,
+      title: r.title,
+      speaker: r.speaker,
+      series: r.series || '',
+      scriptureRef: r.scripture_ref || '',
+      date: r.date,
+      mediaUrl: r.media_url || '',
+      summary: r.summary || '',
+      status: r.status || 'published',
+      createdBy: r.created_by || '',
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
+    }));
+
+    const rawPrayers = db.prepare(
+      canSeeConfidential
+        ? 'SELECT * FROM prayer_requests WHERE church_id = ? ORDER BY created_at DESC'
+        : 'SELECT * FROM prayer_requests WHERE church_id = ? AND (is_confidential = 0 OR submitted_by_user_id = ?) ORDER BY created_at DESC'
+    ).all(...(canSeeConfidential ? [churchId] : [churchId, user.id])) as any[];
+
+    const prayerRequests = rawPrayers.map((r) => ({
+      id: r.id,
+      churchId: r.church_id,
+      requesterName: r.is_anonymous && !canSeeConfidential && r.submitted_by_user_id !== user.id
+        ? 'Anonymous Member'
+        : r.requester_name,
+      submittedByUserId: r.submitted_by_user_id || '',
+      category: r.category || 'General',
+      requestText: r.request_text,
+      isAnonymous: Boolean(r.is_anonymous),
+      isConfidential: Boolean(r.is_confidential),
+      status: r.status || 'open',
+      prayerCount: Number(r.prayer_count || 0),
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
+    }));
+
+    const servicePlans = (db.prepare(
+      'SELECT * FROM service_plans WHERE church_id = ? ORDER BY service_date DESC, created_at DESC'
+    ).all(churchId) as any[]).map((r) => ({
+      id: r.id,
+      churchId: r.church_id,
+      title: r.title,
+      serviceDate: r.service_date,
+      serviceTime: r.service_time || '09:00',
+      theme: r.theme || '',
+      worshipLeader: r.worship_leader || '',
+      orderOfService: safeJsonParse(r.order_of_service_json, []),
+      volunteers: safeJsonParse(r.volunteers_json, []),
+      notes: r.notes || '',
+      status: r.status || 'planned',
+      createdBy: r.created_by || '',
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
+    }));
+
+    res.json({ sermons, prayerRequests, servicePlans });
+  });
+
+  app.post('/api/ministry/sermons', requireAuth, requireChurchContext, requireRoles(...LEADERSHIP_ROLES), (req: AuthedRequest, res) => {
+    const b = req.body || {};
+    const title = String(b.title || '').trim();
+    const speaker = String(b.speaker || '').trim();
+    if (!title || !speaker) {
+      res.status(400).json({ error: 'Sermon title and speaker are required.' });
+      return;
+    }
+    if (!isSafeHttpUrl(b.mediaUrl)) {
+      res.status(400).json({ error: 'Media link must use https:// or http://.' });
+      return;
+    }
+    const id = generateId('srm');
+    const now = new Date().toISOString();
+    const status = b.status === 'draft' ? 'draft' : 'published';
+    db.prepare(`
+      INSERT INTO sermons (id, church_id, title, speaker, series, scripture_ref, date, media_url, summary, status, created_by, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      id,
+      req.user!.churchId!,
+      title,
+      speaker,
+      String(b.series || '').trim(),
+      String(b.scriptureRef || '').trim(),
+      String(b.date || now.slice(0, 10)).trim(),
+      String(b.mediaUrl || '').trim(),
+      String(b.summary || '').trim(),
+      status,
+      req.user!.fullName,
+      now,
+      now
+    );
+    writeAuditLog(req.user!.churchId!, req.user!.id, req.user!.fullName, 'SERMON_CREATED', 'sermon', id);
+    res.status(201).json({ id });
+  });
+
+  app.delete('/api/ministry/sermons/:id', requireAuth, requireChurchContext, requireRoles('CHURCH_ADMIN', 'PASTOR', 'ADMINISTRATOR'), (req: AuthedRequest, res) => {
+    const info = db.prepare('DELETE FROM sermons WHERE id = ? AND church_id = ?').run(req.params.id, req.user!.churchId!);
+    if (!info.changes) {
+      res.status(404).json({ error: 'Sermon not found.' });
+      return;
+    }
+    res.json({ ok: true });
+  });
+
+  app.post('/api/ministry/prayer-requests', requireAuth, requireChurchContext, (req: AuthedRequest, res) => {
+    const b = req.body || {};
+    const requestText = String(b.requestText || '').trim();
+    if (!requestText || requestText.length < 4) {
+      res.status(400).json({ error: 'Please enter a prayer request message.' });
+      return;
+    }
+    const id = generateId('pry');
+    const now = new Date().toISOString();
+    const isAnon = Boolean(b.isAnonymous);
+    const isConf = Boolean(b.isConfidential);
+    const requesterName = isAnon ? 'Anonymous Member' : String(b.requesterName || req.user!.fullName).trim();
+    db.prepare(`
+      INSERT INTO prayer_requests (id, church_id, requester_name, submitted_by_user_id, category, request_text, is_anonymous, is_confidential, status, prayer_count, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', 0, ?, ?)
+    `).run(
+      id,
+      req.user!.churchId!,
+      requesterName,
+      req.user!.id,
+      String(b.category || 'General').trim(),
+      requestText,
+      isAnon ? 1 : 0,
+      isConf ? 1 : 0,
+      now,
+      now
+    );
+    res.status(201).json({ id });
+  });
+
+  app.patch('/api/ministry/prayer-requests/:id/pray', requireAuth, requireChurchContext, (req: AuthedRequest, res) => {
+    const churchId = req.user!.churchId!;
+    const row = db.prepare('SELECT id, is_confidential, submitted_by_user_id, prayer_count FROM prayer_requests WHERE id = ? AND church_id = ?').get(req.params.id, churchId) as any;
+    if (!row) {
+      res.status(404).json({ error: 'Prayer request not found.' });
+      return;
+    }
+    const canSeeConfidential = ['CHURCH_ADMIN', 'PASTOR', 'ADMINISTRATOR'].includes(req.user!.role);
+    if (row.is_confidential && !canSeeConfidential && row.submitted_by_user_id !== req.user!.id) {
+      res.status(403).json({ error: 'This prayer request is confidential.' });
+      return;
+    }
+    db.prepare('UPDATE prayer_requests SET prayer_count = prayer_count + 1, updated_at = ? WHERE id = ? AND church_id = ?').run(
+      new Date().toISOString(),
+      req.params.id,
+      churchId
+    );
+    res.json({ ok: true, prayerCount: Number(row.prayer_count || 0) + 1 });
+  });
+
+  app.patch('/api/ministry/prayer-requests/:id/status', requireAuth, requireChurchContext, requireRoles('CHURCH_ADMIN', 'PASTOR', 'ADMINISTRATOR'), (req: AuthedRequest, res) => {
+    const nextStatus = ['open', 'praying', 'answered'].includes(req.body?.status) ? req.body.status : null;
+    if (!nextStatus) {
+      res.status(400).json({ error: 'Invalid prayer request status.' });
+      return;
+    }
+    const info = db.prepare('UPDATE prayer_requests SET status = ?, updated_at = ? WHERE id = ? AND church_id = ?').run(
+      nextStatus,
+      new Date().toISOString(),
+      req.params.id,
+      req.user!.churchId!
+    );
+    if (!info.changes) {
+      res.status(404).json({ error: 'Prayer request not found.' });
+      return;
+    }
+    res.json({ ok: true, status: nextStatus });
+  });
+
+  app.post('/api/ministry/service-plans', requireAuth, requireChurchContext, requireRoles(...LEADERSHIP_ROLES), (req: AuthedRequest, res) => {
+    const b = req.body || {};
+    const title = String(b.title || '').trim();
+    const serviceDate = String(b.serviceDate || '').trim();
+    if (!title || !serviceDate) {
+      res.status(400).json({ error: 'Service plan title and date are required.' });
+      return;
+    }
+    const id = typeof b.id === 'string' && b.id.trim() ? b.id.trim() : generateId('sp');
+    const now = new Date().toISOString();
+    const order = Array.isArray(b.orderOfService) ? b.orderOfService : [];
+    const volunteers = Array.isArray(b.volunteers) ? b.volunteers : [];
+    const status = ['planned', 'ready', 'completed'].includes(b.status) ? b.status : 'planned';
+    const existing = db.prepare('SELECT id, church_id FROM service_plans WHERE id = ?').get(id) as any;
+    if (existing) {
+      if (existing.church_id !== req.user!.churchId!) {
+        res.status(403).json({ error: 'Cross-church service plan modification denied.' });
+        return;
+      }
+      db.prepare(`
+        UPDATE service_plans SET title=?, service_date=?, service_time=?, theme=?, worship_leader=?, order_of_service_json=?, volunteers_json=?, notes=?, status=?, updated_at=?
+        WHERE id=? AND church_id=?
+      `).run(
+        title,
+        serviceDate,
+        String(b.serviceTime || '09:00'),
+        String(b.theme || ''),
+        String(b.worshipLeader || ''),
+        JSON.stringify(order),
+        JSON.stringify(volunteers),
+        String(b.notes || ''),
+        status,
+        now,
+        id,
+        req.user!.churchId!
+      );
+      res.json({ id, updated: true });
+      return;
+    }
+    db.prepare(`
+      INSERT INTO service_plans (id, church_id, title, service_date, service_time, theme, worship_leader, order_of_service_json, volunteers_json, notes, status, created_by, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      id,
+      req.user!.churchId!,
+      title,
+      serviceDate,
+      String(b.serviceTime || '09:00'),
+      String(b.theme || ''),
+      String(b.worshipLeader || ''),
+      JSON.stringify(order),
+      JSON.stringify(volunteers),
+      String(b.notes || ''),
+      status,
+      req.user!.fullName,
+      now,
+      now
+    );
+    res.status(201).json({ id });
+  });
+
+  app.delete('/api/ministry/service-plans/:id', requireAuth, requireChurchContext, requireRoles('CHURCH_ADMIN', 'PASTOR', 'ADMINISTRATOR'), (req: AuthedRequest, res) => {
+    const info = db.prepare('DELETE FROM service_plans WHERE id = ? AND church_id = ?').run(req.params.id, req.user!.churchId!);
+    if (!info.changes) {
+      res.status(404).json({ error: 'Service plan not found.' });
+      return;
+    }
+    res.json({ ok: true });
+  });
+
+  registerEcosystemRoutes(app, {
+    db,
+    requireAuth,
+    requireChurchContext,
+    writeAuditLog,
   });
 
   return app;

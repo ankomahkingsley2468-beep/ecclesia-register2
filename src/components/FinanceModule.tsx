@@ -510,7 +510,7 @@ export const FinanceModule: React.FC<FinanceModuleProps> = ({
               <h3 className="text-base font-bold">Official Church Receipt</h3>
               <button type="button" onClick={() => setReceiptTx(null)} aria-label="Close receipt"><X className="w-4 h-4" /></button>
             </div>
-            <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3 text-xs">
+            <div className="print-document p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3 text-xs bg-white dark:bg-slate-900">
               <div className="flex items-center gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
                 <ChurchLogoMark logoUrl={church.logoUrl} churchName={church.name} size="sm" />
                 <div>

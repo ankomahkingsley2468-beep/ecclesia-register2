@@ -127,6 +127,347 @@ export function runMigrations(db: DatabaseSync, customSchemaPath?: string): void
         `);
       },
     },
+    {
+      version: 6,
+      name: '006_ministry_hub',
+      up: () => {
+        db.exec(`
+          CREATE TABLE IF NOT EXISTS sermons (
+            id TEXT PRIMARY KEY,
+            church_id TEXT NOT NULL REFERENCES churches(id) ON DELETE CASCADE,
+            title TEXT NOT NULL,
+            speaker TEXT NOT NULL,
+            series TEXT DEFAULT '',
+            scripture_ref TEXT DEFAULT '',
+            date TEXT NOT NULL,
+            media_url TEXT DEFAULT '',
+            summary TEXT DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'published',
+            created_by TEXT DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+          );
+          CREATE INDEX IF NOT EXISTS idx_sermons_church_date ON sermons(church_id, date);
+
+          CREATE TABLE IF NOT EXISTS prayer_requests (
+            id TEXT PRIMARY KEY,
+            church_id TEXT NOT NULL REFERENCES churches(id) ON DELETE CASCADE,
+            requester_name TEXT NOT NULL,
+            submitted_by_user_id TEXT DEFAULT '',
+            category TEXT NOT NULL DEFAULT 'General',
+            request_text TEXT NOT NULL,
+            is_anonymous INTEGER NOT NULL DEFAULT 0,
+            is_confidential INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL DEFAULT 'open',
+            prayer_count INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+          );
+          CREATE INDEX IF NOT EXISTS idx_prayer_church_status ON prayer_requests(church_id, status);
+
+          CREATE TABLE IF NOT EXISTS service_plans (
+            id TEXT PRIMARY KEY,
+            church_id TEXT NOT NULL REFERENCES churches(id) ON DELETE CASCADE,
+            title TEXT NOT NULL,
+            service_date TEXT NOT NULL,
+            service_time TEXT DEFAULT '09:00',
+            theme TEXT DEFAULT '',
+            worship_leader TEXT DEFAULT '',
+            order_of_service_json TEXT NOT NULL DEFAULT '[]',
+            volunteers_json TEXT NOT NULL DEFAULT '[]',
+            notes TEXT DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'planned',
+            created_by TEXT DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+          );
+          CREATE INDEX IF NOT EXISTS idx_service_plans_church_date ON service_plans(church_id, service_date);
+        `);
+      },
+    },
+    {
+      version: 7,
+      name: '007_ecclesia_2_ecosystem',
+      up: () => {
+        db.exec(`
+          CREATE TABLE IF NOT EXISTS branches (
+            id TEXT PRIMARY KEY,
+            church_id TEXT NOT NULL REFERENCES churches(id) ON DELETE CASCADE,
+            name TEXT NOT NULL,
+            code TEXT NOT NULL,
+            location TEXT DEFAULT '',
+            pastor_name TEXT DEFAULT '',
+            phone TEXT DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'active',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+          );
+          CREATE INDEX IF NOT EXISTS idx_branches_church ON branches(church_id);
+
+          CREATE TABLE IF NOT EXISTS department_memberships (
+            id TEXT PRIMARY KEY,
+            church_id TEXT NOT NULL REFERENCES churches(id) ON DELETE CASCADE,
+            department_id TEXT NOT NULL REFERENCES departments(id) ON DELETE CASCADE,
+            member_id TEXT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+            role_label TEXT DEFAULT 'Member',
+            status TEXT NOT NULL DEFAULT 'active',
+            joined_at TEXT NOT NULL,
+            UNIQUE(department_id, member_id)
+          );
+          CREATE INDEX IF NOT EXISTS idx_dept_memberships_church ON department_memberships(church_id, member_id);
+
+          CREATE TABLE IF NOT EXISTS workspace_templates (
+            id TEXT PRIMARY KEY,
+            slug TEXT UNIQUE NOT NULL,
+            name TEXT NOT NULL,
+            description TEXT NOT NULL,
+            default_tools_json TEXT NOT NULL DEFAULT '[]',
+            default_permissions_json TEXT NOT NULL DEFAULT '[]',
+            created_at TEXT NOT NULL
+          );
+
+          CREATE TABLE IF NOT EXISTS leadership_positions (
+            id TEXT PRIMARY KEY,
+            church_id TEXT NOT NULL REFERENCES churches(id) ON DELETE CASCADE,
+            department_id TEXT NOT NULL REFERENCES departments(id) ON DELETE CASCADE,
+            title TEXT NOT NULL,
+            description TEXT DEFAULT '',
+            responsibilities TEXT DEFAULT '',
+            workspace_template_id TEXT DEFAULT '',
+            enabled_tools_json TEXT NOT NULL DEFAULT '[]',
+            permissions_json TEXT NOT NULL DEFAULT '[]',
+            is_custom INTEGER NOT NULL DEFAULT 1,
+            created_by_user_id TEXT DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+          );
+          CREATE INDEX IF NOT EXISTS idx_leadership_positions_dept ON leadership_positions(church_id, department_id);
+
+          CREATE TABLE IF NOT EXISTS leadership_appointments (
+            id TEXT PRIMARY KEY,
+            church_id TEXT NOT NULL REFERENCES churches(id) ON DELETE CASCADE,
+            department_id TEXT NOT NULL REFERENCES departments(id) ON DELETE CASCADE,
+            position_id TEXT NOT NULL REFERENCES leadership_positions(id) ON DELETE CASCADE,
+            member_id TEXT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+            assigned_by_user_id TEXT NOT NULL,
+            assigned_by_name TEXT DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'active',
+            starts_at TEXT NOT NULL,
+            ends_at TEXT DEFAULT '',
+            notes TEXT DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+          );
+          CREATE INDEX IF NOT EXISTS idx_appointments_member ON leadership_appointments(church_id, member_id, status);
+          CREATE INDEX IF NOT EXISTS idx_appointments_dept ON leadership_appointments(church_id, department_id, status);
+
+          CREATE TABLE IF NOT EXISTS church_tasks (
+            id TEXT PRIMARY KEY,
+            church_id TEXT NOT NULL REFERENCES churches(id) ON DELETE CASCADE,
+            department_id TEXT DEFAULT '',
+            assigned_member_id TEXT DEFAULT '',
+            assigned_member_name TEXT DEFAULT '',
+            title TEXT NOT NULL,
+            description TEXT DEFAULT '',
+            due_date TEXT DEFAULT '',
+            priority TEXT NOT NULL DEFAULT 'normal',
+            status TEXT NOT NULL DEFAULT 'open',
+            created_by_user_id TEXT DEFAULT '',
+            created_by_name TEXT DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+          );
+          CREATE INDEX IF NOT EXISTS idx_tasks_church ON church_tasks(church_id, status);
+
+          CREATE TABLE IF NOT EXISTS households (
+            id TEXT PRIMARY KEY,
+            church_id TEXT NOT NULL REFERENCES churches(id) ON DELETE CASCADE,
+            family_name TEXT NOT NULL,
+            head_member_id TEXT DEFAULT '',
+            address TEXT DEFAULT '',
+            phone TEXT DEFAULT '',
+            notes TEXT DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+          );
+          CREATE INDEX IF NOT EXISTS idx_households_church ON households(church_id);
+
+          CREATE TABLE IF NOT EXISTS household_members (
+            id TEXT PRIMARY KEY,
+            household_id TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,
+            church_id TEXT NOT NULL REFERENCES churches(id) ON DELETE CASCADE,
+            member_id TEXT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+            relationship TEXT NOT NULL DEFAULT 'Member',
+            UNIQUE(household_id, member_id)
+          );
+
+          CREATE TABLE IF NOT EXISTS visitors (
+            id TEXT PRIMARY KEY,
+            church_id TEXT NOT NULL REFERENCES churches(id) ON DELETE CASCADE,
+            full_name TEXT NOT NULL,
+            phone TEXT DEFAULT '',
+            email TEXT DEFAULT '',
+            visit_date TEXT NOT NULL,
+            invited_by TEXT DEFAULT '',
+            follow_up_owner TEXT DEFAULT '',
+            follow_up_status TEXT NOT NULL DEFAULT 'new',
+            notes TEXT DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+          );
+          CREATE INDEX IF NOT EXISTS idx_visitors_church ON visitors(church_id, follow_up_status);
+
+          CREATE TABLE IF NOT EXISTS department_budgets (
+            id TEXT PRIMARY KEY,
+            church_id TEXT NOT NULL REFERENCES churches(id) ON DELETE CASCADE,
+            department_id TEXT DEFAULT '',
+            department_name TEXT DEFAULT 'General Church',
+            fiscal_period TEXT NOT NULL,
+            category TEXT NOT NULL,
+            allocated_amount REAL NOT NULL DEFAULT 0,
+            spent_amount REAL NOT NULL DEFAULT 0,
+            currency TEXT NOT NULL DEFAULT 'GHS',
+            status TEXT NOT NULL DEFAULT 'approved',
+            notes TEXT DEFAULT '',
+            created_by TEXT DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+          );
+          CREATE INDEX IF NOT EXISTS idx_budgets_church ON department_budgets(church_id, fiscal_period);
+
+          CREATE TABLE IF NOT EXISTS church_assets (
+            id TEXT PRIMARY KEY,
+            church_id TEXT NOT NULL REFERENCES churches(id) ON DELETE CASCADE,
+            name TEXT NOT NULL,
+            asset_tag TEXT DEFAULT '',
+            category TEXT NOT NULL DEFAULT 'Equipment',
+            location TEXT DEFAULT '',
+            condition TEXT NOT NULL DEFAULT 'Good',
+            quantity INTEGER NOT NULL DEFAULT 1,
+            estimated_value REAL NOT NULL DEFAULT 0,
+            acquired_date TEXT DEFAULT '',
+            notes TEXT DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+          );
+          CREATE INDEX IF NOT EXISTS idx_assets_church ON church_assets(church_id);
+
+          CREATE TABLE IF NOT EXISTS member_documents (
+            id TEXT PRIMARY KEY,
+            church_id TEXT NOT NULL REFERENCES churches(id) ON DELETE CASCADE,
+            member_id TEXT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+            member_name TEXT DEFAULT '',
+            title TEXT NOT NULL,
+            doc_type TEXT NOT NULL DEFAULT 'Record',
+            file_ref TEXT DEFAULT '',
+            uploaded_by TEXT DEFAULT '',
+            created_at TEXT NOT NULL
+          );
+          CREATE INDEX IF NOT EXISTS idx_member_docs_church ON member_documents(church_id, member_id);
+        `);
+
+        // Additive columns preserving all existing records
+        const memberCols = new Set((db.prepare("PRAGMA table_info('members')").all() as { name: string }[]).map((c) => c.name));
+        if (!memberCols.has('branch_id')) {
+          db.exec("ALTER TABLE members ADD COLUMN branch_id TEXT DEFAULT ''");
+        }
+
+        const attCols = new Set((db.prepare("PRAGMA table_info('attendance_records')").all() as { name: string }[]).map((c) => c.name));
+        if (!attCols.has('attendance_status')) {
+          db.exec("ALTER TABLE attendance_records ADD COLUMN attendance_status TEXT NOT NULL DEFAULT 'present'");
+        }
+        if (!attCols.has('corrected_by')) {
+          db.exec("ALTER TABLE attendance_records ADD COLUMN corrected_by TEXT DEFAULT ''");
+        }
+        if (!attCols.has('corrected_at')) {
+          db.exec("ALTER TABLE attendance_records ADD COLUMN corrected_at TEXT DEFAULT ''");
+        }
+
+        const repCols = new Set((db.prepare("PRAGMA table_info('department_reports')").all() as { name: string }[]).map((c) => c.name));
+        if (!repCols.has('report_category')) {
+          db.exec("ALTER TABLE department_reports ADD COLUMN report_category TEXT DEFAULT 'Monthly departmental report'");
+        }
+        if (!repCols.has('financial_summary_json')) {
+          db.exec("ALTER TABLE department_reports ADD COLUMN financial_summary_json TEXT NOT NULL DEFAULT '{}'");
+        }
+        if (!repCols.has('attachment_name')) {
+          db.exec("ALTER TABLE department_reports ADD COLUMN attachment_name TEXT DEFAULT ''");
+        }
+
+        // Seed reusable workspace templates (idempotent)
+        const now = new Date().toISOString();
+        const insertTpl = db.prepare(`
+          INSERT OR IGNORE INTO workspace_templates (id, slug, name, description, default_tools_json, default_permissions_json, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?)
+        `);
+        const templates = [
+          {
+            id: 'tpl_secretary',
+            slug: 'secretary',
+            name: 'Secretary Workspace',
+            description: 'Digital notepad, meeting minutes, department records, report preparation, and document storage.',
+            tools: ['notes', 'minutes', 'reports', 'documents'],
+            perms: ['dept.notes.manage', 'dept.minutes.manage', 'dept.reports.draft'],
+          },
+          {
+            id: 'tpl_financial_secretary',
+            slug: 'financial_secretary',
+            name: 'Financial Secretary Workspace',
+            description: 'Department income records, expenditure tracking, budget planning, summaries, and financial reports.',
+            tools: ['budgets', 'finance_summary', 'reports'],
+            perms: ['dept.finance.view', 'dept.budgets.manage', 'dept.reports.draft'],
+          },
+          {
+            id: 'tpl_organizer',
+            slug: 'organizer',
+            name: 'Organizer Workspace',
+            description: 'Event creation, programme scheduling, volunteer assignments, event attendance, and reports.',
+            tools: ['events', 'volunteers', 'attendance', 'tasks'],
+            perms: ['dept.events.manage', 'dept.attendance.record', 'dept.tasks.manage'],
+          },
+          {
+            id: 'tpl_assistant_leader',
+            slug: 'assistant_leader',
+            name: 'Assistant Leader Workspace',
+            description: 'Department oversight, membership coordination, attendance supervision, reports, and tasks.',
+            tools: ['directory', 'attendance', 'reports', 'tasks', 'announcements'],
+            perms: ['dept.members.view', 'dept.attendance.record', 'dept.reports.draft', 'dept.tasks.manage'],
+          },
+          {
+            id: 'tpl_prayer_coordinator',
+            slug: 'prayer_coordinator',
+            name: 'Prayer Coordinator Workspace',
+            description: 'Prayer programme planning, schedules, authorized prayer request coordination, and activity reports.',
+            tools: ['prayer', 'events', 'reports', 'announcements'],
+            perms: ['dept.prayer.coordinate', 'dept.events.manage', 'dept.reports.draft'],
+          },
+          {
+            id: 'tpl_media_comms',
+            slug: 'media_communications',
+            name: 'Communications & Media Workspace',
+            description: 'Announcements, sermon media library, event publicity, and programme coverage planning.',
+            tools: ['announcements', 'sermons', 'events', 'tasks'],
+            perms: ['dept.announcements.manage', 'dept.sermons.manage', 'dept.events.view'],
+          },
+        ];
+        for (const t of templates) {
+          insertTpl.run(t.id, t.slug, t.name, t.description, JSON.stringify(t.tools), JSON.stringify(t.perms), now);
+        }
+
+        // Backfill existing member department assignments into department_memberships safely
+        const existingMembers = db.prepare("SELECT id, church_id, department_id, date_joined FROM members WHERE department_id IS NOT NULL AND department_id != ''").all() as any[];
+        const insertMembership = db.prepare(`
+          INSERT OR IGNORE INTO department_memberships (id, church_id, department_id, member_id, role_label, status, joined_at)
+          VALUES (?, ?, ?, ?, 'Member', 'active', ?)
+        `);
+        for (const m of existingMembers) {
+          const deptExists = db.prepare('SELECT id FROM departments WHERE id = ? AND church_id = ?').get(m.department_id, m.church_id);
+          if (deptExists) {
+            insertMembership.run(`dm_${m.department_id}_${m.id}`, m.church_id, m.department_id, m.id, m.date_joined || now.slice(0, 10));
+          }
+        }
+      },
+    },
   ];
 
   const insertMigration = db.prepare(
