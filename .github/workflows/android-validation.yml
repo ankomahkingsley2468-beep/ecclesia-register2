@@ -1,0 +1,69 @@
+name: Android Development Validation
+
+on:
+  push:
+    branches:
+      - fix/ci-whisper-stability
+    paths:
+      - 'android/**'
+      - '.github/workflows/android-validation.yml'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'android/**'
+      - '.github/workflows/android-validation.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-validation-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  android-debug-validation:
+    name: Compile and test native Android app (debug only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+
+      - name: Install Android SDK packages
+        run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Compile debug APK
+        working-directory: android
+        run: gradle :app:assembleDebug --no-daemon
+
+      - name: Run Android unit tests
+        working-directory: android
+        run: gradle :app:testDebugUnitTest --no-daemon
+
+      - name: Verify debug APK exists
+        run: test -s android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload unsigned debug validation artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ecclesia-Android-debug-validation
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
