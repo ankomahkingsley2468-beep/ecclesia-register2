@@ -1,6 +1,10 @@
 name: Windows EXE Installer Release Build
 
 on:
+  push:
+    branches: ['fix/ci-whisper-stability']
+  pull_request:
+    branches: [main]
   release:
     types: [published]
   workflow_dispatch:
@@ -8,20 +12,25 @@ on:
 jobs:
   build-windows-installer:
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: 'npm'
-      - name: Install root dependencies
-        run: npm ci
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Install root dependencies from bun.lock
+        run: bun install --frozen-lockfile
       - name: Run full test suite and typecheck
         run: |
-          npm run lint
-          npm test
+          bun run lint
+          bun run build:windows-bundle
+          bun run test
       - name: Build Windows frontend & embedded backend bundle
-        run: npm run build:windows-bundle
+        run: bun run build:windows-bundle
       - name: Fetch Whisper.cpp x64 engine binaries
         shell: pwsh
         run: |
