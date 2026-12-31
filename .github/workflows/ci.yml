@@ -2,13 +2,18 @@ name: Ecclesia Register CI
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, 'fix/ci-whisper-stability']
   pull_request:
   workflow_dispatch:
+
+concurrency:
+  group: ecclesia-ci-${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
 
 jobs:
   web-and-backend-checks:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -19,7 +24,12 @@ jobs:
           bun-version: latest
       - run: bun install
       - run: bun run lint
-      - run: bun run test
+      - name: Build Windows test bundle
+        run: bun run build:windows-bundle
+        timeout-minutes: 5
+      - name: Run tests
+        run: bun run test
+        timeout-minutes: 8
       - run: bun run build
         env:
           VITE_FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID || 'ecclesia-1e478' }}
