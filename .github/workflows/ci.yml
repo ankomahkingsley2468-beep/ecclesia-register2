@@ -24,7 +24,9 @@ jobs:
           bun-version: latest
       - run: bun install
       - run: bun run lint
-      - name: Run tests\n        run: bun run test\n        timeout-minutes: 8
+      - name: Run tests
+        run: bun run test
+        timeout-minutes: 8
       - run: bun run build
         env:
           VITE_FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID || 'ecclesia-1e478' }}
