@@ -24,6 +24,9 @@ jobs:
           bun-version: latest
       - run: bun install
       - run: bun run lint
+      - name: Build Windows test bundle
+        run: bun run build:windows-bundle
+        timeout-minutes: 5
       - name: Run tests
         run: bun run test
         timeout-minutes: 8
