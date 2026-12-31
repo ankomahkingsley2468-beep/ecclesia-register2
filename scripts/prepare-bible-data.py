@@ -49,7 +49,7 @@ SOURCES = [
      "Public Domain"),
     ("TWI_ASANTE", "Biblica Open Asante Twi Contemporary Bible", "Akan / Asante Twi",
      "https://ebible.org/Scriptures/twiasante_usfm.zip",
-     "407a2bad6da0059c20e180477b353807aa1f6aff55baf8471595beb81406f3f0",
+     "72687605acb843b006eb4006b7e0151e62dc266c09de9b073d7b255f59868e24",
      "CC BY-SA 4.0 — Biblica, Inc. © 1996, 2020"),
 ]
 
