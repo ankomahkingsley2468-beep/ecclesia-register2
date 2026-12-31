@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: windows-release-${{ github.head_ref || github.ref }}
+  group: windows-release-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
