@@ -366,7 +366,10 @@ describe('Phase 3: Windows packaged embedded backend, persistence, sync queue & 
       assert.equal(remainingQ.items[0].status, 'conflict');
     } finally {
       await controller.stop();
-      await new Promise<void>((resolve) => remoteServer.close(() => resolve()));
+      await new Promise<void>((resolve) => {
+        remoteServer.close(() => resolve());
+        remoteServer.closeAllConnections();
+      });
       remoteDb.close();
     }
   });
